@@ -42,20 +42,19 @@ files:
     file: minimax_h3_audio_vae_fp32.safetensors
     url: https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/vae/minimax_h3_audio_vae_fp32.safetensors
     size_gb: 0.5
-  h3_te_int4:
+  h3_te_nvfp4:
     category: minimax_h3
     folder: text_encoders
-    file: qwen3vl_32b_minimax_h3_int4.safetensors
-    url: https://huggingface.co/sfumato-ai/MiniMax-H3-INT4/resolve/main/text_encoders/qwen3vl_32b_minimax_h3_int4.safetensors
-    size_gb: 14.7
-    source: community
-    note: "INT4 ใช้ RAM น้อยที่สุด เหมาะกับ Colab L4 + High-RAM"
+    file: qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors
+    url: https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors
+    size_gb: 15.7
+    note: "ตัวทางการของ Comfy-Org เล็กที่สุดที่ ComfyUI อ่านได้ ใช้กับ L4 ได้ (ไม่ต้องใช้ GPU Blackwell)"
   h3_te_int8:
     category: minimax_h3
     folder: text_encoders
     file: qwen3vl_32b_minimax_h3_int8_convrot.safetensors
     url: https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/text_encoders/qwen3vl_32b_minimax_h3_int8_convrot.safetensors
-    size_gb: 33
+    size_gb: 27.1
     note: "ตัวทางการ คุณภาพดีกว่าเล็กน้อยแต่กิน RAM มาก (แนะนำ A100)"
 
   # ---------- MiniMax H3: โมเดลหลัก ----------
@@ -278,9 +277,9 @@ files:
 # ---------------------------------------------------------------------
 bundles:
   h3_base:
-    label: "H3 พื้นฐาน: Video/Audio VAE + Text Encoder INT4"
+    label: "H3 พื้นฐาน: Video/Audio VAE + Text Encoder NVFP4"
     category: minimax_h3
-    files: [h3_video_vae, h3_audio_vae, h3_te_int4]
+    files: [h3_video_vae, h3_audio_vae, h3_te_nvfp4]
   h3_ref2va_singularity:
     label: "H3 Ref2VA Singularity V2 + LoRA 4-step"
     category: minimax_h3
@@ -362,7 +361,7 @@ presets:
     bundles: [h3_base, h3_ref2va_singularity]
     models: &h3_video_models
       unet: Minimax-h3_Singularity_ref2va_v2_pruned_int8.safetensors
-      clip: qwen3vl_32b_minimax_h3_int4.safetensors
+      clip: qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors
       vae: minimax_h3_video_vae_int8_convrot.safetensors
       audio_vae: minimax_h3_audio_vae_fp32.safetensors
     turbo_lora: [{file: minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors, strength: 1.0}]
@@ -484,7 +483,7 @@ presets:
     bundles: [h3_base, h3_image]
     models:
       unet: minimax_h3_image_pruned_int8_convrot.safetensors
-      clip: qwen3vl_32b_minimax_h3_int4.safetensors
+      clip: qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors
       vae: minimax_h3_image_vae_fp16.safetensors
     sampling:
       base: {steps: 6, cfg: 1.0, sampler: euler, scheduler: simple}
