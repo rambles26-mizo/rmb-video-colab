@@ -2,110 +2,226 @@
 <html lang="th">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0d14">
 <title>RMB Video Studio</title>
 <link rel="stylesheet" href="static/style.css">
 </head>
 <body>
-<header class="top">
-  <div class="brand">🎬 <b>RMB Video Studio</b> <span class="muted">ComfyUI API · 127.0.0.1:8188</span></div>
-  <nav class="modes" id="modes">
-    <button data-mode="ref2va" class="on">✨ Ref2VA</button>
-    <button data-mode="fl2va">🎞️ FL2VA / T2V</button>
-    <button data-mode="image">🖼️ Image</button>
+<div class="bg-glow"></div>
+
+<!-- ================= Top Status Bar ================= -->
+<header class="topbar glass">
+  <div class="brand">🎬 <b>RMB</b><span class="hide-sm"> Video Studio</span></div>
+  <nav class="views">
+    <button data-view="studio" class="on">Studio</button>
+    <button data-view="dashboard">Dashboard</button>
   </nav>
-  <div class="status"><span id="comfyDot" class="dot"></span><span id="comfyText">กำลังเชื่อม ComfyUI…</span></div>
+  <div class="pills">
+    <span class="pill" id="pillGpu" title="GPU"><i class="led"></i><span>GPU</span></span>
+    <span class="pill" id="pillComfy" title="ComfyUI API 127.0.0.1:8188"><i class="led"></i><span>ComfyUI</span></span>
+    <span class="pill" id="pillDrive" title="Google Drive"><i class="led"></i><span>Drive</span></span>
+    <span class="pill mono" id="uptime" title="Session Uptime">⏱ --:--:--</span>
+    <span class="pill mono hide-sm" id="gitInfo" title="Git commit">git ·</span>
+    <button class="pill btn" id="gitPull" title="ดึงโค้ดล่าสุดจาก GitHub">⟳ Sync</button>
+    <a class="pill btn" href="comfy/" target="_blank" rel="noopener" title="เปิดหน้า ComfyUI เต็ม">ComfyUI ↗</a>
+  </div>
 </header>
+<div id="banner" class="banner" hidden></div>
 
-<div class="presetbar">
-  <label>Preset โมเดล
-    <select id="preset"></select>
-  </label>
-  <span id="presetWarn" class="warn"></span>
-</div>
+<!-- ================= STUDIO ================= -->
+<main id="view-studio" class="view">
+  <div class="studio-head">
+    <nav class="seg modes" id="modes">
+      <button data-mode="ref2va" class="on">✨ Ref2VA</button>
+      <button data-mode="fl2va">🎞️ FL2VA / T2V</button>
+      <button data-mode="image">🖼️ Image</button>
+    </nav>
+    <label class="preset">Preset <select id="preset"></select></label>
+    <span id="presetWarn" class="warn small"></span>
+  </div>
 
-<main class="grid">
-  <!-- ================= ซ้าย: Character & RefMod + LoRA ================= -->
-  <section class="panel">
-    <h2>👤 Character &amp; RefMod <small class="muted">refmods/</small></h2>
-    <p class="hint">เลือกภาพ Character Sheet จาก Google Drive แล้วเรียกชื่อใน Prompt ด้วย <code>@ชื่อ</code> เช่น <code>@tine00 เดินเข้าห้อง</code></p>
-    <div id="chars"></div>
-    <div class="row">
-      <button id="addChar" class="ghost">+ เพิ่มตัวละคร</button>
-      <label class="ghost upload">⬆ อัปโหลดภาพเข้า refmods/<input type="file" id="upload" accept="image/*" hidden></label>
+  <div class="grid3">
+    <!-- ---- Characters & LoRA ---- -->
+    <section class="card glass">
+      <h2>👤 Character &amp; RefMod <small class="muted">refmods/</small></h2>
+      <p class="hint" id="refHint">เลือกภาพ Character Sheet แล้วเรียกใน Prompt ด้วย <code>@ชื่อ</code></p>
+      <div id="chars"></div>
+      <div id="refEmpty" class="empty" hidden>
+        ยังไม่มีภาพใน <code>refmods/</code><br>อัปโหลดภาพ Character Sheet (.png/.jpg) ได้จากปุ่มด้านล่าง หรือวางไฟล์ลงโฟลเดอร์นี้บน Google Drive
+      </div>
+      <div class="row wrap">
+        <button id="addChar" class="ghost">+ เพิ่มตัวละคร</button>
+        <label class="ghost upload">⬆ อัปโหลดภาพ<input type="file" id="upload" accept="image/*" hidden></label>
+      </div>
+      <details class="gallery"><summary>ภาพทั้งหมดใน refmods/ (<span id="refCount">0</span>)</summary><div id="refGallery"></div></details>
+
+      <h2>🧩 LoRA Stacker</h2>
+      <label class="check" id="turboWrap"><input type="checkbox" id="turbo" checked> LoRA เร่งสปีดของ Preset (Turbo)</label>
+      <div id="loras"></div>
+      <button id="addLora" class="ghost">+ เพิ่ม LoRA</button>
+    </section>
+
+    <!-- ---- Storyboard ---- -->
+    <section class="card glass">
+      <h2 id="storyTitle">🎬 Multi-Shot Storyboard</h2>
+      <label class="block">สไตล์รวม (ใส่หน้า prompt ทุกช็อต)
+        <input id="style" placeholder="เช่น Cinematic live-action, soft natural light, 35mm film grain">
+      </label>
+      <details class="ai-box" id="splitBox">
+        <summary>✨ แตกสคริปต์ภาษาไทยเป็นหลายช็อต <span class="ai-tag">Gemini</span></summary>
+        <textarea id="script" rows="4" placeholder="เล่าเรื่องทั้งฉากเป็นภาษาไทย เช่น @tine00 เดินออกจากบ้านตอนเช้า เจอ @cat00 นั่งรออยู่หน้าประตู..."></textarea>
+        <div class="row"><label class="small">จำนวนช็อต <input id="splitN" type="number" min="1" max="12" placeholder="อัตโนมัติ" class="w80"></label>
+          <span class="spacer"></span><button id="splitBtn" class="ai">✨ แตกเป็นช็อต</button></div>
+      </details>
+      <div id="shots"></div>
+      <button id="addShot" class="ghost">+ เพิ่มช็อต</button>
+    </section>
+
+    <!-- ---- Output ---- -->
+    <section class="card glass">
+      <h2>📐 Aspect Ratio</h2>
+      <div class="seg" id="aspect"><button data-ar="16:9" class="on">16:9</button><button data-ar="9:16">9:16</button><button data-ar="21:9">21:9</button></div>
+      <div class="seg small" id="quality"><button data-q="standard" class="on">มาตรฐาน</button><button data-q="high">สูง</button></div>
+      <div class="small">ขนาด <b id="sizeText">864 × 480</b> <span class="muted">แนะนำสำหรับ L4 24GB</span></div>
+
+      <div id="upWrap">
+        <h2>🔍 Post-Upscale</h2>
+        <div class="seg" id="upscale"></div>
+        <p class="hint" id="upWarn"></p>
+      </div>
+
+      <h2>⚙️ งาน</h2>
+      <label class="block">ชื่องาน (ตั้งชื่อไฟล์) <input id="jobName" placeholder="rmb"></label>
+      <label class="block">Seed (ว่าง = สุ่ม) <input id="seed" type="number" min="0"></label>
+      <label class="check"><input type="checkbox" id="concat" checked> ต่อทุกช็อตเป็นไฟล์เดียว (_FULL.mp4)</label>
+      <button id="go" class="primary">▶ สร้าง</button>
+      <button id="cancel" class="ghost danger" hidden>■ ยกเลิก</button>
+
+      <div class="progress"><div id="bar"></div></div>
+      <div class="small muted" id="detail">พร้อม</div>
+      <pre id="jobLog" class="log short"></pre>
+
+      <h3>ผลลัพธ์ <small class="muted">บันทึกลง <span id="outDir">outputs/</span> อัตโนมัติ</small></h3>
+      <div id="results"></div>
+      <details class="history"><summary>ประวัติงาน</summary><div id="history"></div></details>
+    </section>
+  </div>
+</main>
+
+<!-- ================= DASHBOARD ================= -->
+<main id="view-dashboard" class="view" hidden>
+  <div class="grid4">
+    <section class="card glass stat">
+      <h3>🟢 GPU &amp; VRAM</h3>
+      <div class="big"><span id="gVram">–</span><small> GB</small></div>
+      <div class="sub" id="gName">ไม่พบ GPU</div>
+      <div class="meter"><div id="gVramBar"></div></div>
+      <div class="kv"><span>Load <b id="gLoad">–</b></span><span>Temp <b id="gTemp">–</b></span></div>
+      <svg class="spark" id="sparkGpu" viewBox="0 0 120 32" preserveAspectRatio="none"></svg>
+      <div class="legend"><i class="l1"></i>Load <i class="l2"></i>VRAM · 60 วินาที</div>
+    </section>
+    <section class="card glass stat">
+      <h3>🧠 System RAM &amp; Colab Disk</h3>
+      <div class="kv2"><span>RAM</span><b id="rRam">–</b></div>
+      <div class="meter"><div id="rRamBar"></div></div>
+      <div class="kv2"><span>ดิสก์ Colab</span><b id="rDisk">–</b></div>
+      <div class="meter"><div id="rDiskBar"></div></div>
+      <svg class="spark" id="sparkRam" viewBox="0 0 120 32" preserveAspectRatio="none"></svg>
+      <div class="legend"><i class="l1"></i>RAM % · 60 วินาที</div>
+    </section>
+    <section class="card glass stat">
+      <h3>☁️ Google Drive Storage</h3>
+      <div class="big"><span id="dFree">–</span><small> GB ว่าง</small></div>
+      <div class="sub" id="dTotal">–</div>
+      <div class="meter"><div id="dBar"></div></div>
+      <div class="kv"><span>models/ <b id="dModels">–</b></span><span>outputs/ <b id="dOutputs">–</b></span></div>
+      <div class="sub tiny" id="dAt">ขนาดโฟลเดอร์อัปเดตทุก 5 นาที <button class="link" id="dRefresh">รีเฟรช</button></div>
+    </section>
+    <section class="card glass stat">
+      <h3>⏱ Colab Session &amp; Est. Quota</h3>
+      <div class="big mono" id="qUptime">--:--:--</div>
+      <div class="sub">เปิดเครื่องมาแล้ว</div>
+      <div class="kv2"><span>อัตรา CU/ชม.</span><input id="cuRate" type="number" step="0.01" min="0" class="w80"></div>
+      <div class="kv2"><span>CU ที่ใช้ไป (ประมาณ)</span><b id="qCu">–</b></div>
+      <div class="sub tiny">Colab ไม่มี API บอกยอดจริง ดูยอดจริงที่ Colab → Resources</div>
+    </section>
+  </div>
+
+  <section class="card glass render">
+    <div class="row wrap">
+      <h3>🎞️ Active Render &amp; Queue</h3><span class="spacer"></span>
+      <span class="pill">คิว: กำลังทำ <b id="qRun">0</b> · รอ <b id="qPend">0</b></span>
+      <button id="interrupt" class="danger-btn">■ Interrupt</button>
     </div>
-    <details class="gallery"><summary>ภาพทั้งหมดใน refmods/ (<span id="refCount">0</span>)</summary><div id="refGallery"></div></details>
-
-    <h2>🧩 LoRA Stacker</h2>
-    <label class="check" id="turboWrap"><input type="checkbox" id="turbo" checked> ใช้ LoRA เร่งสปีดของ Preset (Turbo)</label>
-    <div id="loras"></div>
-    <button id="addLora" class="ghost">+ เพิ่ม LoRA</button>
-  </section>
-
-  <!-- ================= กลาง: Storyboard ================= -->
-  <section class="panel wide">
-    <h2 id="storyTitle">🎬 Multi-Shot Storyboard</h2>
-    <label class="block">สไตล์รวม (ใส่หน้า prompt ทุกช็อต)
-      <input id="style" placeholder="เช่น Cinematic live-action, soft natural light, 35mm film grain">
-    </label>
-    <div id="shots"></div>
-    <button id="addShot" class="ghost">+ เพิ่มช็อต</button>
-  </section>
-
-  <!-- ================= ขวา: Output ================= -->
-  <section class="panel">
-    <h2>📐 Aspect Ratio</h2>
-    <div class="seg" id="aspect">
-      <button data-ar="16:9" class="on">16:9</button><button data-ar="9:16">9:16</button><button data-ar="21:9">21:9</button>
+    <div id="renderIdle" class="muted">ยังไม่มีงานเรนเดอร์</div>
+    <div id="renderBox" hidden>
+      <div class="rgrid">
+        <div><small>โหมด</small><b id="rMode">–</b></div>
+        <div><small>Preset</small><b id="rPreset">–</b></div>
+        <div><small>ช็อต</small><b id="rShot">–</b></div>
+        <div><small>โหนด</small><b id="rNode">–</b></div>
+        <div><small>ความเร็ว</small><b id="rSpeed">–</b></div>
+        <div><small>ETA</small><b id="rEta">–</b></div>
+      </div>
+      <div class="small">สเต็ป <b id="rStep">–</b></div>
+      <div class="progress"><div id="rStepBar"></div></div>
+      <div class="small">ทั้งงาน <b id="rJob">–</b></div>
+      <div class="progress thin"><div id="rJobBar"></div></div>
     </div>
-    <div class="seg small" id="quality">
-      <button data-q="standard" class="on">มาตรฐาน</button><button data-q="high">สูง</button>
-    </div>
-    <div class="size">ขนาด <b id="sizeText">864 × 480</b> <span class="muted">แนะนำสำหรับ Colab L4 24GB</span></div>
-
-    <h2>🔍 Post-Upscale</h2>
-    <div class="seg" id="upscale"></div>
-    <p class="hint" id="upWarn"></p>
-
-    <h2>⚙️ งาน</h2>
-    <label class="block">ชื่องาน (ใช้ตั้งชื่อไฟล์) <input id="jobName" placeholder="rmb"></label>
-    <label class="block">Seed (ว่าง = สุ่ม) <input id="seed" type="number" min="0"></label>
-    <label class="check"><input type="checkbox" id="concat" checked> ต่อทุกช็อตเป็นไฟล์เดียว (_FULL.mp4)</label>
-    <button id="go" class="primary">▶ สร้าง</button>
-    <button id="cancel" class="ghost danger" hidden>■ ยกเลิก</button>
-
-    <div class="progress"><div id="bar"></div></div>
-    <div class="muted small" id="detail">พร้อม</div>
-    <h3>Live Log</h3>
-    <pre id="log" class="log"></pre>
-    <details><summary class="muted small">ComfyUI log</summary><pre id="comfyLog" class="log"></pre></details>
-    <h3>ผลลัพธ์ <small class="muted">บันทึกลง <span id="outDir">outputs/</span> อัตโนมัติ</small></h3>
-    <div id="results"></div>
   </section>
 </main>
 
+<!-- ================= Bottom Panel ================= -->
+<section id="panel" class="panel glass collapsed">
+  <div class="panel-head">
+    <button class="ptab on" data-ptab="log">📜 Live Log</button>
+    <button class="ptab" data-ptab="models">📦 Models &amp; RefMods</button>
+    <span class="spacer"></span>
+    <button id="panelToggle" class="ghost" title="พับ / ขยาย">▲</button>
+  </div>
+  <div class="panel-body">
+    <div data-pbody="log">
+      <div class="row wrap">
+        <div class="seg small" id="logFilter"><button data-lv="all" class="on">All</button><button data-lv="warn">Warn</button><button data-lv="error">Error</button></div>
+        <span class="spacer"></span>
+        <button id="copyLog" class="ghost">📋 Copy</button>
+        <button id="diagnose" class="ai">🩺 AI Diagnose</button>
+      </div>
+      <div id="diagBox" class="diag" hidden></div>
+      <pre id="liveLog" class="log tall"></pre>
+    </div>
+    <div data-pbody="models" hidden>
+      <div class="row"><span class="muted small">เทียบ <code>config/models_registry.yaml</code> กับไฟล์จริงใน <code>models/</code></span><span class="spacer"></span><button id="modelsRefresh" class="ghost">⟳ ตรวจใหม่</button></div>
+      <div id="modelList" class="models"></div>
+      <h4>ภาพตัวละครใน refmods/</h4>
+      <div id="refCards" class="refcards"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= templates ================= -->
 <template id="tplChar">
-  <div class="card char">
+  <div class="item char">
     <img class="thumb" alt="">
     <div class="fields">
-      <div class="row"><span>@</span><input class="cname" placeholder="ชื่อเรียก"><button class="x" title="ลบ">✕</button></div>
+      <div class="row"><span class="at">@</span><input class="cname" placeholder="ชื่อเรียก"><button class="x" title="ลบ">✕</button></div>
       <select class="cimg"></select>
       <select class="clora"><option value="">— LoRA ตัวละคร (ไม่บังคับ) —</option></select>
       <label class="slider">Strength <input type="range" class="cstr" min="0" max="2" step="0.05" value="1"><b>1.00</b></label>
+      <button class="ai small vision">✨ Auto-Prompt จากภาพ</button>
     </div>
   </div>
 </template>
-
 <template id="tplLora">
-  <div class="card lora row">
+  <div class="item lora row">
     <select class="lname"></select>
     <label class="slider"><input type="range" class="lstr" min="-1" max="2" step="0.05" value="1"><b>1.00</b></label>
     <button class="x" title="ลบ">✕</button>
   </div>
 </template>
-
 <template id="tplShot">
-  <div class="card shot">
+  <div class="item shot">
     <div class="row head">
       <b class="num">ช็อต 1</b>
       <select class="dur"></select>
@@ -115,14 +231,15 @@
     </div>
     <textarea class="th" rows="2" placeholder="พิมพ์ภาษาไทย เช่น @tine00 ยืนบนดาดฟ้าตอนพระอาทิตย์ตก กล้องค่อย ๆ ซูมเข้า มีเสียงลม"></textarea>
     <button class="ghost tr">แปลไทย → Video Prompt</button>
-    <textarea class="prompt" rows="4" placeholder="Video prompt (ภาษาอังกฤษ) — ระบบส่งช่องนี้เข้า ComfyUI"></textarea>
+    <textarea class="prompt" rows="4" placeholder="Prompt ภาษาอังกฤษ ที่ส่งเข้า ComfyUI"></textarea>
     <div class="row frames">
       <label>เฟรมแรก <select class="ff"><option value="">— ไม่ใช้ —</option></select></label>
-      <label>เฟรมสุดท้าย <select class="lf"><option value="">— ไม่ใช้ —</option></select></label>
+      <label class="lfWrap">เฟรมสุดท้าย <select class="lf"><option value="">— ไม่ใช้ —</option></select></label>
     </div>
   </div>
 </template>
 
 <script src="static/app.js"></script>
+<script src="static/dashboard.js"></script>
 </body>
 </html>

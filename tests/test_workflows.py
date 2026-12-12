@@ -1,10 +1,11 @@
-"""ตรวจว่า workflow ที่ Studio สร้างถูกต้อง
+"""ตรวจว่า workflow ที่ Studio สร้างถูกต้อง (ทุก preset ใน registry)
 
-    python tests/test_workflows.py                       # ตรวจโครงสร้างอย่างเดียว
+    python tests/test_workflows.py                                   # ตรวจโครงสร้างอย่างเดียว
     COMFY_URL=http://127.0.0.1:8188 python tests/test_workflows.py   # ส่งให้ ComfyUI จริง validate ด้วย
 
-ตอนส่งให้ ComfyUI จริง ต้องมีไฟล์ชื่อตรงกับใน registry ในโฟลเดอร์ models (ไฟล์ว่างก็ได้ เพราะตรวจแค่ validate),
+ตอนใช้ COMFY_URL: ต้องมีไฟล์ชื่อตรงกับใน registry ในโฟลเดอร์ models ของ ComfyUI (ไฟล์ว่างก็ได้ เพราะตรวจแค่ validate),
 ภาพ tine00.png / cat00.png ในโฟลเดอร์ input และวิดีโอ test.mp4 ในโฟลเดอร์ output
+(สคริปต์ tests/make_dummy_models.py สร้างให้ได้)
 """
 import json
 import os
@@ -22,6 +23,7 @@ WF = lambda n: wb.load_workflow(os.path.join(ROOT, "workflows", n))  # noqa: E73
 CHARS = [{"name": "tine00", "image": "tine00.png", "lora": "", "strength": 1.0},
          {"name": "cat00", "image": "cat00.png", "lora": "", "strength": 1.0}]
 COMFY = os.environ.get("COMFY_URL")
+SIZE = (864, 480)
 
 
 def check_links(name, wf):
@@ -36,8 +38,7 @@ def validate(name, wf):
     if not COMFY:
         print(f"✓ {name} (structure)")
         return
-    # ใช้ endpoint /prompt แต่ไม่ให้รันจริง: ส่ง front=True แล้วลบออกจากคิวทันที
-    body = json.dumps({"prompt": wf}).encode()
+    body = json.dumps({"prompt": wf, "front": True}).encode()
     req = urllib.request.Request(COMFY + "/prompt", data=body, headers={"Content-Type": "application/json"})
     try:
         res = json.loads(urllib.request.urlopen(req).read())
@@ -48,55 +49,63 @@ def validate(name, wf):
     print(f"✓ {name} (ComfyUI validate)")
 
 
+def video(key, *, first=None, last=None, turbo=True, chars=CHARS, loras=(), seconds=5):
+    p = REG["presets"][key]
+    eff, wfname = wb.resolve_variant(p, first)
+    return wb.build_video_shot(WF(wfname), eff, mode=p["mode"], prompt="@tine00 waves at @cat00.", width=SIZE[0],
+                               height=SIZE[1], seconds=seconds, seed=7, characters=list(chars), loras=list(loras),
+                               use_turbo=turbo, first_frame=first, last_frame=last, filename_prefix=f"t_{key}")
+
+
 def main():
-    P = REG["presets"]
-    # Ref2VA: 2 ตัวละคร + turbo + LoRA เพิ่ม + เชื่อมภาพต่อเนื่อง
-    wf = wb.build_video_shot(WF("ref2va_multishot.json"), P["h3_ref2va_singularity_turbo"], mode="ref2va",
-                             prompt="@tine00 hugs @cat00 on a rooftop.", width=864, height=480, seconds=5, seed=1,
-                             characters=CHARS, loras=[{"file": "minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors", "strength": 0.5}],
-                             use_turbo=True, first_frame="tine00.png", last_frame=None, filename_prefix="t_ref")
+    lora = [{"file": "minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors", "strength": 0.5}]
+    for key, p in REG["presets"].items():
+        if p["mode"] == "image":
+            wf = wb.build_image(WF(p["workflow"]), p, prompt="Turnaround of @tine00", width=1920, height=1088, seed=5,
+                                characters=CHARS[:1], loras=lora, filename_prefix=f"t_{key}")
+            validate(f"{key}", wf)
+            continue
+        wf = video(key, loras=lora)
+        validate(f"{key} · ช็อตแรก + LoRA เพิ่ม", wf)
+        wf = video(key, turbo=False, chars=[])
+        validate(f"{key} · ปิด turbo ไม่มีตัวละคร", wf)
+        if p.get("chain") != "none":
+            wf = video(key, first="tine00.png", last="cat00.png" if p.get("last_frame_input") else None, seconds=3)
+            validate(f"{key} · เชื่อมภาพต่อเนื่อง", wf)
+
+    # ตรวจรายละเอียดสำคัญ
+    wf = video("h3_ref2va_singularity_turbo", first="tine00.png", loras=lora)
     cond = wf[wb.find(wf, "RMB:cond")]["inputs"]
-    assert cond["prompt"] == "<Picture 1> hugs <Picture 2> on a rooftop.", cond["prompt"]
+    assert cond["prompt"] == "<Picture 1> waves at <Picture 2>.", cond["prompt"]
     assert cond["length"] == 124 and "ref_images.ref_image_1" in cond
     assert wf[wb.find(wf, "RMB:guider")]["inputs"]["conditioning"][0] == wb.find(wf, "RMB:chain_guide")
-    assert sum(1 for n in wf.values() if n["class_type"] == "LoraLoaderModelOnly") == 2
-    validate("ref2va chain + 2 refs + 2 LoRA", wf)
-
-    # Ref2VA: ไม่มีภาพ ไม่มี turbo
-    wf = wb.build_video_shot(WF("ref2va_multishot.json"), P["h3_ref2va_official_turbo"], mode="ref2va",
-                             prompt="A quiet street.", width=480, height=864, seconds=3, seed=2, characters=[],
-                             loras=[], use_turbo=False, first_frame=None, last_frame=None, filename_prefix="t_ref2")
+    assert sum(n["class_type"] == "LoraLoaderModelOnly" for n in wf.values()) == 2
+    assert wf[wb.find(wf, "RMB:scheduler")]["inputs"]["steps"] == 4
+    wf = video("h3_ref2va_official_turbo", turbo=False)
     assert wf[wb.find(wf, "RMB:scheduler")]["inputs"]["steps"] == 20
     assert not any(n["class_type"] == "LoraLoaderModelOnly" for n in wf.values())
-    validate("ref2va no refs / no turbo", wf)
 
-    # FL2VA: first + last frame
-    wf = wb.build_video_shot(WF("fl2va_t2v.json"), P["h3_fl2va_turbo"], mode="fl2va", prompt="Waves.",
-                             width=960, height=416, seconds=10, seed=3, characters=CHARS, loras=[], use_turbo=True,
-                             first_frame="tine00.png", last_frame="cat00.png", filename_prefix="t_fl")
-    assert wf[wb.find(wf, "RMB:cond")]["inputs"]["length"] == 243
-    validate("fl2va first+last frame", wf)
+    wf = video("wan22_14b_turbo", first="tine00.png")
+    assert any(n["class_type"] == "WanImageToVideo" for n in wf.values()), "Wan เชื่อมช็อตต้องสลับไป I2V"
+    assert wf[wb.find(wf, "RMB:latent")]["inputs"]["length"] == 81
+    hi, lo = wf[wb.find(wf, "RMB:ksampler_high")]["inputs"], wf[wb.find(wf, "RMB:ksampler_low")]["inputs"]
+    assert hi["end_at_step"] == 2 and lo["start_at_step"] == 2
+    assert wf[wb.find(wf, "RMB:prompt")]["inputs"]["text"] == "tine00 waves at cat00."
+    wf = video("wan22_14b_turbo")
+    assert any(n["class_type"] == "EmptyHunyuanLatentVideo" for n in wf.values())
 
-    # T2V (ไม่มีเฟรม)
-    wf = wb.build_video_shot(WF("fl2va_t2v.json"), P["h3_fl2va_turbo"], mode="fl2va", prompt="Waves.",
-                             width=864, height=480, seconds=8, seed=4, characters=[], loras=[], use_turbo=True,
-                             first_frame=None, last_frame=None, filename_prefix="t_t2v")
-    validate("t2v", wf)
+    wf = video("hunyuan15_t2v")
+    assert wf[wb.find(wf, "RMB:latent")]["inputs"]["length"] == 121
 
-    # Image turnaround
-    wf = wb.build_image(WF("image_turnaround.json"), P["h3_image_turnaround"], prompt="Turnaround of @tine00",
-                        width=1920, height=1088, seed=5, characters=CHARS[:1], loras=[], filename_prefix="t_img")
-    validate("image turnaround", wf)
-
-    # Upscale ทั้ง 2 แบบ
     for key in ("seedvr2", "ultrasharp"):
         wf = wb.build_upscale(WF("upscale_video.json"), REG["upscalers"][key], video_file="test.mp4 [output]",
                               seed=6, filename_prefix=f"t_up_{key}")
-        assert all(not n["_meta"]["title"].startswith(("seedvr2/", "ultrasharp/")) or n["_meta"]["title"].startswith(key)
-                   for n in wf.values())
+        assert all("/" not in wb.title(n) or wb.title(n).startswith(key) for n in wf.values())
         validate(f"upscale {key}", wf)
 
     assert [wb.frames_for_seconds(s) for s in (3, 4, 5, 8, 10)] == [73, 107, 124, 192, 243]
+    assert [wb.frames_for(s, {"fps": 16, "rule": "wan"}) for s in (3, 5, 10)] == [49, 81, 161]
+    assert [wb.frames_for(s, {"fps": 24, "rule": "4k1"}) for s in (3, 5, 10)] == [73, 121, 241]
     print("ALL OK")
 
 

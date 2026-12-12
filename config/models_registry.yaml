@@ -113,6 +113,18 @@ files:
     file: wan2.2_t2v_lightx2v_4steps_lora_v1.1_high_noise.safetensors
     url: https://huggingface.co/Comfy-Org/Wan_2.2_ComfyUI_Repackaged/resolve/main/split_files/loras/wan2.2_t2v_lightx2v_4steps_lora_v1.1_high_noise.safetensors
     size_gb: 1.2
+  lora_wan22_i2v_4step_high:
+    category: lora
+    folder: loras
+    file: wan2.2_i2v_lightx2v_4steps_lora_v1_high_noise.safetensors
+    url: https://huggingface.co/Comfy-Org/Wan_2.2_ComfyUI_Repackaged/resolve/main/split_files/loras/wan2.2_i2v_lightx2v_4steps_lora_v1_high_noise.safetensors
+    size_gb: 1.1
+  lora_wan22_i2v_4step_low:
+    category: lora
+    folder: loras
+    file: wan2.2_i2v_lightx2v_4steps_lora_v1_low_noise.safetensors
+    url: https://huggingface.co/Comfy-Org/Wan_2.2_ComfyUI_Repackaged/resolve/main/split_files/loras/wan2.2_i2v_lightx2v_4steps_lora_v1_low_noise.safetensors
+    size_gb: 1.1
   lora_wan22_t2v_4step_low:
     category: lora
     folder: loras
@@ -145,6 +157,18 @@ files:
     file: wan2.2_t2v_low_noise_14B_fp8_scaled.safetensors
     url: https://huggingface.co/Comfy-Org/Wan_2.2_ComfyUI_Repackaged/resolve/main/split_files/diffusion_models/wan2.2_t2v_low_noise_14B_fp8_scaled.safetensors
     size_gb: 14.3
+  wan22_i2v_high:
+    category: wan
+    folder: diffusion_models
+    file: wan2.2_i2v_high_noise_14B_fp8_scaled.safetensors
+    url: https://huggingface.co/Comfy-Org/Wan_2.2_ComfyUI_Repackaged/resolve/main/split_files/diffusion_models/wan2.2_i2v_high_noise_14B_fp8_scaled.safetensors
+    size_gb: 13.3
+  wan22_i2v_low:
+    category: wan
+    folder: diffusion_models
+    file: wan2.2_i2v_low_noise_14B_fp8_scaled.safetensors
+    url: https://huggingface.co/Comfy-Org/Wan_2.2_ComfyUI_Repackaged/resolve/main/split_files/diffusion_models/wan2.2_i2v_low_noise_14B_fp8_scaled.safetensors
+    size_gb: 13.3
   wan22_ti2v_5b:
     category: wan
     folder: diffusion_models
@@ -183,13 +207,18 @@ files:
     file: hunyuanvideo15_vae_fp16.safetensors
     url: https://huggingface.co/Comfy-Org/HunyuanVideo_1.5_repackaged/resolve/main/split_files/vae/hunyuanvideo15_vae_fp16.safetensors
     size_gb: 2.5
+  hy15_qwen25vl:
+    category: hunyuan
+    folder: text_encoders
+    file: qwen_2.5_vl_7b_fp8_scaled.safetensors
+    url: https://huggingface.co/Comfy-Org/HunyuanVideo_1.5_repackaged/resolve/main/split_files/text_encoders/qwen_2.5_vl_7b_fp8_scaled.safetensors
+    size_gb: 8.7
   hy15_byt5:
     category: hunyuan
     folder: text_encoders
     file: byt5_small_glyphxl_fp16.safetensors
     url: https://huggingface.co/Comfy-Org/HunyuanVideo_1.5_repackaged/resolve/main/split_files/text_encoders/byt5_small_glyphxl_fp16.safetensors
     size_gb: 0.4
-  # หมายเหตุ: HunyuanVideo 1.5 ใช้ text encoder Qwen2.5-VL 7B ด้วย ดูลิงก์ใน template "HunyuanVideo 1.5" ของ ComfyUI
 
   # ---------- Flux ----------
   flux1_schnell_fp8:
@@ -276,6 +305,10 @@ bundles:
     label: "Wan 2.2 T2V 14B fp8 (high+low) + LoRA 4-step"
     category: wan
     files: [wan22_t2v_high, wan22_t2v_low, wan_umt5_fp8, wan21_vae, lora_wan22_t2v_4step_high, lora_wan22_t2v_4step_low]
+  wan22_i2v_14b:
+    label: "Wan 2.2 I2V 14B fp8 (high+low) + LoRA 4-step (ใช้เชื่อมช็อตต่อเนื่อง)"
+    category: wan
+    files: [wan22_i2v_high, wan22_i2v_low, wan_umt5_fp8, wan21_vae, lora_wan22_i2v_4step_high, lora_wan22_i2v_4step_low]
   wan22_ti2v_5b:
     label: "Wan 2.2 TI2V 5B"
     category: wan
@@ -284,10 +317,10 @@ bundles:
     label: "Wan 2.1 T2V 1.3B (เบา)"
     category: wan
     files: [wan21_t2v_1_3b, wan_umt5_fp8, wan21_vae]
-  hunyuan15_720p:
-    label: "HunyuanVideo 1.5 720p T2V + I2V"
+  hunyuan15_t2v:
+    label: "HunyuanVideo 1.5 720p T2V"
     category: hunyuan
-    files: [hy15_t2v_720p, hy15_i2v_720p, hy15_vae, hy15_byt5]
+    files: [hy15_t2v_720p, hy15_vae, hy15_qwen25vl, hy15_byt5]
   flux_schnell:
     label: "Flux.1 schnell fp8"
     category: flux
@@ -311,58 +344,141 @@ bundles:
 
 # ---------------------------------------------------------------------
 #  presets: ตัวเลือกโมเดลในหน้า Studio
-#    mode      = ref2va | fl2va | image      (แท็บด้านบนของ Studio)
-#    workflow  = ไฟล์ใน workflows/  (null = ยังไม่มี workflow ใน Studio ใช้ผ่านหน้า ComfyUI แทน)
-#    models    = ชื่อไฟล์ที่จะใส่ลงโหนด loader
+#    mode        = ref2va | fl2va | image          (แท็บด้านบนของ Studio)
+#    workflow    = ไฟล์ใน workflows/
+#    models      = {tag: ไฟล์}  tag ตรงกับ title โหนด "RMB:<tag>" (ค่าเป็น dict ได้ เช่น DualCLIPLoader)
+#    turbo_lora  = LoRA เร่งสปีด [{file, strength, target: unet|unet_low}]
+#    sampling    = ค่า sampler เมื่อเปิด turbo / ปิด turbo
+#    frames      = {fps, rule}  rule: h3 (17k+5) | wan (16·s+1) | 4k1 (4k+1)
+#    refs        = รับภาพตัวละคร (Character Sheet) ได้ไหม
+#    chain       = วิธี "เชื่อมภาพต่อเนื่อง": guide (H3 AddGuide) | input (ช่อง first_frame) | variant (สลับไป workflow i2v) | none
+#    prompt_style= คำแนะนำให้ Gemini จัดรูปแบบ prompt ให้เหมาะกับโมเดลนี้
 # ---------------------------------------------------------------------
 presets:
   h3_ref2va_singularity_turbo:
-    label: "H3 Ref2VA · Singularity V2 + LoRA 4-step ★"
+    label: "MiniMax H3 Ref2VA · Singularity V2 + LoRA 4-step ★"
     mode: ref2va
     workflow: ref2va_multishot.json
     bundles: [h3_base, h3_ref2va_singularity]
-    models:
+    models: &h3_video_models
       unet: Minimax-h3_Singularity_ref2va_v2_pruned_int8.safetensors
       clip: qwen3vl_32b_minimax_h3_int4.safetensors
       vae: minimax_h3_video_vae_int8_convrot.safetensors
       audio_vae: minimax_h3_audio_vae_fp32.safetensors
-    turbo_lora: {file: minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors, strength: 1.0}
-    steps: 4
-    steps_no_turbo: 20
-    sampler: res_multistep
-    scheduler: simple
+    turbo_lora: [{file: minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors, strength: 1.0}]
+    sampling:
+      turbo: {steps: 4, sampler: res_multistep, scheduler: simple}
+      base:  {steps: 20, sampler: res_multistep, scheduler: simple}
+    frames: {fps: 24, rule: h3}
+    refs: true
+    chain: guide
+    prompt_style: &h3_style >-
+      MiniMax H3 video with native audio. Refer to characters as <Picture n> exactly as given.
+      One or two sentences of visual style first, then the action, camera movement and sound (dialogue in quotes,
+      ambience, music). Present tense, concrete and cinematic, under 120 words.
   h3_ref2va_official_turbo:
-    label: "H3 Ref2VA · Official + LoRA 4-step"
+    label: "MiniMax H3 Ref2VA · Official + LoRA 4-step"
     mode: ref2va
     workflow: ref2va_multishot.json
     bundles: [h3_base, h3_ref2va_official]
     models:
+      <<: *h3_video_models
       unet: minimax_h3_ref2va_pruned_int8_convrot.safetensors
-      clip: qwen3vl_32b_minimax_h3_int4.safetensors
-      vae: minimax_h3_video_vae_int8_convrot.safetensors
-      audio_vae: minimax_h3_audio_vae_fp32.safetensors
-    turbo_lora: {file: minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors, strength: 1.0}
-    steps: 4
-    steps_no_turbo: 20
-    sampler: res_multistep
-    scheduler: simple
+    turbo_lora: [{file: minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors, strength: 1.0}]
+    sampling:
+      turbo: {steps: 4, sampler: res_multistep, scheduler: simple}
+      base:  {steps: 20, sampler: res_multistep, scheduler: simple}
+    frames: {fps: 24, rule: h3}
+    refs: true
+    chain: guide
+    prompt_style: *h3_style
   h3_fl2va_turbo:
-    label: "H3 FL2VA / T2V · Official + LoRA turbo"
+    label: "MiniMax H3 FL2VA / T2V · Official + LoRA turbo"
     mode: fl2va
     workflow: fl2va_t2v.json
     bundles: [h3_base, h3_fl2va]
     models:
+      <<: *h3_video_models
       unet: minimax_h3_fl2va_pruned_int8_convrot.safetensors
-      clip: qwen3vl_32b_minimax_h3_int4.safetensors
-      vae: minimax_h3_video_vae_int8_convrot.safetensors
-      audio_vae: minimax_h3_audio_vae_fp32.safetensors
-    turbo_lora: {file: minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors, strength: 1.0}
-    steps: 6
-    steps_no_turbo: 20
-    sampler: res_multistep
-    scheduler: simple
+    turbo_lora: [{file: minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors, strength: 1.0}]
+    sampling:
+      turbo: {steps: 6, sampler: res_multistep, scheduler: simple}
+      base:  {steps: 20, sampler: res_multistep, scheduler: simple}
+    frames: {fps: 24, rule: h3}
+    refs: false
+    chain: input
+    first_frame_input: first_frame
+    last_frame_input: last_frame
+    prompt_style: >-
+      MiniMax H3 text/first-last-frame to video with native audio. Style line first, then a short timeline such as
+      "[0s-2s] ... [2s-5s] ..." describing action, camera and sound. Under 120 words.
+  wan22_14b_turbo:
+    label: "Wan 2.2 14B fp8 · T2V (เชื่อมช็อตด้วย I2V) + LoRA 4-step"
+    mode: fl2va
+    workflow: wan22_t2v.json
+    bundles: [wan22_t2v_14b]
+    models:
+      unet: wan2.2_t2v_high_noise_14B_fp8_scaled.safetensors
+      unet_low: wan2.2_t2v_low_noise_14B_fp8_scaled.safetensors
+      clip: umt5_xxl_fp8_e4m3fn_scaled.safetensors
+      vae: wan_2.1_vae.safetensors
+    turbo_lora:
+      - {file: wan2.2_t2v_lightx2v_4steps_lora_v1.1_high_noise.safetensors, strength: 1.0, target: unet}
+      - {file: wan2.2_t2v_lightx2v_4steps_lora_v1.1_low_noise.safetensors, strength: 1.0, target: unet_low}
+    sampling:
+      turbo: {steps: 4, split: 2, cfg: 1.0, sampler: euler, scheduler: simple}
+      base:  {steps: 20, split: 10, cfg: 3.5, sampler: euler, scheduler: simple}
+    frames: {fps: 16, rule: wan}
+    refs: false
+    chain: variant
+    variant_i2v:
+      workflow: wan22_i2v.json
+      bundles: [wan22_i2v_14b]
+      models:
+        unet: wan2.2_i2v_high_noise_14B_fp8_scaled.safetensors
+        unet_low: wan2.2_i2v_low_noise_14B_fp8_scaled.safetensors
+      turbo_lora:
+        - {file: wan2.2_i2v_lightx2v_4steps_lora_v1_high_noise.safetensors, strength: 1.0, target: unet}
+        - {file: wan2.2_i2v_lightx2v_4steps_lora_v1_low_noise.safetensors, strength: 1.0, target: unet_low}
+    prompt_style: >-
+      Wan 2.2 (silent video, 16 fps). One flowing English paragraph: subject and appearance, action, environment,
+      lighting, lens and camera movement. No sound descriptions, no tags or timelines. 60-100 words.
+  wan21_1_3b:
+    label: "Wan 2.1 T2V 1.3B · เบา เร็ว (ทดลอง prompt)"
+    mode: fl2va
+    workflow: wan21_t2v.json
+    bundles: [wan21_t2v_1_3b]
+    models:
+      unet: wan2.1_t2v_1.3B_fp16.safetensors
+      clip: umt5_xxl_fp8_e4m3fn_scaled.safetensors
+      vae: wan_2.1_vae.safetensors
+    sampling:
+      base: {steps: 30, cfg: 6.0, sampler: uni_pc, scheduler: simple}
+    frames: {fps: 16, rule: wan}
+    refs: false
+    chain: none
+    prompt_style: >-
+      Wan 2.1 (silent video, 16 fps). One concise English paragraph: subject, action, environment, lighting and
+      camera movement. No sound descriptions, no tags or timelines. 40-80 words.
+  hunyuan15_t2v:
+    label: "HunyuanVideo 1.5 720p · T2V"
+    mode: fl2va
+    workflow: hunyuan15_t2v.json
+    bundles: [hunyuan15_t2v]
+    models:
+      unet: hunyuanvideo1.5_720p_t2v_fp16.safetensors
+      clip: {clip_name1: qwen_2.5_vl_7b_fp8_scaled.safetensors, clip_name2: byt5_small_glyphxl_fp16.safetensors}
+      vae: hunyuanvideo15_vae_fp16.safetensors
+    sampling:
+      base: {steps: 20, cfg: 6.0, sampler: euler, scheduler: simple}
+    frames: {fps: 24, rule: 4k1}
+    refs: false
+    chain: none
+    prompt_style: >-
+      HunyuanVideo 1.5 (silent video). Detailed English paragraph: subject, action, scene, lighting, camera angle and
+      movement, cinematic style. Text to render on screen goes in double quotes. 60-120 words.
   h3_image_turnaround:
-    label: "H3 Image · Character Turnaround"
+    label: "MiniMax H3 Image · Character Turnaround"
     mode: image
     workflow: image_turnaround.json
     bundles: [h3_base, h3_image]
@@ -370,26 +486,38 @@ presets:
       unet: minimax_h3_image_pruned_int8_convrot.safetensors
       clip: qwen3vl_32b_minimax_h3_int4.safetensors
       vae: minimax_h3_image_vae_fp16.safetensors
-    steps: 6
-    cfg: 1.0
-    sampler: euler
-    scheduler: simple
-  # ---- โมเดลที่โหลดได้แล้วแต่ยังไม่มี workflow ใน Studio (ใช้ผ่านหน้า ComfyUI → Templates) ----
-  wan22_t2v_14b:
-    label: "Wan 2.2 T2V 14B (ใช้ผ่านหน้า ComfyUI)"
-    mode: fl2va
-    workflow: null
-    bundles: [wan22_t2v_14b]
-  hunyuan15_t2v:
-    label: "HunyuanVideo 1.5 T2V (ใช้ผ่านหน้า ComfyUI)"
-    mode: fl2va
-    workflow: null
-    bundles: [hunyuan15_720p]
+    sampling:
+      base: {steps: 6, cfg: 1.0, sampler: euler, scheduler: simple}
+    refs: true
+    chain: none
+    prompt_style: >-
+      MiniMax H3 Image. Refer to reference images as <Picture n>. Describe layout, views, pose, background and
+      lighting precisely. Under 100 words.
   flux_schnell:
-    label: "Flux.1 schnell (ใช้ผ่านหน้า ComfyUI)"
+    label: "Flux.1 schnell fp8 · ภาพนิ่ง (4 สเต็ป)"
     mode: image
-    workflow: null
+    workflow: flux_image.json
     bundles: [flux_schnell]
+    models:
+      unet: flux1-schnell-fp8.safetensors
+    sampling:
+      base: {steps: 4, cfg: 1.0, guidance: 3.5, sampler: euler, scheduler: simple}
+    refs: false
+    chain: none
+    prompt_style: &flux_style >-
+      Flux.1 image. Natural-language English description: subject, composition, style, lighting, lens. 40-80 words.
+  flux_dev:
+    label: "Flux.1 dev fp8 · ภาพนิ่ง (20 สเต็ป)"
+    mode: image
+    workflow: flux_image.json
+    bundles: [flux_dev]
+    models:
+      unet: flux1-dev-fp8.safetensors
+    sampling:
+      base: {steps: 20, cfg: 1.0, guidance: 3.5, sampler: euler, scheduler: simple}
+    refs: false
+    chain: none
+    prompt_style: *flux_style
 
 # ---------------------------------------------------------------------
 #  upscalers: ตัวเลือก Post-Upscale ใน Studio (ทำงานต่อจากแต่ละช็อตทันที)
@@ -433,3 +561,23 @@ video:
   fps: 24
   durations: [3, 4, 5, 8, 10]   # วินาทีต่อช็อต (H3 เทรนช่วง ~5–15 วินาที; 3–4 วิ สั้นกว่าช่วงที่เทรน)
   max_refs: 9                    # MiniMax H3 Reference to Video รับภาพอ้างอิงได้สูงสุด 9 ภาพ
+
+# ---------------------------------------------------------------------
+#  Gemini (ไม่บังคับ) ใช้เมื่อมี GEMINI_API_KEY ใน Colab Secrets
+# ---------------------------------------------------------------------
+gemini:
+  model: gemini-3.8-flash        # ตระกูล Flash: เร็ว รองรับภาพ เปลี่ยนเป็นรุ่นใหม่กว่าได้ที่นี่
+  vision_max_px: 1024            # ย่อภาพก่อนส่งให้ Gemini วิเคราะห์
+  diagnose_lines: 50             # จำนวนบรรทัด log ที่ส่งให้ AI Diagnose
+
+# ---------------------------------------------------------------------
+#  ประมาณการ Compute Units ของ Colab (Colab ไม่มี API ให้อ่านยอดจริง ตัวเลขนี้เป็นค่าประมาณ ปรับในหน้า Dashboard ได้)
+#  อ้างอิงอัตรา ณ มี.ค. 2026: https://mccormickml.com/2024/04/23/colab-gpus-features-and-pricing/
+# ---------------------------------------------------------------------
+quota:
+  cu_per_hour:
+    L4: 1.71
+    T4: 1.19
+    A100: 5.40
+    A100-80GB: 7.52
+    default: 1.71

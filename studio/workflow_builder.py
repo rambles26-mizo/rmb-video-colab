@@ -1,21 +1,16 @@
 """สร้าง ComfyUI API prompt จากไฟล์ใน workflows/ + ค่าที่ผู้ใช้ตั้งในหน้า Studio
 
 workflow แต่ละไฟล์เป็น ComfyUI "API format" ธรรมดา (ลากไปวางในหน้า ComfyUI ได้)
-โหนดที่ Studio ต้องแก้ค่าจะมี `_meta.title` ขึ้นต้นด้วย `RMB:` เช่น `RMB:unet`, `RMB:cond`
+โหนดที่ Studio ต้องแก้ค่ามี `_meta.title` ขึ้นต้นด้วย `RMB:` (ดูตารางใน README)
 ใน upscale_video.json โหนดของแต่ละทางเลือกมี prefix `seedvr2/` หรือ `ultrasharp/`
-
-ถ้าจะเพิ่ม workflow ของโมเดลใหม่: ตั้งชื่อ title ของโหนดให้ตรงตามนี้ แล้วเพิ่ม preset ใน
-config/models_registry.yaml (ไม่ต้องแก้หน้าเว็บ)
 """
 from __future__ import annotations
 
 import copy
 import json
-import math
-import os
 import re
 
-FPS = 24
+FILE_INPUTS = ("unet_name", "ckpt_name", "clip_name", "vae_name", "model_name", "lora_name")
 
 
 # ---------------------------------------------------------------- helpers
@@ -25,10 +20,14 @@ def load_workflow(path: str) -> dict:
     return {k: v for k, v in wf.items() if isinstance(v, dict) and "class_type" in v}
 
 
+def title(node: dict) -> str:
+    return node.get("_meta", {}).get("title", "")
+
+
 def find(wf: dict, tag: str, required: bool = True) -> str | None:
     for nid, node in wf.items():
-        title = node.get("_meta", {}).get("title", "")
-        if title == tag or title.endswith("/" + tag):
+        t = title(node)
+        if t == tag or t.endswith("/" + tag):
             return nid
     if required:
         raise KeyError(f"workflow ไม่มีโหนดที่ title = {tag}")
@@ -36,16 +35,16 @@ def find(wf: dict, tag: str, required: bool = True) -> str | None:
 
 
 def _next_id(wf: dict) -> str:
-    return str(max(int(k) for k in wf if k.isdigit()) + 1)
+    return str(max([int(k) for k in wf if k.isdigit()] + [0]) + 1)
 
 
-def _add(wf: dict, class_type: str, inputs: dict, title: str) -> str:
+def _add(wf: dict, class_type: str, inputs: dict, ttl: str) -> str:
     nid = _next_id(wf)
-    wf[nid] = {"class_type": class_type, "inputs": inputs, "_meta": {"title": title}}
+    wf[nid] = {"class_type": class_type, "inputs": inputs, "_meta": {"title": ttl}}
     return nid
 
 
-def _rewire(wf: dict, old: list, new: list, skip: set[str] = frozenset()) -> None:
+def _rewire(wf: dict, old: list, new: list, skip=frozenset()) -> None:
     for nid, node in wf.items():
         if nid in skip:
             continue
@@ -54,14 +53,9 @@ def _rewire(wf: dict, old: list, new: list, skip: set[str] = frozenset()) -> Non
                 node["inputs"][k] = list(new)
 
 
-def _remove(wf: dict, nid: str) -> None:
-    wf.pop(nid, None)
-
-
 def prune_unused(wf: dict) -> dict:
     """ลบโหนดที่ไม่ได้ต่อไปยังโหนด output (Save*/Preview*) ออก"""
-    outputs = [n for n, v in wf.items() if v["class_type"].startswith(("Save", "Preview"))]
-    keep, stack = set(), list(outputs)
+    keep, stack = set(), [n for n, v in wf.items() if v["class_type"].startswith(("Save", "Preview"))]
     while stack:
         n = stack.pop()
         if n in keep or n not in wf:
@@ -73,10 +67,21 @@ def prune_unused(wf: dict) -> dict:
     return {k: v for k, v in wf.items() if k in keep}
 
 
-def frames_for_seconds(seconds: float) -> int:
-    """MiniMax H3 ใช้จำนวนเฟรมแบบ 17k+5 ที่ 24 fps (สูตรเดียวกับ template ทางการ)"""
-    n = max(5, round(seconds * FPS))
-    return n + (5 - n % 17) % 17
+# ---------------------------------------------------------------- frames
+def frames_for(seconds: float, frames: dict | None) -> int:
+    """จำนวนเฟรมตามกติกาของแต่ละโมเดล (ตรงกับ template ทางการของ Comfy-Org)"""
+    frames = frames or {"fps": 24, "rule": "h3"}
+    fps, rule = float(frames.get("fps", 24)), frames.get("rule", "h3")
+    if rule == "wan":                     # floor(s·16) + 1  → 4k+1
+        return int(seconds * fps) + 1
+    n = max(5, round(seconds * fps))
+    if rule == "4k1":                     # HunyuanVideo 1.5
+        return n + (4 - (n - 1) % 4) % 4
+    return n + (5 - n % 17) % 17          # MiniMax H3: 17k+5
+
+
+def frames_for_seconds(seconds: float) -> int:  # ใช้กับ H3 (คงไว้เพื่อความเข้ากันได้)
+    return frames_for(seconds, {"fps": 24, "rule": "h3"})
 
 
 # ---------------------------------------------------------------- prompt text
@@ -84,7 +89,7 @@ MENTION = re.compile(r"@([\w\-ก-๙]+)")
 
 
 def resolve_mentions(prompt: str, characters: list[dict]) -> str:
-    """แทน @ชื่อตัวละคร ใน prompt ด้วย <Picture n> ตามลำดับภาพอ้างอิงที่ส่งเข้า H3"""
+    """แทน @ชื่อตัวละคร ด้วย <Picture n> ตามลำดับภาพอ้างอิงที่ส่งเข้าโมเดล"""
     index = {c["name"].lower(): i + 1 for i, c in enumerate(characters)}
 
     def sub(m):
@@ -94,108 +99,173 @@ def resolve_mentions(prompt: str, characters: list[dict]) -> str:
     return MENTION.sub(sub, prompt)
 
 
-# ---------------------------------------------------------------- common patches
-def _apply_models(wf: dict, models: dict) -> None:
-    if "unet" in models:
-        wf[find(wf, "RMB:unet")]["inputs"]["unet_name"] = models["unet"]
-    if "clip" in models and find(wf, "RMB:clip", False):
-        wf[find(wf, "RMB:clip")]["inputs"]["clip_name"] = models["clip"]
-    if "vae" in models:
-        wf[find(wf, "RMB:vae")]["inputs"]["vae_name"] = models["vae"]
-    if "audio_vae" in models and find(wf, "RMB:audio_vae", False):
-        wf[find(wf, "RMB:audio_vae")]["inputs"]["vae_name"] = models["audio_vae"]
-    if "upscale_model" in models:
-        wf[find(wf, "RMB:upscale_model")]["inputs"]["model_name"] = models["upscale_model"]
+def strip_mentions(prompt: str) -> str:
+    return MENTION.sub(lambda m: m.group(1), prompt)
 
 
-def _apply_loras(wf: dict, preset: dict, use_turbo: bool, loras: list[dict]) -> None:
-    """LoRA Stacker: turbo LoRA ของ preset (ถ้าเปิด) + LoRA ที่ผู้ใช้เพิ่ม ต่อกันเป็นสาย"""
-    unet = find(wf, "RMB:unet")
-    turbo = find(wf, "RMB:turbo_lora", False)
-    if turbo:
-        _rewire(wf, [turbo, 0], [unet, 0])
-        _remove(wf, turbo)
-    chain = []
-    if use_turbo and preset.get("turbo_lora"):
-        chain.append({"file": preset["turbo_lora"]["file"], "strength": preset["turbo_lora"].get("strength", 1.0),
-                      "title": "RMB:turbo_lora"})
-    for lo in loras:
-        if lo.get("file") and float(lo.get("strength", 1.0)) != 0:
-            chain.append({"file": lo["file"], "strength": float(lo.get("strength", 1.0)),
-                          "title": lo.get("title", "RMB:lora")})
-    src, added = [unet, 0], set()
-    for lo in chain:
-        nid = _add(wf, "LoraLoaderModelOnly",
-                   {"model": list(src), "lora_name": lo["file"], "strength_model": lo["strength"]}, lo["title"])
-        added.add(nid)
-        src = [nid, 0]
-    # ทุกโหนดที่เคยรับโมเดลจาก UNET (scheduler / guider / ksampler) ให้รับจากปลายสาย LoRA แทน
-    _rewire(wf, [unet, 0], src, skip=added)
+# ---------------------------------------------------------------- patches
+def apply_models(wf: dict, models: dict) -> None:
+    for key, val in (models or {}).items():
+        nid = find(wf, f"RMB:{key}", False)
+        if not nid:
+            continue
+        inputs = wf[nid]["inputs"]
+        if isinstance(val, dict):
+            inputs.update(val)
+        else:
+            name = next((k for k in FILE_INPUTS if k in inputs), None)
+            if name:
+                inputs[name] = val
 
 
-def _apply_sampling(wf: dict, preset: dict, use_turbo: bool, seed: int) -> None:
-    steps = preset.get("steps", 20) if (use_turbo or not preset.get("turbo_lora")) else preset.get("steps_no_turbo", 20)
-    sch = find(wf, "RMB:scheduler", False)
-    if sch:
-        wf[sch]["inputs"]["steps"] = int(steps)
-        wf[sch]["inputs"]["scheduler"] = preset.get("scheduler", "simple")
-    smp = find(wf, "RMB:sampler", False)
-    if smp:
-        wf[smp]["inputs"]["sampler_name"] = preset.get("sampler", "res_multistep")
-    sd = find(wf, "RMB:seed", False)
-    if sd:
-        wf[sd]["inputs"]["noise_seed"] = int(seed)
-    ks = find(wf, "RMB:ksampler", False)
-    if ks:
-        wf[ks]["inputs"].update(seed=int(seed), steps=int(steps), cfg=float(preset.get("cfg", 1.0)),
-                                sampler_name=preset.get("sampler", "euler"), scheduler=preset.get("scheduler", "simple"))
+def apply_loras(wf: dict, turbo: list[dict], loras: list[dict]) -> None:
+    """LoRA Stacker: turbo LoRA (ตาม target) + LoRA ของผู้ใช้ (ใส่ทุกสายโมเดล) ต่อกันเป็นสาย"""
+    # 1) ถอด LoRA ตัวอย่างในไฟล์ออก (ต่อสายกลับไปที่ input ของมัน)
+    for nid in [n for n, v in wf.items() if title(v).startswith("RMB:turbo_lora")]:
+        _rewire(wf, [nid, 0], wf[nid]["inputs"]["model"])
+        del wf[nid]
+    # 2) สายโมเดลทุกสาย (RMB:unet, RMB:unet_low, ...)
+    sources = {title(v)[4:]: n for n, v in wf.items() if re.fullmatch(r"RMB:unet(_\w+)?", title(v))}
+    for target, src_id in sources.items():
+        chain = [l for l in turbo if l.get("target", "unet") == target]
+        chain += [l for l in loras if l.get("file") and float(l.get("strength", 1.0)) != 0]
+        src, added = [src_id, 0], set()
+        for lo in chain:
+            nid = _add(wf, "LoraLoaderModelOnly", {"model": list(src), "lora_name": lo["file"],
+                                                   "strength_model": float(lo.get("strength", 1.0))},
+                       lo.get("title", "RMB:lora"))
+            added.add(nid)
+            src = [nid, 0]
+        _rewire(wf, [src_id, 0], src, skip=added)
 
 
-def _load_image(wf: dict, image: str, title: str) -> str:
-    return _add(wf, "LoadImage", {"image": image}, title)
+def apply_sampling(wf: dict, s: dict, seed: int) -> None:
+    def upd(tag, **kw):
+        nid = find(wf, tag, False)
+        if nid:
+            for k, v in kw.items():
+                if v is not None and k in wf[nid]["inputs"]:
+                    wf[nid]["inputs"][k] = v
+
+    steps, cfg = s.get("steps"), s.get("cfg")
+    upd("RMB:seed", noise_seed=int(seed))
+    upd("RMB:sampler", sampler_name=s.get("sampler"))
+    upd("RMB:scheduler", steps=steps, scheduler=s.get("scheduler"))
+    upd("RMB:cfg_guider", cfg=cfg)
+    upd("RMB:guidance", guidance=s.get("guidance"))
+    upd("RMB:ksampler", seed=int(seed), steps=steps, cfg=cfg, sampler_name=s.get("sampler"), scheduler=s.get("scheduler"))
+    split = s.get("split", (steps or 4) // 2)
+    upd("RMB:ksampler_high", noise_seed=int(seed), steps=steps, cfg=cfg, sampler_name=s.get("sampler"),
+        scheduler=s.get("scheduler"), start_at_step=0, end_at_step=split)
+    upd("RMB:ksampler_low", steps=steps, cfg=cfg, sampler_name=s.get("sampler"), scheduler=s.get("scheduler"),
+        start_at_step=split, end_at_step=10000)
+
+
+def sampling_for(preset: dict, use_turbo: bool) -> dict:
+    sm = preset.get("sampling", {})
+    if use_turbo and preset.get("turbo_lora") and "turbo" in sm:
+        return sm["turbo"]
+    return sm.get("base") or sm.get("turbo") or {}
+
+
+def _set_size(wf: dict, width: int, height: int, length: int | None) -> None:
+    for tag in ("RMB:cond", "RMB:latent"):
+        nid = find(wf, tag, False)
+        if not nid:
+            continue
+        i = wf[nid]["inputs"]
+        if "width" in i:
+            i["width"], i["height"] = int(width), int(height)
+        if length is not None and "length" in i:
+            i["length"] = int(length)
+
+
+def _set_prompt(wf: dict, text: str) -> None:
+    c = find(wf, "RMB:cond", False)
+    if c and "prompt" in wf[c]["inputs"]:
+        wf[c]["inputs"]["prompt"] = text
+    p = find(wf, "RMB:prompt", False)
+    if p:
+        wf[p]["inputs"]["text"] = text
+
+
+def _set_refs(wf: dict, characters: list[dict]) -> None:
+    cond = find(wf, "RMB:cond", False)
+    if not cond:
+        return
+    ci = wf[cond]["inputs"]
+    prefix = next((p for p in ("ref_images.ref_image_", "images.image_") if any(k.startswith(p) for k in ci)), None)
+    if prefix is None:
+        prefix = "ref_images.ref_image_" if wf[cond]["class_type"] == "MiniMaxH3ReferenceToVideo" else (
+            "images.image_" if wf[cond]["class_type"] == "MiniMaxH3ImageConditioning" else None)
+    if prefix is None:
+        return
+    for k in [k for k in ci if k.startswith(prefix.split(".")[0] + ".")]:
+        wf.pop(ci.pop(k)[0], None)
+    for i, c in enumerate(characters[:9]):
+        ci[f"{prefix}{i}"] = [_add(wf, "LoadImage", {"image": c["image"]}, f"RMB:ref_{c['name']}"), 0]
+
+
+def _set_fps(wf: dict, frames: dict | None) -> None:
+    v = find(wf, "RMB:video", False)
+    if v and frames and not isinstance(wf[v]["inputs"].get("fps"), list):
+        wf[v]["inputs"]["fps"] = float(frames.get("fps", 24))
 
 
 # ---------------------------------------------------------------- builders
+def resolve_variant(preset: dict, first_frame: str | None) -> tuple[dict, str | None]:
+    """Wan: ช็อตที่มีเฟรมแรกให้สลับไป workflow I2V อัตโนมัติ คืน (preset ที่ใช้จริง, ชื่อ workflow)"""
+    if first_frame and preset.get("chain") == "variant" and preset.get("variant_i2v"):
+        merged = copy.deepcopy(preset)
+        v = preset["variant_i2v"]
+        merged["workflow"] = v["workflow"]
+        merged["models"] = {**preset.get("models", {}), **v.get("models", {})}
+        if "turbo_lora" in v:
+            merged["turbo_lora"] = v["turbo_lora"]
+        merged["chain"] = "slot"
+        return merged, v["workflow"]
+    return preset, preset.get("workflow")
+
+
 def build_video_shot(wf: dict, preset: dict, *, mode: str, prompt: str, width: int, height: int,
                      seconds: float, seed: int, characters: list[dict], loras: list[dict],
                      use_turbo: bool, first_frame: str | None, last_frame: str | None,
                      filename_prefix: str) -> dict:
-    """1 ช็อตของ Ref2VA หรือ FL2VA/T2V
+    """1 ช็อตวิดีโอ (ใช้ได้กับทุก preset ที่ mode เป็น ref2va / fl2va)
 
     characters  = [{"name": "tine00", "image": "tine00.png", "lora": "", "strength": 1.0}, ...]
     first_frame = ชื่อไฟล์ภาพที่ LoadImage อ่านได้ (เช่น "abc.png [temp]") ใช้ทำ "เชื่อมภาพต่อเนื่อง"
     """
     wf = copy.deepcopy(wf)
-    _apply_models(wf, preset.get("models", {}))
+    refs = bool(preset.get("refs"))
+    apply_models(wf, preset.get("models", {}))
     char_loras = [{"file": c["lora"], "strength": c.get("strength", 1.0), "title": "RMB:char_lora"}
                   for c in characters if c.get("lora")]
-    _apply_loras(wf, preset, use_turbo, char_loras + loras)
-    _apply_sampling(wf, preset, use_turbo, seed)
+    apply_loras(wf, preset.get("turbo_lora", []) if use_turbo else [], char_loras + loras)
+    apply_sampling(wf, sampling_for(preset, use_turbo), seed)
+    _set_prompt(wf, resolve_mentions(prompt, characters) if refs else strip_mentions(prompt))
+    _set_size(wf, width, height, frames_for(seconds, preset.get("frames")))
+    _set_fps(wf, preset.get("frames"))
+    if refs:
+        _set_refs(wf, characters)
 
-    cond = find(wf, "RMB:cond")
-    ci = wf[cond]["inputs"]
-    ci.update(prompt=resolve_mentions(prompt, characters) if mode == "ref2va" else prompt,
-              width=int(width), height=int(height), length=frames_for_seconds(seconds))
-
-    if mode == "ref2va":
-        # ลบภาพตัวอย่างในไฟล์ แล้วใส่ภาพ Character Sheet ตามลำดับ (<Picture 1>, <Picture 2>, ...)
-        for k in [k for k in ci if k.startswith("ref_images.")]:
-            ref = ci.pop(k)
-            _remove(wf, ref[0])
-        for i, c in enumerate(characters[:9]):
-            ci[f"ref_images.ref_image_{i}"] = [_load_image(wf, c["image"], f"RMB:ref_{c['name']}"), 0]
-        if first_frame:
-            # ล็อกเฟรมแรกของช็อตนี้ให้เป็นเฟรมสุดท้ายของช็อตก่อน
-            img = _load_image(wf, first_frame, "RMB:first_frame")
+    chain = preset.get("chain", "none")
+    cond = find(wf, "RMB:cond", False)
+    if first_frame:
+        if chain == "guide" and cond:
+            img = _add(wf, "LoadImage", {"image": first_frame}, "RMB:first_frame")
             g = _add(wf, "MiniMaxH3AddGuide", {"positive": [cond, 0], "vae": [find(wf, "RMB:vae"), 0],
                                                "latent": [cond, 1], "image": [img, 0], "frame_idx": 0},
                      "RMB:chain_guide")
             wf[find(wf, "RMB:guider")]["inputs"]["conditioning"] = [g, 0]
-    else:  # fl2va / t2v
-        if first_frame:
-            ci["first_frame"] = [_load_image(wf, first_frame, "RMB:first_frame"), 0]
-        if last_frame:
-            ci["last_frame"] = [_load_image(wf, last_frame, "RMB:last_frame_in"), 0]
+        elif chain == "input" and cond:
+            wf[cond]["inputs"][preset.get("first_frame_input", "first_frame")] = [
+                _add(wf, "LoadImage", {"image": first_frame}, "RMB:first_frame"), 0]
+        elif chain == "slot":
+            wf[find(wf, "RMB:first_frame")]["inputs"]["image"] = first_frame
+    if last_frame and chain == "input" and cond and preset.get("last_frame_input"):
+        wf[cond]["inputs"][preset["last_frame_input"]] = [
+            _add(wf, "LoadImage", {"image": last_frame}, "RMB:last_frame_in"), 0]
 
     wf[find(wf, "RMB:save")]["inputs"]["filename_prefix"] = filename_prefix
     return prune_unused(wf)
@@ -204,19 +274,16 @@ def build_video_shot(wf: dict, preset: dict, *, mode: str, prompt: str, width: i
 def build_image(wf: dict, preset: dict, *, prompt: str, width: int, height: int, seed: int,
                 characters: list[dict], loras: list[dict], filename_prefix: str) -> dict:
     wf = copy.deepcopy(wf)
-    _apply_models(wf, preset.get("models", {}))
+    refs = bool(preset.get("refs"))
+    apply_models(wf, preset.get("models", {}))
     char_loras = [{"file": c["lora"], "strength": c.get("strength", 1.0), "title": "RMB:char_lora"}
                   for c in characters if c.get("lora")]
-    _apply_loras(wf, preset, False, char_loras + loras)
-    _apply_sampling(wf, preset, False, seed)
-    cond = find(wf, "RMB:cond")
-    ci = wf[cond]["inputs"]
-    for k in [k for k in ci if k.startswith("images.")]:
-        ref = ci.pop(k)
-        _remove(wf, ref[0])
-    for i, c in enumerate(characters[:9]):
-        ci[f"images.image_{i}"] = [_load_image(wf, c["image"], f"RMB:ref_{c['name']}"), 0]
-    ci.update(prompt=resolve_mentions(prompt, characters), width=int(width), height=int(height))
+    apply_loras(wf, [], char_loras + loras)
+    apply_sampling(wf, sampling_for(preset, False), seed)
+    _set_prompt(wf, resolve_mentions(prompt, characters) if refs else strip_mentions(prompt))
+    _set_size(wf, width, height, None)
+    if refs:
+        _set_refs(wf, characters)
     wf[find(wf, "RMB:save")]["inputs"]["filename_prefix"] = filename_prefix
     return prune_unused(wf)
 
@@ -226,23 +293,16 @@ def build_upscale(wf: dict, upscaler: dict, *, video_file: str, seed: int, filen
     wf = copy.deepcopy(wf)
     branch = upscaler["branch"]
     for nid in list(wf):
-        title = wf[nid]["_meta"]["title"]
-        if "/" in title and not title.startswith(branch + "/"):
-            _remove(wf, nid)
+        t = title(wf[nid])
+        if "/" in t and not t.startswith(branch + "/"):
+            del wf[nid]
     wf[find(wf, "RMB:video_in")]["inputs"]["file"] = video_file
-    _apply_models(wf, upscaler.get("models", {}))
+    apply_models(wf, upscaler.get("models", {}))
     sc = find(wf, "RMB:scale")
-    if branch == "ultrasharp":
-        wf[sc]["inputs"]["resize_type.multiplier"] = float(upscaler.get("scale", 2.0)) / 4.0
-    else:
-        wf[sc]["inputs"]["resize_type.multiplier"] = float(upscaler.get("scale", 2.0))
+    scale = float(upscaler.get("scale", 2.0))
+    wf[sc]["inputs"]["resize_type.multiplier"] = scale / 4.0 if branch == "ultrasharp" else scale
     sd = find(wf, "RMB:seed", False)
     if sd:
         wf[sd]["inputs"]["seed"] = int(seed)
     wf[find(wf, "RMB:save")]["inputs"]["filename_prefix"] = filename_prefix
     return prune_unused(wf)
-
-
-def strip_meta(wf: dict) -> dict:
-    """ComfyUI รับ _meta ได้อยู่แล้ว แต่คืนสำเนาที่สะอาดไว้ debug"""
-    return {k: {"class_type": v["class_type"], "inputs": v["inputs"]} for k, v in wf.items()}

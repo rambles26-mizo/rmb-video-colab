@@ -1,3 +1,8 @@
+# RMB Studio (ขั้นที่ 2 ของ notebook ติดตั้งให้อัตโนมัติ)
 pyyaml>=6
-websocket-client>=1.6
+aiohttp>=3.9
+psutil>=5.9
+nvidia-ml-py>=12
+google-genai>=1.0
 deep-translator>=1.11
+pillow>=10

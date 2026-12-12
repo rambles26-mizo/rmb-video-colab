@@ -1,50 +1,168 @@
-"""RMB Video Studio — เว็บเซิร์ฟเวอร์เล็ก ๆ ที่คุม ComfyUI ผ่าน API (127.0.0.1:8188)
+"""RMB Video Studio — เว็บเซิร์ฟเวอร์ (aiohttp) ที่คุม ComfyUI ผ่าน API 127.0.0.1:8188
 
-รันใน Colab (ขั้นที่ 5 ของ notebook):
-    python studio/server.py --work-dir /content/drive/MyDrive/RMB_Video_Source --port 7860
+    python studio/server.py --work-dir /content/drive/MyDrive/ComfyUI/RMB_Video_Source --port 7860
 
-ใช้แค่ไลบรารีมาตรฐาน + PyYAML (+ websocket-client และ deep-translator ถ้ามี)
+- หน้าเว็บ Studio + Dashboard ที่ /
+- ComfyUI เต็มรูปแบบผ่าน proxy ที่ /comfy/  (จึงใช้ tunnel แค่เส้นเดียว)
+- สถานะสดผ่าน WebSocket /ws/live (ส่งทุก 1 วินาที) และ GET /api/system-status สำรอง
 """
 from __future__ import annotations
 
 import argparse
+import asyncio
 import base64
+import collections
 import json
-import mimetypes
 import os
-import random
 import re
-import shutil
 import subprocess
 import sys
 import threading
 import time
-import traceback
-import urllib.error
-import urllib.parse
-import urllib.request
-import uuid
-from datetime import datetime
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import yaml
-
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import workflow_builder as wb  # noqa: E402
-
-try:
-    import websocket  # websocket-client
-except Exception:  # pragma: no cover
-    websocket = None
+from aiohttp import ClientSession, ClientTimeout, WSMsgType, web
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import notify  # noqa: E402
+from comfy_client import ComfyClient  # noqa: E402
+from gemini import Gemini, GeminiUnavailable  # noqa: E402
+from jobs import JobManager  # noqa: E402
+from monitor import Monitor  # noqa: E402
+
 STATIC = os.path.join(HERE, "static")
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".webp")
+DEFAULT_WORK_DIR = "/content/drive/MyDrive/ComfyUI/RMB_Video_Source"
 
-ARGS: argparse.Namespace
+
+# ======================================================================= log tail
+class LogTail:
+    """อ่านเฉพาะส่วนที่เพิ่มของไฟล์ log (ตาม offset) เก็บไว้ 3000 บรรทัด พร้อมเลขลำดับและระดับ"""
+
+    def __init__(self, path: str):
+        self.path = path
+        self.lines = collections.deque(maxlen=3000)   # (seq, level, text)
+        self.seq = 0
+        threading.Thread(target=self._loop, daemon=True).start()
+
+    @staticmethod
+    def level(text: str) -> str:
+        t = text.lower()
+        if any(k in t for k in ("error", "traceback", "exception", "!!! ", "out of memory", "failed")):
+            return "error"
+        if "warn" in t:
+            return "warn"
+        return "info"
+
+    def _loop(self):
+        pos, buf = 0, ""
+        while True:
+            try:
+                size = os.path.getsize(self.path)
+                if size < pos:
+                    pos = 0
+                if size > pos:
+                    with open(self.path, encoding="utf-8", errors="replace") as fh:
+                        fh.seek(pos)
+                        buf += fh.read(1_000_000)
+                        pos = fh.tell()
+                    *done, buf = buf.split("\n")
+                    for ln in done:
+                        ln = re.sub(r"\x1b\[[0-9;]*m", "", ln.rstrip("\r"))
+                        if ln.strip():
+                            self.seq += 1
+                            self.lines.append((self.seq, self.level(ln), ln))
+            except OSError:
+                pass
+            time.sleep(1)
+
+    def since(self, seq: int, level: str = "all", limit: int = 400) -> list:
+        out = [l for l in self.lines if l[0] > seq and (level == "all" or l[1] == level or
+                                                         (level == "warn" and l[1] == "error"))]
+        return out[-limit:]
 
 
-# ======================================================================= registry
+# ======================================================================= context
+class Ctx:
+    def __init__(self, args):
+        self.args = args
+        self.work_dir = args.work_dir
+        self.repo_dir = args.repo_dir
+        self.input_dir = args.input_dir
+        self.output_dir = args.output_dir
+        self.models_dir = os.path.join(self.work_dir, "models")
+        self.local_models_dir = args.local_models_dir
+        self.comfy = ComfyClient(args.comfy_url)
+        self.monitor = Monitor(self.work_dir)
+        self.log = LogTail(args.comfy_log)
+        self._registry = None
+        self._registry_at = 0
+        self.gemini = Gemini((self.registry() or {}).get("gemini"))
+        self.tunnel_url = os.environ.get("RMB_TUNNEL_URL")
+        self.needs_restart = False
+        self.git = self._git_info()
+        self.started_at = time.time()
+        self._models_cache = (0, {})
+        self.jobs: JobManager | None = None
+
+    # ------------------------------------------------------------ registry + workflows
+    def registry(self, force=False) -> dict:
+        if self._registry is None or force or time.time() - self._registry_at > 30:
+            with open(os.path.join(self.repo_dir, "config", "models_registry.yaml"), encoding="utf-8") as fh:
+                reg = yaml.safe_load(fh)
+            local = os.path.join(self.work_dir, "models_registry.local.yaml")
+            if os.path.exists(local):
+                with open(local, encoding="utf-8") as fh:
+                    reg = _merge(reg, yaml.safe_load(fh) or {})
+            self._registry, self._registry_at = reg, time.time()
+        return self._registry
+
+    def workflow_path(self, name: str) -> str:
+        for base in (os.path.join(self.work_dir, "workflows"), os.path.join(self.repo_dir, "workflows")):
+            p = os.path.join(base, name)
+            if os.path.exists(p):
+                return p
+        raise FileNotFoundError(f"ไม่พบ workflow {name}")
+
+    def model_files(self) -> dict:
+        """ไฟล์โมเดลที่มีจริง (Drive + ดิสก์ Colab) แคช 30 วินาที"""
+        at, cache = self._models_cache
+        if time.time() - at < 30:
+            return cache
+        found: dict[str, set] = collections.defaultdict(set)
+        for base in (self.models_dir, self.local_models_dir):
+            if not base or not os.path.isdir(base):
+                continue
+            for folder in os.listdir(base):
+                p = os.path.join(base, folder)
+                if os.path.isdir(p):
+                    for root, _, files in os.walk(p):
+                        for f in files:
+                            if f.endswith((".safetensors", ".gguf", ".pt", ".pth", ".ckpt", ".bin")):
+                                found[folder].add(os.path.relpath(os.path.join(root, f), p).replace("\\", "/"))
+        self._models_cache = (time.time(), found)
+        return found
+
+    def _git_info(self) -> dict:
+        try:
+            out = subprocess.run(["git", "-C", self.repo_dir, "log", "-1", "--format=%h|%s|%cI"],
+                                 capture_output=True, text=True, timeout=5).stdout.strip()
+            h, s, d = out.split("|", 2)
+            return {"commit": h, "subject": s, "date": d}
+        except Exception:
+            return {"commit": None, "subject": None, "date": None}
+
+    def refmods(self) -> list[str]:
+        out = []
+        if os.path.isdir(self.input_dir):
+            for root, _, files in os.walk(self.input_dir):
+                for f in sorted(files):
+                    if f.lower().endswith(IMAGE_EXT) and not f.startswith("."):
+                        out.append(os.path.relpath(os.path.join(root, f), self.input_dir).replace("\\", "/"))
+        return sorted(out)
+
+
 def _merge(a: dict, b: dict) -> dict:
     out = dict(a)
     for k, v in (b or {}).items():
@@ -52,53 +170,239 @@ def _merge(a: dict, b: dict) -> dict:
     return out
 
 
-def load_registry() -> dict:
-    with open(os.path.join(ARGS.repo_dir, "config", "models_registry.yaml"), encoding="utf-8") as fh:
-        reg = yaml.safe_load(fh)
-    local = os.path.join(ARGS.work_dir, "models_registry.local.yaml")
-    if os.path.exists(local):
-        with open(local, encoding="utf-8") as fh:
-            reg = _merge(reg, yaml.safe_load(fh) or {})
-    return reg
+# ======================================================================= payloads
+def models_check(ctx: Ctx) -> dict:
+    reg, have = ctx.registry(), ctx.model_files()
+
+    def ok(fk):
+        f = reg["files"][fk]
+        return f["file"] in have.get(f["folder"], set())
+
+    bundles = []
+    for key, b in reg["bundles"].items():
+        files = [{"folder": reg["files"][fk]["folder"], "file": reg["files"][fk]["file"], "ready": ok(fk),
+                  "size_gb": reg["files"][fk].get("size_gb")} for fk in b["files"]]
+        bundles.append({"key": key, "label": b["label"], "category": b.get("category"),
+                        "ready": all(f["ready"] for f in files), "files": files})
+
+    def missing(keys):
+        return sorted({f"{f['folder']}/{f['file']}" for b in bundles if b["key"] in (keys or []) for f in b["files"]
+                       if not f["ready"]})
+
+    return {"bundles": bundles, "missing": missing, "categories": reg.get("categories", {})}
 
 
-def workflow_path(name: str) -> str:
-    """workflows/ บน Drive มาก่อน (แก้เองได้) ถ้าไม่มีใช้ของใน repo"""
-    for base in (os.path.join(ARGS.work_dir, "workflows"), os.path.join(ARGS.repo_dir, "workflows")):
-        p = os.path.join(base, name)
-        if os.path.exists(p):
-            return p
-    raise FileNotFoundError(f"ไม่พบ workflow {name}")
+def ui_state(ctx: Ctx) -> dict:
+    reg = ctx.registry()
+    mc = models_check(ctx)
+    presets = []
+    for key, p in reg["presets"].items():
+        presets.append({"key": key, "label": p["label"], "mode": p["mode"], "has_workflow": bool(p.get("workflow")),
+                        "has_turbo": bool(p.get("turbo_lora")), "refs": bool(p.get("refs")),
+                        "chain": p.get("chain", "none"), "last_frame": bool(p.get("last_frame_input")),
+                        "fps": (p.get("frames") or {}).get("fps"),
+                        "bundles": p.get("bundles", []),
+                        "missing": mc["missing"](p.get("bundles")),
+                        "chain_missing": mc["missing"](p.get("variant_i2v", {}).get("bundles"))})
+    upscalers = [{"key": k, "label": u["label"], "missing": mc["missing"](u.get("bundles"))}
+                 for k, u in reg.get("upscalers", {}).items()]
+    loras = sorted(ctx.model_files().get("loras", set()))
+    return {"presets": presets, "upscalers": upscalers, "aspect_ratios": reg.get("aspect_ratios", {}),
+            "video": reg.get("video", {}), "loras": loras, "refmods": ctx.refmods(),
+            "work_dir": ctx.work_dir, "output_dir": ctx.output_dir, "ai": ctx.gemini.status(),
+            "webhook": notify.kind(notify.webhook_url()), "quota": reg.get("quota", {})}
 
 
-# ======================================================================= ComfyUI API
-def comfy(path: str, data: dict | None = None, timeout: float = 30):
-    url = ARGS.comfy_url.rstrip("/") + path
-    body = json.dumps(data).encode() if data is not None else None
-    req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"} if body else {})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        raw = r.read()
-    return json.loads(raw) if raw else None
+def system_status(ctx: Ctx) -> dict:
+    snap = ctx.monitor.snapshot()
+    c = ctx.comfy
+    job = ctx.jobs.jobs.get(ctx.jobs.current) if ctx.jobs and ctx.jobs.current else None
+    render = dict(c.render)
+    if job:
+        render.update(job_id=job["id"], job_name=job["name"], mode=job["mode"], preset=job["preset_label"],
+                      shot=job["shot"], shots=job["shots"], job_progress=job["progress"], detail=job["detail"])
+    return {"time": time.time(), "comfy": {"online": c.online, "ws": c.ws_connected, "queue": c.queue,
+                                           "url": ctx.args.comfy_url},
+            "render": render, **snap, "git": ctx.git, "needs_restart": ctx.needs_restart,
+            "tunnel_url": ctx.tunnel_url, "log_seq": ctx.log.seq, "studio_uptime_s": time.time() - ctx.started_at}
 
 
-def comfy_online() -> bool:
+# ======================================================================= routes
+routes = web.RouteTableDef()
+
+
+def J(data, status=200):
+    return web.json_response(data, status=status, dumps=lambda o: json.dumps(o, ensure_ascii=False))
+
+
+def _safe(base: str, rel: str) -> str | None:
+    p = os.path.realpath(os.path.join(base, rel))
+    return p if p.startswith(os.path.realpath(base) + os.sep) and os.path.isfile(p) else None
+
+
+@routes.get("/")
+async def index(request):
+    return web.FileResponse(os.path.join(STATIC, "index.html"), headers={"Cache-Control": "no-store"})
+
+
+@routes.get("/api/state")
+async def api_state(request):
+    return J(await asyncio.to_thread(ui_state, request.app["ctx"]))
+
+
+@routes.get("/api/system-status")
+async def api_system_status(request):
+    return J(system_status(request.app["ctx"]))
+
+
+@routes.get("/api/models-check")
+async def api_models_check(request):
+    ctx = request.app["ctx"]
+    if request.query.get("refresh"):
+        ctx._models_cache = (0, {})
+        ctx.monitor.refresh_sizes()
+    mc = await asyncio.to_thread(models_check, ctx)
+    return J({"bundles": mc["bundles"], "categories": mc["categories"]})
+
+
+@routes.get("/api/logs")
+async def api_logs(request):
+    ctx = request.app["ctx"]
+    lines = ctx.log.since(int(request.query.get("since", 0)), request.query.get("level", "all"),
+                          int(request.query.get("limit", 400)))
+    return J({"seq": ctx.log.seq, "lines": lines})
+
+
+@routes.get("/api/refmods")
+async def api_refmods(request):
+    return J({"files": request.app["ctx"].refmods()})
+
+
+@routes.get("/api/refmods/{path:.+}")
+async def api_refmod_file(request):
+    p = _safe(request.app["ctx"].input_dir, request.match_info["path"])
+    return web.FileResponse(p) if p else J({"error": "not found"}, 404)
+
+
+@routes.post("/api/refmods/upload")
+async def api_refmod_upload(request):
+    ctx = request.app["ctx"]
+    b = await request.json()
+    name = os.path.basename(b.get("name", "")).strip()
+    if not name.lower().endswith(IMAGE_EXT):
+        return J({"error": "รองรับเฉพาะ .png .jpg .jpeg .webp"}, 400)
+    os.makedirs(ctx.input_dir, exist_ok=True)
+    raw = base64.b64decode(b["data"].split(",", 1)[-1])
+
+    def write():
+        with open(os.path.join(ctx.input_dir, name), "wb") as fh:
+            fh.write(raw)
+
+    await asyncio.to_thread(write)
+    return J({"ok": True, "name": name})
+
+
+@routes.get("/api/outputs/{path:.+}")
+async def api_output_file(request):
+    p = _safe(request.app["ctx"].output_dir, request.match_info["path"])
+    return web.FileResponse(p) if p else J({"error": "not found"}, 404)
+
+
+@routes.get("/api/jobs")
+async def api_jobs(request):
+    return J(request.app["ctx"].jobs.list())
+
+
+@routes.post("/api/jobs")
+async def api_jobs_create(request):
     try:
-        comfy("/system_stats", timeout=3)
-        return True
-    except Exception:
-        return False
+        job = request.app["ctx"].jobs.submit(await request.json())
+    except ValueError as e:
+        return J({"error": str(e)}, 400)
+    return J(request.app["ctx"].jobs.public(job["id"]))
 
 
-def comfy_models(folder: str) -> list[str]:
+@routes.get("/api/jobs/{jid}")
+async def api_job(request):
+    jm = request.app["ctx"].jobs
+    jid = request.match_info["jid"]
+    return J(jm.public(jid)) if jid in jm.jobs else J({"error": "not found"}, 404)
+
+
+@routes.post("/api/jobs/{jid}/cancel")
+async def api_job_cancel(request):
+    request.app["ctx"].jobs.cancel(request.match_info["jid"])
+    return J({"ok": True})
+
+
+@routes.post("/api/jobs/{jid}/rerun")
+async def api_job_rerun(request):
+    b = await request.json() if request.can_read_body else {}
+    jm = request.app["ctx"].jobs
+    jid = request.match_info["jid"]
+    if jid not in jm.jobs:
+        return J({"error": "not found"}, 404)
+    job = jm.rerun(jid, int(b.get("from_shot", 1)), bool(b.get("same_seed", True)))
+    return J(jm.public(job["id"]))
+
+
+@routes.post("/api/interrupt")
+async def api_interrupt(request):
+    ctx = request.app["ctx"]
+    if ctx.jobs.current:
+        ctx.jobs.cancel(ctx.jobs.current)
     try:
-        return comfy(f"/models/{folder}", timeout=5) or []
-    except Exception:
-        return []
+        await ctx.comfy.interrupt()
+    except Exception as e:
+        return J({"error": str(e)}, 502)
+    return J({"ok": True})
 
 
-# ======================================================================= translate
-def translate_th_to_prompt(text: str) -> str:
-    """แปลไทย → อังกฤษ โดยคง @ชื่อตัวละคร และ <Picture n> ไว้ตามเดิม"""
+@routes.post("/api/git-pull")
+async def api_git_pull(request):
+    ctx = request.app["ctx"]
+    before = ctx.git.get("commit")
+
+    def pull():
+        r = subprocess.run(["git", "-C", ctx.repo_dir, "pull", "--ff-only"], capture_output=True, text=True, timeout=120)
+        changed = subprocess.run(["git", "-C", ctx.repo_dir, "diff", "--name-only", f"{before}..HEAD"],
+                                 capture_output=True, text=True).stdout.split() if before else []
+        return r, changed
+
+    r, changed = await asyncio.to_thread(pull)
+    ctx.git = ctx._git_info()
+    ctx.registry(force=True)
+    if any(f.startswith("studio/") and f.endswith(".py") for f in changed):
+        ctx.needs_restart = True
+    out = (r.stdout + r.stderr).strip()
+    return J({"ok": r.returncode == 0, "output": out[-1500:], "changed": changed, "git": ctx.git,
+              "needs_restart": ctx.needs_restart}, 200 if r.returncode == 0 else 500)
+
+
+@routes.post("/api/restart")
+async def api_restart(request):
+    ctx = request.app["ctx"]
+    if ctx.jobs.current:
+        return J({"error": "มีงานกำลังเรนเดอร์อยู่ รอให้เสร็จหรือยกเลิกก่อน"}, 409)
+
+    async def later():
+        await asyncio.sleep(0.5)
+        os.execv(sys.executable, [sys.executable] + sys.argv)
+
+    asyncio.create_task(later())
+    return J({"ok": True})
+
+
+@routes.post("/api/tunnel")
+async def api_tunnel(request):
+    if request.remote not in ("127.0.0.1", "::1") or request.headers.get("CF-Connecting-IP"):
+        return J({"error": "forbidden"}, 403)
+    request.app["ctx"].tunnel_url = (await request.json()).get("url")
+    return J({"ok": True})
+
+
+# ------------------------------------------------------------ translate + AI
+async def _plain_translate(text: str) -> str:
     keep = {}
 
     def protect(m):
@@ -107,425 +411,248 @@ def translate_th_to_prompt(text: str) -> str:
         return key
 
     masked = re.sub(r"@[\w\-ก-๙]+|<Picture \d+>|\[\d+s-\d+s\]", protect, text)
-    try:
+
+    def run():
         from deep_translator import GoogleTranslator
-        out = GoogleTranslator(source="auto", target="en").translate(masked)
-    except Exception as e:
-        raise RuntimeError(f"แปลไม่สำเร็จ ({type(e).__name__}: {e}) ตรวจว่าติดตั้ง deep-translator และ Colab ออกเน็ตได้")
+        return GoogleTranslator(source="auto", target="en").translate(masked)
+
+    out = await asyncio.to_thread(run)
     for k, v in keep.items():
         out = re.sub(r"\s*".join(re.escape(ch) for ch in k), v, out, flags=re.I)
-    out = re.sub(r"\s+", " ", out).strip()
-    if out and out[-1] not in ".!?":
-        out += "."
-    return out
+    return re.sub(r"\s+", " ", out).strip()
 
 
-# ======================================================================= jobs
-JOBS: dict[str, dict] = {}
-JOB_ORDER: list[str] = []
-RUN_LOCK = threading.Lock()
+def _preset_style(ctx, key):
+    p = ctx.registry()["presets"].get(key) or {}
+    return p.get("prompt_style", "Cinematic English prompt."), p.get("mode", "fl2va")
 
 
-def _log(job: dict, msg: str) -> None:
-    line = f"[{datetime.now().strftime('%H:%M:%S')}] {msg}"
-    job["log"].append(line)
-    job["log"] = job["log"][-500:]
-    print(f"[studio {job['id']}] {msg}", flush=True)
-
-
-def _set_progress(job: dict, step_index: int, step_count: int, frac: float) -> None:
-    frac = max(0.0, min(1.0, frac))
-    job["progress"] = round(100 * (step_index + frac) / max(step_count, 1), 1)
-
-
-def run_prompt(job: dict, prompt: dict, step_index: int, step_count: int, label: str) -> dict:
-    """ส่ง prompt เข้า ComfyUI แล้วรอจนเสร็จ คืน outputs ของ history"""
-    client_id = job["client_id"]
-    ws = None
-    if websocket is not None:
+@routes.post("/api/translate")
+async def api_translate(request):
+    ctx = request.app["ctx"]
+    b = await request.json()
+    text = b.get("text", "")
+    note = None
+    if ctx.gemini.enabled:
+        style, mode = _preset_style(ctx, b.get("preset"))
         try:
-            ws = websocket.create_connection(
-                ARGS.comfy_url.replace("http", "ws", 1).rstrip("/") + f"/ws?clientId={client_id}", timeout=5)
-        except Exception:
-            ws = None
+            out = await asyncio.to_thread(ctx.gemini.smart_prompt, text, style=style, mode=mode,
+                                          characters=b.get("characters", []), seconds=b.get("seconds"))
+            return J({"prompt": out, "engine": "gemini"})
+        except Exception as e:
+            note = f"Gemini ใช้ไม่ได้ ({_gemini_error(e)}) จึงแปลแบบธรรมดาแทน"
     try:
-        res = comfy("/prompt", {"prompt": prompt, "client_id": client_id})
-    except urllib.error.HTTPError as e:
-        detail = e.read().decode(errors="replace")
-        raise RuntimeError(f"ComfyUI ไม่รับ workflow: {detail[:1500]}")
-    pid = res["prompt_id"]
-    job["current_prompt"] = pid
-    _log(job, f"{label}: ส่งเข้าคิว ComfyUI แล้ว (prompt {pid[:8]})")
-    titles = {k: v.get("_meta", {}).get("title", v["class_type"]) for k, v in prompt.items()}
-    last_node = None
-    while True:
-        if job.get("cancel"):
-            try:
-                comfy("/interrupt", {})
-            except Exception:
-                pass
-            raise RuntimeError("ยกเลิกโดยผู้ใช้")
-        if ws is not None:
-            try:
-                ws.settimeout(2)
-                raw = ws.recv()
-                if isinstance(raw, str):
-                    msg = json.loads(raw)
-                    d = msg.get("data", {})
-                    if d.get("prompt_id") not in (None, pid):
-                        continue
-                    t = msg.get("type")
-                    if t == "progress" and d.get("max"):
-                        _set_progress(job, step_index, step_count, d["value"] / d["max"])
-                        job["detail"] = f"{label} · {titles.get(str(d.get('node')), '')} {d['value']}/{d['max']}"
-                    elif t == "executing" and d.get("node") and d["node"] != last_node:
-                        last_node = d["node"]
-                        _log(job, f"{label}: กำลังรัน {titles.get(str(last_node), last_node)}")
-                    elif t == "execution_error":
-                        raise RuntimeError(f"{d.get('node_type')}: {d.get('exception_message', '')[:800]}")
-                    elif t == "execution_interrupted":
-                        raise RuntimeError("ComfyUI ถูกหยุด (interrupt)")
-                    elif t == "executing" and d.get("node") is None and d.get("prompt_id") == pid:
-                        break
-                    elif t == "execution_success" and d.get("prompt_id") == pid:
-                        break
-                continue
-            except websocket.WebSocketTimeoutException:
-                pass
-            except RuntimeError:
-                raise
-            except Exception:
-                ws = None
-        # fallback / ตรวจซ้ำผ่าน history
-        h = comfy(f"/history/{pid}")
-        if h and pid in h:
-            st = h[pid].get("status", {})
-            if st.get("status_str") == "error":
-                err = next((m[1] for m in st.get("messages", []) if m[0] == "execution_error"), {})
-                raise RuntimeError(f"{err.get('node_type')}: {str(err.get('exception_message', ''))[:800]}")
-            if st.get("completed") or h[pid].get("outputs"):
-                break
-        if ws is None:
-            time.sleep(1.5)
-    if ws is not None:
-        try:
-            ws.close()
-        except Exception:
-            pass
-    for _ in range(20):
-        h = comfy(f"/history/{pid}")
-        if h and pid in h:
-            st = h[pid].get("status", {})
-            if st.get("status_str") == "error":
-                err = next((m[1] for m in st.get("messages", []) if m[0] == "execution_error"), {})
-                raise RuntimeError(f"{err.get('node_type')}: {str(err.get('exception_message', ''))[:800]}")
-            return h[pid].get("outputs", {})
-        time.sleep(0.5)
-    raise RuntimeError("ไม่พบผลลัพธ์ใน history ของ ComfyUI")
+        return J({"prompt": await _plain_translate(text), "engine": "google-translate", "note": note})
+    except Exception as e:
+        return J({"error": (note + " · " if note else "") + f"แปลไม่สำเร็จ: {type(e).__name__}: {str(e)[:300]}"}, 502)
 
 
-def _first_file(outputs: dict, node_id: str) -> dict | None:
-    items = (outputs.get(node_id) or {}).get("images") or []
-    return items[0] if items else None
+def _gemini_error(e: Exception) -> str:
+    msg = str(e)
+    if "API_KEY_INVALID" in msg or "API key not valid" in msg:
+        return "GEMINI_API_KEY ไม่ถูกต้อง: ตรวจคีย์ใน Colab Secrets (สร้างใหม่ได้ที่ aistudio.google.com) แล้วรันขั้นที่ 5 ใหม่"
+    if "RESOURCE_EXHAUSTED" in msg or " 429" in msg:
+        return "Gemini ใช้เกินโควตาชั่วคราว รอสักครู่แล้วลองใหม่"
+    if "NOT_FOUND" in msg and "model" in msg.lower():
+        return "ไม่พบรุ่น Gemini ที่ตั้งไว้ เปลี่ยน GEMINI_MODEL ในขั้นที่ 5 เป็นรุ่น Flash ที่ใช้ได้"
+    return f"Gemini ตอบผิดพลาด: {type(e).__name__}: {msg[:400]}"
 
 
-def _annotated(item: dict) -> str:
-    sub = item.get("subfolder") or ""
-    name = f"{sub}/{item['filename']}" if sub else item["filename"]
-    return f"{name} [{item.get('type', 'output')}]"
+async def _ai(request, fn):
+    ctx = request.app["ctx"]
+    if not ctx.gemini.enabled:
+        return J({"error": ctx.gemini.status()["hint"]}, 400)
+    try:
+        return J(await fn(ctx, await request.json()))
+    except (GeminiUnavailable, FileNotFoundError) as e:
+        return J({"error": str(e)}, 400)
+    except Exception as e:
+        return J({"error": _gemini_error(e)}, 502)
 
 
-def _output_path(item: dict) -> str:
-    return os.path.join(ARGS.output_dir, item.get("subfolder") or "", item["filename"])
+@routes.post("/api/ai/split")
+async def api_ai_split(request):
+    async def fn(ctx, b):
+        style, mode = _preset_style(ctx, b.get("preset"))
+        durations = ctx.registry().get("video", {}).get("durations", [3, 4, 5, 8, 10])
+        shots = await asyncio.to_thread(ctx.gemini.split_script, b.get("script", ""), style=style, mode=mode,
+                                        characters=b.get("characters", []), shots=b.get("shots"), durations=durations)
+        return {"shots": shots}
+    return await _ai(request, fn)
 
 
-def run_job(job: dict) -> None:
-    with RUN_LOCK:
-        job["status"] = "running"
-        try:
-            _run_job(job)
-            job["status"] = "done"
-            job["progress"] = 100
-            _log(job, "✅ เสร็จทั้งหมด")
-        except Exception as e:
-            job["status"] = "cancelled" if job.get("cancel") else "error"
-            job["error"] = str(e)
-            _log(job, f"❌ {e}")
-            if not isinstance(e, RuntimeError):
-                _log(job, traceback.format_exc()[-1500:])
-        finally:
-            job["finished_at"] = time.time()
+@routes.post("/api/ai/image-prompt")
+async def api_ai_image(request):
+    async def fn(ctx, b):
+        p = _safe(ctx.input_dir, b.get("image", ""))
+        if not p:
+            raise FileNotFoundError("ไม่พบภาพใน refmods/")
+        style, mode = _preset_style(ctx, b.get("preset"))
+
+        def read():
+            with open(p, "rb") as fh:
+                return fh.read()
+
+        data = await asyncio.to_thread(read)
+        return await asyncio.to_thread(ctx.gemini.image_prompt, data, style=style, mode=mode,
+                                       name=b.get("name") or os.path.splitext(os.path.basename(p))[0])
+    return await _ai(request, fn)
 
 
-def _run_job(job: dict) -> None:
-    req = job["request"]
-    reg = load_registry()
-    preset = reg["presets"][req["preset"]]
-    if not preset.get("workflow"):
-        raise RuntimeError(f"preset '{preset['label']}' ยังไม่มี workflow ใน Studio ใช้ผ่านหน้า ComfyUI แทน")
-    mode = preset["mode"]
-    base_wf = wb.load_workflow(workflow_path(preset["workflow"]))
-    upscaler_key = req.get("upscale", "off")
-    upscaler = reg.get("upscalers", {}).get(upscaler_key, {})
-    up_wf = wb.load_workflow(workflow_path(upscaler["workflow"])) if upscaler.get("workflow") else None
-
-    shots = [s for s in req["shots"] if s.get("prompt", "").strip()]
-    if not shots:
-        raise RuntimeError("ยังไม่มีช็อตที่ใส่ prompt")
-    chars = [c for c in req.get("characters", []) if c.get("image") and float(c.get("strength", 1)) > 0]
-    loras = req.get("loras", [])
-    width, height = int(req["width"]), int(req["height"])
-    style = req.get("style", "").strip()
-    base_seed = int(req.get("seed") or random.randint(1, 2**31))
-    job_name = job["name"]
-    steps_per_shot = 2 if up_wf else 1
-    total = len(shots) * steps_per_shot
-    prev_last_frame = None
-    finals = []
-
-    _log(job, f"เริ่มงาน {job_name}: {len(shots)} ช็อต · {preset['label']} · {width}×{height} · upscale={upscaler_key}")
-    for i, shot in enumerate(shots):
-        n = i + 1
-        label = f"ช็อต {n}/{len(shots)}"
-        prompt_text = f"{style} {shot['prompt'].strip()}".strip() if style else shot["prompt"].strip()
-        seed = base_seed + i
-        chain_from = prev_last_frame if (shot.get("chain") and i > 0) else None
-        if shot.get("chain") and i > 0 and not chain_from:
-            _log(job, f"{label}: ⚠️ ไม่มีเฟรมสุดท้ายของช็อตก่อน จึงเริ่มใหม่โดยไม่เชื่อมภาพ")
-        prefix = f"{job_name}_s{n:02d}"
-        if mode == "image":
-            prompt = wb.build_image(base_wf, preset, prompt=prompt_text, width=width, height=height, seed=seed,
-                                    characters=chars, loras=loras, filename_prefix=prefix)
-        else:
-            prompt = wb.build_video_shot(
-                base_wf, preset, mode=mode, prompt=prompt_text, width=width, height=height,
-                seconds=float(shot.get("seconds", 5)), seed=seed, characters=chars, loras=loras,
-                use_turbo=bool(req.get("turbo", True)),
-                first_frame=chain_from or shot.get("first_frame") or None,
-                last_frame=shot.get("last_frame") or None, filename_prefix=prefix)
-        if chain_from:
-            _log(job, f"{label}: เชื่อมภาพต่อเนื่องจากเฟรมสุดท้ายของช็อต {n-1}")
-        outputs = run_prompt(job, prompt, i * steps_per_shot, total, label)
-        saved = _first_file(outputs, wb.find(prompt, "RMB:save"))
-        if not saved:
-            raise RuntimeError(f"{label}: ComfyUI ไม่ได้ส่งไฟล์ผลลัพธ์กลับมา")
-        _log(job, f"{label}: 💾 บันทึกแล้ว outputs/{(saved.get('subfolder') + '/') if saved.get('subfolder') else ''}{saved['filename']}")
-        result = {"shot": n, "file": saved, "upscaled": None}
-        lf_node = wb.find(prompt, "RMB:last_frame", False)
-        lf = _first_file(outputs, lf_node) if lf_node else None
-        prev_last_frame = _annotated(lf) if lf else None
-
-        if up_wf and mode != "image":
-            ulabel = f"{label} · อัพสเกล {upscaler_key}"
-            up_prompt = wb.build_upscale(up_wf, upscaler, video_file=_annotated(saved), seed=seed,
-                                         filename_prefix=f"{prefix}_{upscaler_key}")
-            up_out = run_prompt(job, up_prompt, i * steps_per_shot + 1, total, ulabel)
-            up_saved = _first_file(up_out, wb.find(up_prompt, "RMB:save"))
-            if up_saved:
-                result["upscaled"] = up_saved
-                _log(job, f"{ulabel}: 💾 บันทึกแล้ว outputs/{up_saved['filename']}")
-        job["results"].append(result)
-        finals.append(result["upscaled"] or result["file"])
-        _set_progress(job, (i + 1) * steps_per_shot, total, 0)
-
-    if mode != "image" and len(finals) > 1 and req.get("concat", True):
-        _concat(job, finals, f"{job_name}_FULL.mp4")
+@routes.post("/api/ai/diagnose")
+async def api_ai_diagnose(request):
+    async def fn(ctx, b):
+        lines = [l[2] for l in ctx.log.since(0)][-200:]
+        job = ctx.jobs.jobs.get(b.get("job_id") or "") or {}
+        if job.get("log"):
+            lines += ["--- studio job log ---"] + job["log"][-20:]
+        err_idx = max((i for i, l in enumerate(lines) if LogTail.level(l) == "error"), default=len(lines) - 1)
+        window = lines[max(0, err_idx - 40): err_idx + 10]
+        context = f"preset={job.get('preset_label')}, error={job.get('error')}" if job else ""
+        return {"answer": await asyncio.to_thread(ctx.gemini.diagnose, window, context), "lines_sent": len(window)}
+    return await _ai(request, fn)
 
 
-def _concat(job: dict, items: list[dict], name: str) -> None:
-    paths = [_output_path(it) for it in items]
-    lst = os.path.join("/tmp", f"{job['id']}_concat.txt")
-    with open(lst, "w") as fh:
-        for p in paths:
-            fh.write("file '" + p.replace("'", "'\\''") + "'\n")
-    dst = os.path.join(ARGS.output_dir, name)
-    _log(job, f"ต่อ {len(paths)} ช็อตเป็นไฟล์เดียว → outputs/{name}")
-    cmd = ["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", lst,
-           "-c:v", "libx264", "-crf", "18", "-preset", "medium", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", dst]
-    r = subprocess.run(cmd, capture_output=True, text=True)
-    if r.returncode != 0:
-        _log(job, f"⚠️ ต่อไฟล์ไม่สำเร็จ (แต่ละช็อตยังอยู่ครบ): {r.stderr[-400:]}")
-    else:
-        job["full"] = {"filename": name, "subfolder": "", "type": "output"}
-        _log(job, f"💾 บันทึกแล้ว outputs/{name}")
+# ------------------------------------------------------------ live WebSocket
+@routes.get("/ws/live")
+async def ws_live(request):
+    ctx = request.app["ctx"]
+    ws = web.WebSocketResponse(heartbeat=25)
+    await ws.prepare(request)
+    seq = max(0, ctx.log.seq - 300)
+    watch = {"job": None}
 
-
-def new_job(request: dict) -> dict:
-    jid = uuid.uuid4().hex[:8]
-    name = re.sub(r"[^\w\-]+", "_", request.get("name") or "").strip("_") or "rmb"
-    job = {"id": jid, "name": f"{name}_{datetime.now().strftime('%Y%m%d_%H%M%S')}", "client_id": uuid.uuid4().hex,
-           "request": request, "status": "queued", "progress": 0, "detail": "", "log": [], "results": [],
-           "created_at": time.time()}
-    JOBS[jid] = job
-    JOB_ORDER.append(jid)
-    _log(job, "รับงานแล้ว รอคิว")
-    threading.Thread(target=run_job, args=(job,), daemon=True).start()
-    return job
-
-
-def public_job(job: dict) -> dict:
-    return {k: v for k, v in job.items() if k not in ("client_id",)}
-
-
-# ======================================================================= state for UI
-def ui_state() -> dict:
-    reg = load_registry()
-    online = comfy_online()
-    have = {}
-    for folder in {f["folder"] for f in reg["files"].values()} | {"loras"}:
-        have[folder] = set(comfy_models(folder)) if online else set()
-
-    def missing(bundle_keys):
-        out = []
-        for b in bundle_keys or []:
-            for fk in reg["bundles"].get(b, {}).get("files", []):
-                f = reg["files"][fk]
-                if f["file"] not in have.get(f["folder"], set()):
-                    out.append(f"{f['folder']}/{f['file']}")
-        return sorted(set(out))
-
-    presets = []
-    for key, p in reg["presets"].items():
-        presets.append({"key": key, "label": p["label"], "mode": p["mode"], "has_workflow": bool(p.get("workflow")),
-                        "has_turbo": bool(p.get("turbo_lora")), "missing": missing(p.get("bundles")) if online else []})
-    upscalers = [{"key": k, "label": u["label"], "missing": missing(u.get("bundles")) if online else []}
-                 for k, u in reg.get("upscalers", {}).items()]
-    refdir = ARGS.input_dir
-    refmods = []
-    if os.path.isdir(refdir):
-        for root, _, files in os.walk(refdir):
-            for f in sorted(files):
-                if f.lower().endswith(IMAGE_EXT):
-                    rel = os.path.relpath(os.path.join(root, f), refdir).replace("\\", "/")
-                    refmods.append(rel)
-    return {"comfy_online": online, "presets": presets, "upscalers": upscalers,
-            "aspect_ratios": reg.get("aspect_ratios", {}), "video": reg.get("video", {}),
-            "loras": sorted(have.get("loras", [])), "refmods": sorted(refmods),
-            "work_dir": ARGS.work_dir, "output_dir": ARGS.output_dir}
-
-
-# ======================================================================= HTTP
-class Handler(BaseHTTPRequestHandler):
-    server_version = "RMBStudio/1.0"
-
-    def log_message(self, fmt, *a):  # เงียบ ไม่ต้องพิมพ์ทุก request
-        pass
-
-    def _send(self, code: int, body: bytes, ctype: str = "application/json; charset=utf-8", extra=None):
-        self.send_response(code)
-        self.send_header("Content-Type", ctype)
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
-        for k, v in (extra or {}).items():
-            self.send_header(k, v)
-        self.end_headers()
-        self.wfile.write(body)
-
-    def _json(self, obj, code=200):
-        self._send(code, json.dumps(obj, ensure_ascii=False).encode())
-
-    def _file(self, path: str, base: str):
-        real = os.path.realpath(path)
-        if not real.startswith(os.path.realpath(base) + os.sep) or not os.path.isfile(real):
-            return self._json({"error": "not found"}, 404)
-        ctype = mimetypes.guess_type(real)[0] or "application/octet-stream"
-        size = os.path.getsize(real)
-        rng = self.headers.get("Range")
-        with open(real, "rb") as fh:
-            if rng and rng.startswith("bytes="):
-                a, _, b = rng[6:].partition("-")
-                start = int(a or 0)
-                end = min(int(b) if b else size - 1, size - 1)
-                fh.seek(start)
-                data = fh.read(end - start + 1)
-                self.send_response(206)
-                self.send_header("Content-Type", ctype)
-                self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
-                self.send_header("Accept-Ranges", "bytes")
-                self.send_header("Content-Length", str(len(data)))
-                self.end_headers()
-                self.wfile.write(data)
-                return
-            data = fh.read()
-        self._send(200, data, ctype, {"Accept-Ranges": "bytes"})
-
-    def _body(self) -> dict:
-        n = int(self.headers.get("Content-Length") or 0)
-        return json.loads(self.rfile.read(n) or b"{}")
-
-    def do_GET(self):
-        u = urllib.parse.urlparse(self.path)
-        p = urllib.parse.unquote(u.path)
-        try:
-            if p in ("/", "/index.html"):
-                return self._file(os.path.join(STATIC, "index.html"), STATIC)
-            if p.startswith("/static/"):
-                return self._file(os.path.join(STATIC, p[len("/static/"):]), STATIC)
-            if p == "/api/state":
-                return self._json(ui_state())
-            if p.startswith("/api/refmods/"):
-                return self._file(os.path.join(ARGS.input_dir, p[len("/api/refmods/"):]), ARGS.input_dir)
-            if p.startswith("/api/outputs/"):
-                return self._file(os.path.join(ARGS.output_dir, p[len("/api/outputs/"):]), ARGS.output_dir)
-            if p == "/api/jobs":
-                return self._json([public_job(JOBS[j]) for j in reversed(JOB_ORDER)][:20])
-            m = re.fullmatch(r"/api/jobs/(\w+)", p)
-            if m and m.group(1) in JOBS:
-                return self._json(public_job(JOBS[m.group(1)]))
-            if p == "/api/comfy_log":
+    async def reader():
+        async for msg in ws:
+            if msg.type == WSMsgType.TEXT:
                 try:
-                    with open(ARGS.comfy_log, encoding="utf-8", errors="replace") as fh:
-                        lines = fh.readlines()[-150:]
-                except OSError:
-                    lines = []
-                return self._json({"lines": lines})
-            return self._json({"error": "not found"}, 404)
-        except Exception as e:
-            return self._json({"error": str(e)}, 500)
+                    watch["job"] = json.loads(msg.data).get("job")
+                except Exception:
+                    pass
 
-    def do_POST(self):
-        p = urllib.parse.urlparse(self.path).path
-        try:
-            if p == "/api/jobs":
-                return self._json(public_job(new_job(self._body())))
-            m = re.fullmatch(r"/api/jobs/(\w+)/cancel", p)
-            if m and m.group(1) in JOBS:
-                JOBS[m.group(1)]["cancel"] = True
-                return self._json({"ok": True})
-            if p == "/api/translate":
-                return self._json({"prompt": translate_th_to_prompt(self._body().get("text", ""))})
-            if p == "/api/refmods/upload":
-                b = self._body()
-                name = os.path.basename(b.get("name", "")).strip()
-                if not name.lower().endswith(IMAGE_EXT):
-                    return self._json({"error": "รองรับเฉพาะ .png .jpg .jpeg .webp"}, 400)
-                raw = base64.b64decode(b["data"].split(",", 1)[-1])
-                os.makedirs(ARGS.input_dir, exist_ok=True)
-                with open(os.path.join(ARGS.input_dir, name), "wb") as fh:
-                    fh.write(raw)
-                return self._json({"ok": True, "name": name})
-            return self._json({"error": "not found"}, 404)
-        except Exception as e:
-            return self._json({"error": str(e)}, 500)
+    rt = asyncio.create_task(reader())
+    try:
+        while not ws.closed:
+            payload = {"type": "tick", "status": system_status(ctx)}
+            new = ctx.log.since(seq, limit=300)
+            if new:
+                seq = new[-1][0]
+                payload["log"] = new
+            jid = watch["job"] or ctx.jobs.current
+            if jid and jid in ctx.jobs.jobs:
+                payload["job"] = ctx.jobs.public(jid)
+            await ws.send_str(json.dumps(payload, ensure_ascii=False))
+            await asyncio.sleep(1)
+    except (ConnectionResetError, RuntimeError):
+        pass
+    finally:
+        rt.cancel()
+    return ws
+
+
+# ------------------------------------------------------------ ComfyUI proxy (/comfy/...)
+HOP = {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "te", "trailers",
+       "transfer-encoding", "upgrade", "host", "content-length"}
+
+
+@routes.route("*", "/comfy")
+async def comfy_root(request):
+    raise web.HTTPFound("/comfy/")
+
+
+@routes.route("*", "/comfy/{tail:.*}")
+async def comfy_proxy(request):
+    ctx = request.app["ctx"]
+    tail = request.match_info["tail"]
+    target = ctx.args.comfy_url.rstrip("/") + "/" + tail + (("?" + request.query_string) if request.query_string else "")
+    session: ClientSession = request.app["proxy_session"]
+    if request.headers.get("Upgrade", "").lower() == "websocket":
+        ws_client = web.WebSocketResponse(heartbeat=25)
+        await ws_client.prepare(request)
+        async with session.ws_connect(target.replace("http", "ws", 1), heartbeat=25,
+                                      origin=ctx.args.comfy_url.rstrip("/")) as ws_up:
+            async def up():
+                async for m in ws_client:
+                    if m.type == WSMsgType.TEXT:
+                        await ws_up.send_str(m.data)
+                    elif m.type == WSMsgType.BINARY:
+                        await ws_up.send_bytes(m.data)
+
+            async def down():
+                async for m in ws_up:
+                    if m.type == WSMsgType.TEXT:
+                        await ws_client.send_str(m.data)
+                    elif m.type == WSMsgType.BINARY:
+                        await ws_client.send_bytes(m.data)
+
+            done, pending = await asyncio.wait([asyncio.create_task(up()), asyncio.create_task(down())],
+                                               return_when=asyncio.FIRST_COMPLETED)
+            for t in pending:
+                t.cancel()
+        return ws_client
+    headers = {k: v for k, v in request.headers.items() if k.lower() not in HOP}
+    if "Origin" in headers:          # ComfyUI ปฏิเสธ request ที่ Origin ไม่ตรงกับ Host (กัน CSRF) จึงแปลงเป็นของ ComfyUI
+        headers["Origin"] = ctx.args.comfy_url.rstrip("/")
+    headers.pop("Referer", None)
+    data = await request.read() if request.can_read_body else None
+    async with session.request(request.method, target, headers=headers, data=data, allow_redirects=False) as r:
+        resp = web.StreamResponse(status=r.status, headers={k: v for k, v in r.headers.items() if k.lower() not in HOP})
+        if "Location" in resp.headers and resp.headers["Location"].startswith("/"):
+            resp.headers["Location"] = "/comfy" + resp.headers["Location"]
+        await resp.prepare(request)
+        async for chunk in r.content.iter_chunked(64 * 1024):
+            await resp.write(chunk)
+        await resp.write_eof()
+        return resp
+
+
+# ======================================================================= app
+async def on_startup(app):
+    ctx: Ctx = app["ctx"]
+    ctx.monitor.start()
+    await ctx.comfy.start()
+    ctx.jobs = JobManager(ctx)
+    app["worker"] = asyncio.create_task(ctx.jobs.worker())
+    app["proxy_session"] = ClientSession(timeout=ClientTimeout(total=None, sock_connect=10), auto_decompress=False)
+
+
+async def on_cleanup(app):
+    app["worker"].cancel()
+    await app["proxy_session"].close()
+    await app["ctx"].comfy.close()
+
+
+def make_app(args) -> web.Application:
+    app = web.Application(client_max_size=64 * 1024**2)
+    app["ctx"] = Ctx(args)
+    app.add_routes(routes)
+    app.router.add_static("/static/", STATIC)
+    app.on_startup.append(on_startup)
+    app.on_cleanup.append(on_cleanup)
+    return app
 
 
 def main(argv=None):
-    global ARGS
     ap = argparse.ArgumentParser()
-    ap.add_argument("--work-dir", default="/content/drive/MyDrive/RMB_Video_Source")
+    ap.add_argument("--work-dir", default=os.environ.get("RMB_WORK_DIR", DEFAULT_WORK_DIR))
     ap.add_argument("--repo-dir", default=os.path.dirname(HERE))
     ap.add_argument("--comfy-url", default="http://127.0.0.1:8188")
-    ap.add_argument("--input-dir", default=None, help="โฟลเดอร์ input ของ ComfyUI (ค่าเริ่มต้น WORK_DIR/refmods)")
-    ap.add_argument("--output-dir", default=None, help="โฟลเดอร์ output ของ ComfyUI (ค่าเริ่มต้น WORK_DIR/outputs)")
+    ap.add_argument("--input-dir", default=None, help="input ของ ComfyUI (ค่าเริ่มต้น WORK_DIR/refmods)")
+    ap.add_argument("--output-dir", default=None, help="output ของ ComfyUI (ค่าเริ่มต้น WORK_DIR/outputs)")
+    ap.add_argument("--local-models-dir", default="/content/ComfyUI/models")
     ap.add_argument("--comfy-log", default="/content/comfyui.log")
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=7860)
-    ARGS = ap.parse_args(argv)
-    ARGS.input_dir = ARGS.input_dir or os.path.join(ARGS.work_dir, "refmods")
-    ARGS.output_dir = ARGS.output_dir or os.path.join(ARGS.work_dir, "outputs")
-    srv = ThreadingHTTPServer((ARGS.host, ARGS.port), Handler)
-    print(f"RMB Video Studio: http://{ARGS.host}:{ARGS.port}  (ComfyUI {ARGS.comfy_url})", flush=True)
-    srv.serve_forever()
+    args = ap.parse_args(argv)
+    args.input_dir = args.input_dir or os.path.join(args.work_dir, "refmods")
+    args.output_dir = args.output_dir or os.path.join(args.work_dir, "outputs")
+    for d in ("models", "refmods", "workflows", "outputs"):
+        os.makedirs(os.path.join(args.work_dir, d), exist_ok=True)
+    os.makedirs(args.input_dir, exist_ok=True)
+    os.makedirs(args.output_dir, exist_ok=True)
+    print(f"RMB Video Studio: http://{args.host}:{args.port}  (ComfyUI {args.comfy_url}, WORK_DIR {args.work_dir})",
+          flush=True)
+    web.run_app(make_app(args), host=args.host, port=args.port, print=None, access_log=None)
 
 
 if __name__ == "__main__":
