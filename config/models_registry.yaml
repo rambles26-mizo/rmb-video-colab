@@ -1,0 +1,435 @@
+# =====================================================================
+#  RMB Video Studio — Multi-Model Registry
+# ---------------------------------------------------------------------
+#  ไฟล์นี้คือ "ศูนย์กลาง" ของโมเดลทั้งหมด ทั้ง Notebook (ขั้นที่ 3–4) และ Studio UI อ่านจากที่นี่
+#
+#  เพิ่มโมเดลใหม่ในอนาคต (ไม่ต้องแก้โค้ดหน้าเว็บ):
+#    1) เพิ่มไฟล์ใน `files:`             (ชื่อไฟล์, โฟลเดอร์ใน models/, ลิงก์ดาวน์โหลด)
+#    2) จัดกลุ่มไฟล์เป็น `bundles:`       (ชุดที่ติ๊กเลือกโหลดในขั้นที่ 3)
+#    3) ถ้าจะให้ใช้ใน Studio ได้ ให้เพิ่ม `presets:` ที่ชี้ไปยัง workflow ใน workflows/
+#
+#  ไม่อยากแก้ไฟล์ใน repo? สร้างไฟล์ `models_registry.local.yaml` ไว้ที่ RMB_Video_Source/ บน Drive
+#  ด้วยโครงสร้างเดียวกัน ระบบจะรวม (merge) ทับให้อัตโนมัติ
+#
+#  แหล่งที่มาของชื่อไฟล์/ลิงก์: Comfy-Org workflow_templates (ตรวจเมื่อ 2026-12-12)
+#  และคู่มือ Tela Studio Pro v1.1.0 (รายการที่ระบุ source: community)
+# =====================================================================
+
+version: 1
+
+categories:
+  minimax_h3:  "MiniMax H3 (Ref2VA / FL2VA / Image)"
+  wan:         "Wan 2.1 / 2.2"
+  hunyuan:     "HunyuanVideo"
+  flux:        "Flux Image"
+  lora:        "LoRA"
+  upscaler:    "Post-Upscaler"
+
+# ---------------------------------------------------------------------
+#  files: ทุกไฟล์ที่ดาวน์โหลดได้   folder = โฟลเดอร์ย่อยใน RMB_Video_Source/models/
+# ---------------------------------------------------------------------
+files:
+  # ---------- MiniMax H3: ชิ้นส่วนพื้นฐาน ----------
+  h3_video_vae:
+    category: minimax_h3
+    folder: vae
+    file: minimax_h3_video_vae_int8_convrot.safetensors
+    url: https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/vae/minimax_h3_video_vae_int8_convrot.safetensors
+    size_gb: 1.4
+  h3_audio_vae:
+    category: minimax_h3
+    folder: vae
+    file: minimax_h3_audio_vae_fp32.safetensors
+    url: https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/vae/minimax_h3_audio_vae_fp32.safetensors
+    size_gb: 0.5
+  h3_te_int4:
+    category: minimax_h3
+    folder: text_encoders
+    file: qwen3vl_32b_minimax_h3_int4.safetensors
+    url: https://huggingface.co/sfumato-ai/MiniMax-H3-INT4/resolve/main/text_encoders/qwen3vl_32b_minimax_h3_int4.safetensors
+    size_gb: 14.7
+    source: community
+    note: "INT4 ใช้ RAM น้อยที่สุด เหมาะกับ Colab L4 + High-RAM"
+  h3_te_int8:
+    category: minimax_h3
+    folder: text_encoders
+    file: qwen3vl_32b_minimax_h3_int8_convrot.safetensors
+    url: https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/text_encoders/qwen3vl_32b_minimax_h3_int8_convrot.safetensors
+    size_gb: 33
+    note: "ตัวทางการ คุณภาพดีกว่าเล็กน้อยแต่กิน RAM มาก (แนะนำ A100)"
+
+  # ---------- MiniMax H3: โมเดลหลัก ----------
+  h3_ref2va_singularity:
+    category: minimax_h3
+    folder: diffusion_models
+    file: Minimax-h3_Singularity_ref2va_v2_pruned_int8.safetensors
+    url: https://huggingface.co/WarmBloodAban/Minimax-h3_Singularity/resolve/main/Minimax-h3_Singularity_ref2va_v2_pruned_int8.safetensors
+    size_gb: 20.9
+    source: community
+    note: "Singularity V2 (fine-tune ชุมชน) เด่นเรื่องตัวละครพูด/โคลนเสียง"
+  h3_ref2va_official:
+    category: minimax_h3
+    folder: diffusion_models
+    file: minimax_h3_ref2va_pruned_int8_convrot.safetensors
+    url: https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/diffusion_models/minimax_h3_ref2va_pruned_int8_convrot.safetensors
+    size_gb: 20.9
+  h3_fl2va_official:
+    category: minimax_h3
+    folder: diffusion_models
+    file: minimax_h3_fl2va_pruned_int8_convrot.safetensors
+    url: https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors
+    size_gb: 20.9
+  h3_image:
+    category: minimax_h3
+    folder: diffusion_models
+    file: minimax_h3_image_pruned_int8_convrot.safetensors
+    url: https://huggingface.co/Comfy-Org/MiniMax-H3-Image/resolve/main/diffusion_models/minimax_h3_image_pruned_int8_convrot.safetensors
+    size_gb: 20.9
+  h3_image_vae:
+    category: minimax_h3
+    folder: vae
+    file: minimax_h3_image_vae_fp16.safetensors
+    url: https://huggingface.co/Comfy-Org/MiniMax-H3-Image/resolve/main/vae/minimax_h3_image_vae_fp16.safetensors
+    size_gb: 0.2
+
+  # ---------- LoRA ----------
+  lora_h3_ref2v_turbo_4step:
+    category: lora
+    folder: loras
+    file: minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors
+    url: https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/loras/minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors
+    size_gb: 1.0
+    note: "เร่ง Ref2VA เหลือ 4 สเต็ป"
+  lora_h3_fl2v_turbo_8step:
+    category: lora
+    folder: loras
+    file: minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors
+    url: https://huggingface.co/lightx2v/Minimax-h3-Turbo/resolve/main/minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors
+    size_gb: 1.0
+    note: "เร่ง FL2VA / T2V (template ทางการใช้ 6 สเต็ป)"
+  lora_wan22_t2v_4step_high:
+    category: lora
+    folder: loras
+    file: wan2.2_t2v_lightx2v_4steps_lora_v1.1_high_noise.safetensors
+    url: https://huggingface.co/Comfy-Org/Wan_2.2_ComfyUI_Repackaged/resolve/main/split_files/loras/wan2.2_t2v_lightx2v_4steps_lora_v1.1_high_noise.safetensors
+    size_gb: 1.2
+  lora_wan22_t2v_4step_low:
+    category: lora
+    folder: loras
+    file: wan2.2_t2v_lightx2v_4steps_lora_v1.1_low_noise.safetensors
+    url: https://huggingface.co/Comfy-Org/Wan_2.2_ComfyUI_Repackaged/resolve/main/split_files/loras/wan2.2_t2v_lightx2v_4steps_lora_v1.1_low_noise.safetensors
+    size_gb: 1.2
+
+  # ---------- Wan 2.1 / 2.2 ----------
+  wan_umt5_fp8:
+    category: wan
+    folder: text_encoders
+    file: umt5_xxl_fp8_e4m3fn_scaled.safetensors
+    url: https://huggingface.co/Comfy-Org/Wan_2.1_ComfyUI_repackaged/resolve/main/split_files/text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors
+    size_gb: 6.7
+  wan21_vae:
+    category: wan
+    folder: vae
+    file: wan_2.1_vae.safetensors
+    url: https://huggingface.co/Comfy-Org/Wan_2.2_ComfyUI_Repackaged/resolve/main/split_files/vae/wan_2.1_vae.safetensors
+    size_gb: 0.25
+  wan22_t2v_high:
+    category: wan
+    folder: diffusion_models
+    file: wan2.2_t2v_high_noise_14B_fp8_scaled.safetensors
+    url: https://huggingface.co/Comfy-Org/Wan_2.2_ComfyUI_Repackaged/resolve/main/split_files/diffusion_models/wan2.2_t2v_high_noise_14B_fp8_scaled.safetensors
+    size_gb: 14.3
+  wan22_t2v_low:
+    category: wan
+    folder: diffusion_models
+    file: wan2.2_t2v_low_noise_14B_fp8_scaled.safetensors
+    url: https://huggingface.co/Comfy-Org/Wan_2.2_ComfyUI_Repackaged/resolve/main/split_files/diffusion_models/wan2.2_t2v_low_noise_14B_fp8_scaled.safetensors
+    size_gb: 14.3
+  wan22_ti2v_5b:
+    category: wan
+    folder: diffusion_models
+    file: wan2.2_ti2v_5B_fp16.safetensors
+    url: https://huggingface.co/Comfy-Org/Wan_2.2_ComfyUI_Repackaged/resolve/main/split_files/diffusion_models/wan2.2_ti2v_5B_fp16.safetensors
+    size_gb: 10
+  wan22_vae:
+    category: wan
+    folder: vae
+    file: wan2.2_vae.safetensors
+    url: https://huggingface.co/Comfy-Org/PAN2/resolve/main/vae/wan2.2_vae.safetensors
+    size_gb: 1.4
+  wan21_t2v_1_3b:
+    category: wan
+    folder: diffusion_models
+    file: wan2.1_t2v_1.3B_fp16.safetensors
+    url: https://huggingface.co/Comfy-Org/Wan_2.1_ComfyUI_repackaged/resolve/main/split_files/diffusion_models/wan2.1_t2v_1.3B_fp16.safetensors
+    size_gb: 2.8
+
+  # ---------- HunyuanVideo 1.5 ----------
+  hy15_t2v_720p:
+    category: hunyuan
+    folder: diffusion_models
+    file: hunyuanvideo1.5_720p_t2v_fp16.safetensors
+    url: https://huggingface.co/Comfy-Org/HunyuanVideo_1.5_repackaged/resolve/main/split_files/diffusion_models/hunyuanvideo1.5_720p_t2v_fp16.safetensors
+    size_gb: 16.7
+  hy15_i2v_720p:
+    category: hunyuan
+    folder: diffusion_models
+    file: hunyuanvideo1.5_720p_i2v_fp16.safetensors
+    url: https://huggingface.co/Comfy-Org/HunyuanVideo_1.5_repackaged/resolve/main/split_files/diffusion_models/hunyuanvideo1.5_720p_i2v_fp16.safetensors
+    size_gb: 16.7
+  hy15_vae:
+    category: hunyuan
+    folder: vae
+    file: hunyuanvideo15_vae_fp16.safetensors
+    url: https://huggingface.co/Comfy-Org/HunyuanVideo_1.5_repackaged/resolve/main/split_files/vae/hunyuanvideo15_vae_fp16.safetensors
+    size_gb: 2.5
+  hy15_byt5:
+    category: hunyuan
+    folder: text_encoders
+    file: byt5_small_glyphxl_fp16.safetensors
+    url: https://huggingface.co/Comfy-Org/HunyuanVideo_1.5_repackaged/resolve/main/split_files/text_encoders/byt5_small_glyphxl_fp16.safetensors
+    size_gb: 0.4
+  # หมายเหตุ: HunyuanVideo 1.5 ใช้ text encoder Qwen2.5-VL 7B ด้วย ดูลิงก์ใน template "HunyuanVideo 1.5" ของ ComfyUI
+
+  # ---------- Flux ----------
+  flux1_schnell_fp8:
+    category: flux
+    folder: checkpoints
+    file: flux1-schnell-fp8.safetensors
+    url: https://huggingface.co/Comfy-Org/flux1-schnell/resolve/main/flux1-schnell-fp8.safetensors
+    size_gb: 17.2
+  flux1_dev_fp8:
+    category: flux
+    folder: checkpoints
+    file: flux1-dev-fp8.safetensors
+    url: https://huggingface.co/Comfy-Org/flux1-dev/resolve/main/flux1-dev-fp8.safetensors
+    size_gb: 17.2
+    note: "Flux dev ใช้สัญญาอนุญาตแบบไม่ใช่เชิงพาณิชย์"
+
+  # ---------- Post-Upscaler ----------
+  seedvr2_3b_int8:
+    category: upscaler
+    folder: diffusion_models
+    file: seedvr2_3b_int8_convrot.safetensors
+    url: https://huggingface.co/Comfy-Org/SeedVR2/resolve/main/diffusion_models/seedvr2_3b_int8_convrot.safetensors
+    size_gb: 3.5
+  seedvr2_7b_int8:
+    category: upscaler
+    folder: diffusion_models
+    file: seedvr2_7b_int8_convrot.safetensors
+    url: https://huggingface.co/Comfy-Org/SeedVR2/resolve/main/diffusion_models/seedvr2_7b_int8_convrot.safetensors
+    size_gb: 8.2
+  seedvr2_vae:
+    category: upscaler
+    folder: vae
+    file: seedvr2_ema_vae_fp16.safetensors
+    url: https://huggingface.co/Comfy-Org/SeedVR2/resolve/main/vae/seedvr2_ema_vae_fp16.safetensors
+    size_gb: 0.5
+  ultrasharp_4x:
+    category: upscaler
+    folder: upscale_models
+    file: 4x-UltraSharp.safetensors
+    url: https://huggingface.co/Kim2091/UltraSharp/resolve/main/4x-UltraSharp.safetensors
+    size_gb: 0.07
+  relayvsr_x2:
+    category: upscaler
+    folder: diffusion_models
+    file: relayvsr_x2_lightx2v_int8_convrot.safetensors
+    url: https://huggingface.co/Comfy-Org/RelayVSR/resolve/main/diffusion_models/relayvsr_x2_lightx2v_int8_convrot.safetensors
+    size_gb: 1.5
+  relayvsr_x2_vae:
+    category: upscaler
+    folder: vae
+    file: relayvsr_flash_vae_x2_fp32.safetensors
+    url: https://huggingface.co/Comfy-Org/RelayVSR/resolve/main/vae/relayvsr_flash_vae_x2_fp32.safetensors
+    size_gb: 0.3
+
+# ---------------------------------------------------------------------
+#  bundles: ชุดที่เลือกโหลดในขั้นที่ 3  (key ต้องตรงกับช่องติ๊กใน notebook หรือพิมพ์ใน EXTRA_BUNDLES)
+# ---------------------------------------------------------------------
+bundles:
+  h3_base:
+    label: "H3 พื้นฐาน: Video/Audio VAE + Text Encoder INT4"
+    category: minimax_h3
+    files: [h3_video_vae, h3_audio_vae, h3_te_int4]
+  h3_ref2va_singularity:
+    label: "H3 Ref2VA Singularity V2 + LoRA 4-step"
+    category: minimax_h3
+    files: [h3_ref2va_singularity, lora_h3_ref2v_turbo_4step]
+  h3_ref2va_official:
+    label: "H3 Ref2VA Official + LoRA 4-step"
+    category: minimax_h3
+    files: [h3_ref2va_official, lora_h3_ref2v_turbo_4step]
+  h3_fl2va:
+    label: "H3 FL2VA / T2V + LoRA turbo"
+    category: minimax_h3
+    files: [h3_fl2va_official, lora_h3_fl2v_turbo_8step]
+  h3_image:
+    label: "H3 Image (ภาพนิ่ง / Turnaround)"
+    category: minimax_h3
+    files: [h3_image, h3_image_vae]
+  h3_te_int8:
+    label: "H3 Text Encoder INT8 (ทางการ, กิน RAM มาก)"
+    category: minimax_h3
+    files: [h3_te_int8]
+  wan22_t2v_14b:
+    label: "Wan 2.2 T2V 14B fp8 (high+low) + LoRA 4-step"
+    category: wan
+    files: [wan22_t2v_high, wan22_t2v_low, wan_umt5_fp8, wan21_vae, lora_wan22_t2v_4step_high, lora_wan22_t2v_4step_low]
+  wan22_ti2v_5b:
+    label: "Wan 2.2 TI2V 5B"
+    category: wan
+    files: [wan22_ti2v_5b, wan_umt5_fp8, wan22_vae]
+  wan21_t2v_1_3b:
+    label: "Wan 2.1 T2V 1.3B (เบา)"
+    category: wan
+    files: [wan21_t2v_1_3b, wan_umt5_fp8, wan21_vae]
+  hunyuan15_720p:
+    label: "HunyuanVideo 1.5 720p T2V + I2V"
+    category: hunyuan
+    files: [hy15_t2v_720p, hy15_i2v_720p, hy15_vae, hy15_byt5]
+  flux_schnell:
+    label: "Flux.1 schnell fp8"
+    category: flux
+    files: [flux1_schnell_fp8]
+  flux_dev:
+    label: "Flux.1 dev fp8"
+    category: flux
+    files: [flux1_dev_fp8]
+  upscale_seedvr2:
+    label: "SeedVR2 3B INT8 (อัพสเกลวิดีโอ)"
+    category: upscaler
+    files: [seedvr2_3b_int8, seedvr2_vae]
+  upscale_ultrasharp:
+    label: "4x-UltraSharp (อัพสเกลเร็ว)"
+    category: upscaler
+    files: [ultrasharp_4x]
+  upscale_relayvsr_x2:
+    label: "RelayVSR x2"
+    category: upscaler
+    files: [relayvsr_x2, relayvsr_x2_vae]
+
+# ---------------------------------------------------------------------
+#  presets: ตัวเลือกโมเดลในหน้า Studio
+#    mode      = ref2va | fl2va | image      (แท็บด้านบนของ Studio)
+#    workflow  = ไฟล์ใน workflows/  (null = ยังไม่มี workflow ใน Studio ใช้ผ่านหน้า ComfyUI แทน)
+#    models    = ชื่อไฟล์ที่จะใส่ลงโหนด loader
+# ---------------------------------------------------------------------
+presets:
+  h3_ref2va_singularity_turbo:
+    label: "H3 Ref2VA · Singularity V2 + LoRA 4-step ★"
+    mode: ref2va
+    workflow: ref2va_multishot.json
+    bundles: [h3_base, h3_ref2va_singularity]
+    models:
+      unet: Minimax-h3_Singularity_ref2va_v2_pruned_int8.safetensors
+      clip: qwen3vl_32b_minimax_h3_int4.safetensors
+      vae: minimax_h3_video_vae_int8_convrot.safetensors
+      audio_vae: minimax_h3_audio_vae_fp32.safetensors
+    turbo_lora: {file: minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors, strength: 1.0}
+    steps: 4
+    steps_no_turbo: 20
+    sampler: res_multistep
+    scheduler: simple
+  h3_ref2va_official_turbo:
+    label: "H3 Ref2VA · Official + LoRA 4-step"
+    mode: ref2va
+    workflow: ref2va_multishot.json
+    bundles: [h3_base, h3_ref2va_official]
+    models:
+      unet: minimax_h3_ref2va_pruned_int8_convrot.safetensors
+      clip: qwen3vl_32b_minimax_h3_int4.safetensors
+      vae: minimax_h3_video_vae_int8_convrot.safetensors
+      audio_vae: minimax_h3_audio_vae_fp32.safetensors
+    turbo_lora: {file: minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors, strength: 1.0}
+    steps: 4
+    steps_no_turbo: 20
+    sampler: res_multistep
+    scheduler: simple
+  h3_fl2va_turbo:
+    label: "H3 FL2VA / T2V · Official + LoRA turbo"
+    mode: fl2va
+    workflow: fl2va_t2v.json
+    bundles: [h3_base, h3_fl2va]
+    models:
+      unet: minimax_h3_fl2va_pruned_int8_convrot.safetensors
+      clip: qwen3vl_32b_minimax_h3_int4.safetensors
+      vae: minimax_h3_video_vae_int8_convrot.safetensors
+      audio_vae: minimax_h3_audio_vae_fp32.safetensors
+    turbo_lora: {file: minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors, strength: 1.0}
+    steps: 6
+    steps_no_turbo: 20
+    sampler: res_multistep
+    scheduler: simple
+  h3_image_turnaround:
+    label: "H3 Image · Character Turnaround"
+    mode: image
+    workflow: image_turnaround.json
+    bundles: [h3_base, h3_image]
+    models:
+      unet: minimax_h3_image_pruned_int8_convrot.safetensors
+      clip: qwen3vl_32b_minimax_h3_int4.safetensors
+      vae: minimax_h3_image_vae_fp16.safetensors
+    steps: 6
+    cfg: 1.0
+    sampler: euler
+    scheduler: simple
+  # ---- โมเดลที่โหลดได้แล้วแต่ยังไม่มี workflow ใน Studio (ใช้ผ่านหน้า ComfyUI → Templates) ----
+  wan22_t2v_14b:
+    label: "Wan 2.2 T2V 14B (ใช้ผ่านหน้า ComfyUI)"
+    mode: fl2va
+    workflow: null
+    bundles: [wan22_t2v_14b]
+  hunyuan15_t2v:
+    label: "HunyuanVideo 1.5 T2V (ใช้ผ่านหน้า ComfyUI)"
+    mode: fl2va
+    workflow: null
+    bundles: [hunyuan15_720p]
+  flux_schnell:
+    label: "Flux.1 schnell (ใช้ผ่านหน้า ComfyUI)"
+    mode: image
+    workflow: null
+    bundles: [flux_schnell]
+
+# ---------------------------------------------------------------------
+#  upscalers: ตัวเลือก Post-Upscale ใน Studio (ทำงานต่อจากแต่ละช็อตทันที)
+# ---------------------------------------------------------------------
+upscalers:
+  "off":
+    label: "ปิด"
+  seedvr2:
+    label: "SeedVR2 (×2, คุณภาพสูง, ช้า)"
+    workflow: upscale_video.json
+    branch: seedvr2
+    bundles: [upscale_seedvr2]
+    models:
+      unet: seedvr2_3b_int8_convrot.safetensors
+      vae: seedvr2_ema_vae_fp16.safetensors
+    scale: 2.0
+  ultrasharp:
+    label: "4x-UltraSharp (×2 ผลลัพธ์, เร็ว)"
+    workflow: upscale_video.json
+    branch: ultrasharp
+    bundles: [upscale_ultrasharp]
+    models:
+      upscale_model: 4x-UltraSharp.safetensors
+    scale: 2.0   # ขยาย ×4 ด้วยโมเดลแล้วย่อเหลือ ×2 เทียบกับต้นฉบับ (ประหยัด RAM/ไฟล์ไม่ใหญ่เกิน)
+
+# ---------------------------------------------------------------------
+#  ขนาดภาพแนะนำสำหรับ Colab L4 (24 GB VRAM)  ทุกค่าหาร 32 ลงตัว
+# ---------------------------------------------------------------------
+aspect_ratios:
+  "16:9":
+    video: {standard: [864, 480], high: [1056, 608]}
+    image: [1920, 1088]
+  "9:16":
+    video: {standard: [480, 864], high: [608, 1056]}
+    image: [1088, 1920]
+  "21:9":
+    video: {standard: [960, 416], high: [1184, 512]}
+    image: [2208, 960]
+
+video:
+  fps: 24
+  durations: [3, 4, 5, 8, 10]   # วินาทีต่อช็อต (H3 เทรนช่วง ~5–15 วินาที; 3–4 วิ สั้นกว่าช่วงที่เทรน)
+  max_refs: 9                    # MiniMax H3 Reference to Video รับภาพอ้างอิงได้สูงสุด 9 ภาพ

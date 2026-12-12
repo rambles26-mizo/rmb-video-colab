@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RMB Video Studio</title>
+<link rel="stylesheet" href="static/style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">🎬 <b>RMB Video Studio</b> <span class="muted">ComfyUI API · 127.0.0.1:8188</span></div>
+  <nav class="modes" id="modes">
+    <button data-mode="ref2va" class="on">✨ Ref2VA</button>
+    <button data-mode="fl2va">🎞️ FL2VA / T2V</button>
+    <button data-mode="image">🖼️ Image</button>
+  </nav>
+  <div class="status"><span id="comfyDot" class="dot"></span><span id="comfyText">กำลังเชื่อม ComfyUI…</span></div>
+</header>
+
+<div class="presetbar">
+  <label>Preset โมเดล
+    <select id="preset"></select>
+  </label>
+  <span id="presetWarn" class="warn"></span>
+</div>
+
+<main class="grid">
+  <!-- ================= ซ้าย: Character & RefMod + LoRA ================= -->
+  <section class="panel">
+    <h2>👤 Character &amp; RefMod <small class="muted">refmods/</small></h2>
+    <p class="hint">เลือกภาพ Character Sheet จาก Google Drive แล้วเรียกชื่อใน Prompt ด้วย <code>@ชื่อ</code> เช่น <code>@tine00 เดินเข้าห้อง</code></p>
+    <div id="chars"></div>
+    <div class="row">
+      <button id="addChar" class="ghost">+ เพิ่มตัวละคร</button>
+      <label class="ghost upload">⬆ อัปโหลดภาพเข้า refmods/<input type="file" id="upload" accept="image/*" hidden></label>
+    </div>
+    <details class="gallery"><summary>ภาพทั้งหมดใน refmods/ (<span id="refCount">0</span>)</summary><div id="refGallery"></div></details>
+
+    <h2>🧩 LoRA Stacker</h2>
+    <label class="check" id="turboWrap"><input type="checkbox" id="turbo" checked> ใช้ LoRA เร่งสปีดของ Preset (Turbo)</label>
+    <div id="loras"></div>
+    <button id="addLora" class="ghost">+ เพิ่ม LoRA</button>
+  </section>
+
+  <!-- ================= กลาง: Storyboard ================= -->
+  <section class="panel wide">
+    <h2 id="storyTitle">🎬 Multi-Shot Storyboard</h2>
+    <label class="block">สไตล์รวม (ใส่หน้า prompt ทุกช็อต)
+      <input id="style" placeholder="เช่น Cinematic live-action, soft natural light, 35mm film grain">
+    </label>
+    <div id="shots"></div>
+    <button id="addShot" class="ghost">+ เพิ่มช็อต</button>
+  </section>
+
+  <!-- ================= ขวา: Output ================= -->
+  <section class="panel">
+    <h2>📐 Aspect Ratio</h2>
+    <div class="seg" id="aspect">
+      <button data-ar="16:9" class="on">16:9</button><button data-ar="9:16">9:16</button><button data-ar="21:9">21:9</button>
+    </div>
+    <div class="seg small" id="quality">
+      <button data-q="standard" class="on">มาตรฐาน</button><button data-q="high">สูง</button>
+    </div>
+    <div class="size">ขนาด <b id="sizeText">864 × 480</b> <span class="muted">แนะนำสำหรับ Colab L4 24GB</span></div>
+
+    <h2>🔍 Post-Upscale</h2>
+    <div class="seg" id="upscale"></div>
+    <p class="hint" id="upWarn"></p>
+
+    <h2>⚙️ งาน</h2>
+    <label class="block">ชื่องาน (ใช้ตั้งชื่อไฟล์) <input id="jobName" placeholder="rmb"></label>
+    <label class="block">Seed (ว่าง = สุ่ม) <input id="seed" type="number" min="0"></label>
+    <label class="check"><input type="checkbox" id="concat" checked> ต่อทุกช็อตเป็นไฟล์เดียว (_FULL.mp4)</label>
+    <button id="go" class="primary">▶ สร้าง</button>
+    <button id="cancel" class="ghost danger" hidden>■ ยกเลิก</button>
+
+    <div class="progress"><div id="bar"></div></div>
+    <div class="muted small" id="detail">พร้อม</div>
+    <h3>Live Log</h3>
+    <pre id="log" class="log"></pre>
+    <details><summary class="muted small">ComfyUI log</summary><pre id="comfyLog" class="log"></pre></details>
+    <h3>ผลลัพธ์ <small class="muted">บันทึกลง <span id="outDir">outputs/</span> อัตโนมัติ</small></h3>
+    <div id="results"></div>
+  </section>
+</main>
+
+<template id="tplChar">
+  <div class="card char">
+    <img class="thumb" alt="">
+    <div class="fields">
+      <div class="row"><span>@</span><input class="cname" placeholder="ชื่อเรียก"><button class="x" title="ลบ">✕</button></div>
+      <select class="cimg"></select>
+      <select class="clora"><option value="">— LoRA ตัวละคร (ไม่บังคับ) —</option></select>
+      <label class="slider">Strength <input type="range" class="cstr" min="0" max="2" step="0.05" value="1"><b>1.00</b></label>
+    </div>
+  </div>
+</template>
+
+<template id="tplLora">
+  <div class="card lora row">
+    <select class="lname"></select>
+    <label class="slider"><input type="range" class="lstr" min="-1" max="2" step="0.05" value="1"><b>1.00</b></label>
+    <button class="x" title="ลบ">✕</button>
+  </div>
+</template>
+
+<template id="tplShot">
+  <div class="card shot">
+    <div class="row head">
+      <b class="num">ช็อต 1</b>
+      <select class="dur"></select>
+      <label class="check chainWrap"><input type="checkbox" class="chain"> เชื่อมภาพต่อเนื่อง</label>
+      <span class="spacer"></span>
+      <button class="up" title="เลื่อนขึ้น">↑</button><button class="down" title="เลื่อนลง">↓</button><button class="x" title="ลบช็อต">✕</button>
+    </div>
+    <textarea class="th" rows="2" placeholder="พิมพ์ภาษาไทย เช่น @tine00 ยืนบนดาดฟ้าตอนพระอาทิตย์ตก กล้องค่อย ๆ ซูมเข้า มีเสียงลม"></textarea>
+    <button class="ghost tr">แปลไทย → Video Prompt</button>
+    <textarea class="prompt" rows="4" placeholder="Video prompt (ภาษาอังกฤษ) — ระบบส่งช่องนี้เข้า ComfyUI"></textarea>
+    <div class="row frames">
+      <label>เฟรมแรก <select class="ff"><option value="">— ไม่ใช้ —</option></select></label>
+      <label>เฟรมสุดท้าย <select class="lf"><option value="">— ไม่ใช้ —</option></select></label>
+    </div>
+  </div>
+</template>
+
+<script src="static/app.js"></script>
+</body>
+</html>
