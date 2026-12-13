@@ -82,6 +82,7 @@ class ComfyClient:
         fut = self.waiters[pid]
         if on_event:
             self.listeners[pid] = on_event
+        missing, offline_since = 0, None
         try:
             while not fut.done():
                 try:
@@ -90,6 +91,18 @@ class ComfyClient:
                     hist = await self._history(pid)
                     if hist is not None and not fut.done():
                         fut.set_result(hist)
+                        break
+                    # กู้คืนเมื่อ WebSocket หลุด: เช็กว่างานยังอยู่ในคิว ComfyUI ไหม (ถ้า ComfyUI รีสตาร์ท/ตายเพราะ RAM เต็ม งานจะหายไป)
+                    state = await self._queue_state(pid)
+                    if state is None:
+                        offline_since = offline_since or time.time()
+                        if time.time() - offline_since > 180:
+                            raise ComfyError("ComfyUI ไม่ตอบเกิน 3 นาที (อาจหยุดทำงานเพราะ RAM/VRAM เต็ม) รันขั้นที่ 5 ใหม่")
+                        continue
+                    offline_since = None
+                    missing = 0 if state else missing + 1
+                    if missing >= 3:
+                        raise ComfyError("งานหายจากคิวของ ComfyUI (ComfyUI อาจรีสตาร์ทหรือหน่วยความจำเต็ม) ลองเรนเดอร์ใหม่")
             result = fut.result()
             if isinstance(result, Exception):
                 raise result
@@ -105,6 +118,22 @@ class ComfyClient:
             self.waiters.pop(pid, None)
             self.titles.pop(pid, None)
             self.listeners.pop(pid, None)
+
+    async def _queue_state(self, pid: str):
+        """True = ยังอยู่ในคิว/กำลังทำ, False = ไม่อยู่, None = ComfyUI ไม่ตอบ"""
+        try:
+            q = await self.get("/queue", timeout=5)
+        except Exception:
+            return None
+        items = (q.get("queue_running") or []) + (q.get("queue_pending") or [])
+        return any(len(it) > 1 and it[1] == pid for it in items)
+
+    async def free(self):
+        """ล้างโมเดลออกจาก VRAM/RAM (เรียกระหว่างเปลี่ยนจากโมเดลหลักไปอัพสเกล)"""
+        try:
+            await self.post("/free", {"unload_models": True, "free_memory": True}, timeout=30)
+        except Exception:
+            pass
 
     async def _history(self, pid: str):
         try:

@@ -103,6 +103,7 @@ class JobManager:
             raise ValueError("ไม่พบ preset ที่เลือก")
         max_seg = float(reg.get("video", {}).get("max_segment", 15))
         if preset["mode"] != "image":
+            request.setdefault("shots_input", [dict(x) for x in request.get("shots", [])])   # ไว้ "ดึงค่าเดิม" กลับไปแก้
             request["shots"] = expand_long_takes(request.get("shots", []), max_seg)
         if request.get("seed") in (None, "", 0, -1, "-1"):
             request["seed"] = random.randint(1, 2**31)
@@ -131,6 +132,7 @@ class JobManager:
     def rerun(self, jid: str, from_shot: int = 1, same_seed: bool = True) -> dict:
         old = self.jobs[jid]
         req = copy.deepcopy(old["request"])
+        req.pop("shots_input", None)
         shots = [s for s in req["shots"] if s.get("prompt", "").strip()]
         start = max(1, int(from_shot)) - 1
         req["shots"] = shots[start:]
@@ -166,6 +168,10 @@ class JobManager:
                 job["status"] = "cancelled" if job.get("_cancel") else "error"
                 job["error"] = str(e)
                 self._log(job, f"❌ {e}")
+                if re.search(r"out of memory|OutOfMemory|CUDA error: out|allocat", str(e), re.I):
+                    self._log(job, "💡 VRAM/RAM ไม่พอ: ลดความละเอียด (เช่น 864×480) หรือความยาว, ปิดอัพสเกล, "
+                                   "หรือใส่ --reserve-vram 1 ใน EXTRA_ARGS ขั้นที่ 5 · ล้างหน่วยความจำ ComfyUI ให้แล้ว")
+                    await self.ctx.comfy.free()
                 if job["status"] == "error":
                     notify.send("error", f"⚠️ RMB Studio: เรนเดอร์ไม่ผ่าน {job['name']}", str(e)[:800], job=job["id"])
             finally:
@@ -243,12 +249,14 @@ class JobManager:
         per_shot = 2 if up_wf else 1
         total = len(shots) * per_shot
         prev_last = None
-        finals = []
+        results = []
+        job["shot_states"] = ["queued"] * len(shots)
         self._log(job, f"เริ่ม {job['name']}: {preset['label']} · {width}×{height} · upscale={upscaler_key} · seed {base_seed}")
 
         for i, shot in enumerate(shots):
             n = i + 1
             job["shot"] = n
+            job["shot_states"][i] = "running"
             label = f"{'ภาพ' if mode == 'image' else 'ช็อต'} {n}/{len(shots)}"
             body = re.sub(r"\s*\|\|\s*", " ", shot["prompt"]).strip()
             text = f"{style} {body}".strip() if style else body
@@ -279,31 +287,53 @@ class JobManager:
                 if first:
                     self._log(job, f"{label}: เชื่อมภาพจาก {'เฟรมสุดท้ายของช็อตก่อน' if first == prev_last else first}"
                               + (" (สลับไป workflow I2V)" if wf_name != preset.get("workflow") else ""))
-            outputs = await self._run_prompt(job, prompt, i * per_shot, total, label)
+            try:
+                outputs = await self._run_prompt(job, prompt, i, total, label)
+            except Exception:
+                job["shot_states"][i] = "error"
+                raise
             saved = self._first(outputs, wb.find(prompt, "RMB:save"))
             if not saved:
+                job["shot_states"][i] = "error"
                 raise ComfyError(f"{label}: ComfyUI ไม่ได้ส่งไฟล์ผลลัพธ์กลับมา")
             self._log(job, f"{label}: 💾 บันทึกแล้ว outputs/{saved['filename']}")
             lf = self._first(outputs, wb.find(prompt, "RMB:last_frame", False))
             prev_last = self._annotated(lf) if lf else None
             result = {"shot": n, "file": saved, "upscaled": None, "last_frame": prev_last, "seed": seed}
             job["results"].append(result)
-            self.save()
-            if up_wf:
-                ulabel = f"{label} · อัพสเกล {upscaler_key}"
-                up = wb.build_upscale(up_wf, upscaler, video_file=self._annotated(saved), seed=seed,
-                                      filename_prefix=f"{prefix}_{upscaler_key}")
-                up_out = await self._run_prompt(job, up, i * per_shot + 1, total, ulabel)
-                up_saved = self._first(up_out, wb.find(up, "RMB:save"))
-                if up_saved:
-                    result["upscaled"] = up_saved
-                    self._log(job, f"{ulabel}: 💾 บันทึกแล้ว outputs/{up_saved['filename']}")
-            finals.append(result["upscaled"] or result["file"])
-            job["progress"] = round(100 * (i + 1) * per_shot / total, 1)
+            results.append((result, label, prefix, seed))
+            job["shot_states"][i] = "upscale" if up_wf else "done"
+            job["progress"] = round(100 * (i + 1) / total, 1)
             if len(shots) > 1:
                 notify.send("shot_done", f"RMB Studio: {label} เสร็จ", f"{job['name']} · {saved['filename']}",
                             job=job["id"])
             self.save()
+
+        # อัพสเกลทีหลังทุกช็อต: โหลดโมเดลหลักครั้งเดียว แล้วล้าง VRAM ก่อนโหลดโมเดลอัพสเกล (ลดโอกาส OOM บน L4 24GB
+        # และไม่ต้องสลับโมเดลไปมาทุกช็อต)
+        if up_wf and results:
+            self._log(job, f"ล้าง VRAM ก่อนอัพสเกล {upscaler_key} ({len(results)} ช็อต)")
+            await self.ctx.comfy.free()
+            for k, (result, label, prefix, seed) in enumerate(results):
+                ulabel = f"{label} · อัพสเกล {upscaler_key}"
+                up = wb.build_upscale(up_wf, upscaler, video_file=self._annotated(result["file"]), seed=seed,
+                                      filename_prefix=f"{prefix}_{upscaler_key}")
+                try:
+                    up_out = await self._run_prompt(job, up, len(shots) + k, total, ulabel)
+                except ComfyError as e:
+                    if job.get("_cancel"):
+                        raise
+                    self._log(job, f"{ulabel}: ⚠️ อัพสเกลไม่ผ่าน ใช้ไฟล์ต้นฉบับแทน ({str(e)[:200]})")
+                    job["shot_states"][result["shot"] - 1] = "done"
+                    continue
+                up_saved = self._first(up_out, wb.find(up, "RMB:save"))
+                if up_saved:
+                    result["upscaled"] = up_saved
+                    self._log(job, f"{ulabel}: 💾 บันทึกแล้ว outputs/{up_saved['filename']}")
+                job["shot_states"][result["shot"] - 1] = "done"
+                job["progress"] = round(100 * (len(shots) + k + 1) / total, 1)
+                self.save()
+        finals = [r["upscaled"] or r["file"] for r, *_ in results]
 
         if mode != "image" and len(finals) > 1 and req.get("concat", True):
             await self._concat(job, finals, f"{job['name']}_FULL.mp4")

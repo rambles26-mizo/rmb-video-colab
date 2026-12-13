@@ -566,6 +566,46 @@ video:
 # ---------------------------------------------------------------------
 #  Gemini (ไม่บังคับ) ใช้เมื่อมี GEMINI_API_KEY ใน Colab Secrets
 # ---------------------------------------------------------------------
+
+# ---------------------------------------------------------------------------
+#  guard: ประเมินความเสี่ยง VRAM และเวลาเรนเดอร์ก่อนกดเรนเดอร์ (ป้ายเขียว/เหลือง/แดงเหนือปุ่ม 🚀)
+#    load = กว้าง × สูง × จำนวนเฟรม / 1,000,000 (ล้าน voxel)   ภาพนิ่งใช้ กว้าง × สูง / 1,000,000
+#    green / yellow = เพดาน load ของแต่ละระดับบน L4 24GB (ค่าประมาณเริ่มต้น ปรับได้ตามที่ใช้จริง)
+#    s_per_unit = วินาทีต่อ (ล้านพิกเซล × วินาทีวิดีโอ) ที่ turbo steps ใช้เมื่อยังไม่มีสถิติจริง
+#                 พอเรนเดอร์ preset นั้นสำเร็จแล้ว Studio จะใช้ค่ามัธยฐานจาก studio_stats.json แทน
+# ---------------------------------------------------------------------------
+guard:
+  vram_gb: 24
+  load_overhead_s: 60          # โหลดโมเดลจาก Drive ครั้งแรกของเซสชัน
+  families:
+    h3:      {match: "h3_",      green: 160, yellow: 300, s_per_unit: 70}
+    h3_img:  {match: "h3_image", green: 4.5, yellow: 8,   s_per_unit: 30, image: true}
+    wan14b:  {match: "wan22_14b", green: 45, yellow: 75,  s_per_unit: 120}
+    wan5b:   {match: "wan22_5b",  green: 90, yellow: 150, s_per_unit: 45}
+    wan13b:  {match: "wan21",     green: 60, yellow: 100, s_per_unit: 30}
+    hunyuan: {match: "hunyuan",   green: 50, yellow: 90,  s_per_unit: 290}
+    flux:    {match: "flux",      green: 2.2, yellow: 4.5, s_per_unit: 38, image: true}
+  upscalers:
+    seedvr2:    {s_per_unit: 25, warn_px: 900000, warn: "SeedVR2 ×2 กับความละเอียดสูงสุดเสี่ยง VRAM เต็ม แนะนำเรนเดอร์ 864×480 แล้วค่อยอัพสเกล"}
+    ultrasharp: {s_per_unit: 6}
+  disk_min_gb: 5               # ดิสก์ Colab เหลือน้อยกว่านี้ = เหลือง
+  drive_min_gb: 3
+
+# ปุ่มลัดเหนือกล่อง Prompt (label = ข้อความบนปุ่ม, text = ข้อความที่แทรก)
+prompt_chips:
+  - {label: "Slow Pan", text: "slow cinematic pan"}
+  - {label: "Zoom In", text: "slow push-in zoom"}
+  - {label: "Close-up", text: "close-up shot"}
+  - {label: "Wide Shot", text: "wide establishing shot"}
+  - {label: "Tracking Shot", text: "smooth tracking shot following the subject"}
+  - {label: "Handheld", text: "subtle handheld camera movement"}
+  - {label: "Low Angle", text: "low-angle shot"}
+  - {label: "Natural Lighting", text: "soft natural lighting"}
+  - {label: "Golden Hour", text: "warm golden-hour light"}
+  - {label: "Clear Thai Dialogue", text: "speaks clearly in Thai:"}
+  - {label: "Ambient Sound", text: "natural ambient sound"}
+  - {label: "No Music", text: "no background music"}
+
 gemini:
   model: gemini-3.8-flash        # ตระกูล Flash: เร็ว รองรับภาพ เปลี่ยนเป็นรุ่นใหม่กว่าได้ที่นี่
   vision_max_px: 1024            # ย่อภาพก่อนส่งให้ Gemini วิเคราะห์

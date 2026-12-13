@@ -37,7 +37,7 @@ STATIC = os.path.join(HERE, "static")
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".webp")
 VIDEO_EXT = (".mp4", ".mov", ".webm", ".mkv")
 AUDIO_EXT = (".wav", ".mp3", ".flac", ".m4a", ".ogg", ".aac")
-UI_VERSION = "2.0.0"
+UI_VERSION = "2.1.0"
 DEFAULT_WORK_DIR = "/content/drive/MyDrive/ComfyUI/RMB_Video_Source"
 
 
@@ -273,6 +273,7 @@ def ui_state(ctx: Ctx) -> dict:
     return {"presets": presets, "upscalers": upscalers, "aspect_ratios": reg.get("aspect_ratios", {}),
             "video": reg.get("video", {}), "loras": loras, "refmods": ctx.refmods(), "media": ctx.ref_media(),
             "favorites": sorted(ctx.favorites()), "ui_version": UI_VERSION,
+            "guard": reg.get("guard", {}), "timing": ctx.stats.timing(), "chips": reg.get("prompt_chips", []),
             "work_dir": ctx.work_dir, "output_dir": ctx.output_dir, "ai": ctx.gemini.status(),
             "webhook": notify.kind(notify.webhook_url()), "quota": reg.get("quota", {})}
 
@@ -465,6 +466,90 @@ async def api_outputs(request):
         return sorted(items, key=lambda x: -x["mtime"])[:int(request.query.get("limit", 60))]
 
     return J({"dir": ctx.output_dir, "items": await asyncio.to_thread(scan)})
+
+
+# ------------------------------------------------------------ เฟรมสุดท้าย → ภาพเรฟสำหรับช็อตถัดไป
+LASTFRAME_DIR = "lastframes"
+LASTFRAME_KEEP = 40
+
+
+@routes.post("/api/last-frame")
+async def api_last_frame(request):
+    """ดึงเฟรมสุดท้ายของวิดีโอใน outputs/ ด้วย ffmpeg แล้วบันทึกเป็น refmods/lastframes/<ชื่อ>_last.png"""
+    ctx = request.app["ctx"]
+    b = await request.json()
+    src = _safe(ctx.output_dir, b.get("path", ""))
+    if not src or not src.lower().endswith((".mp4", ".webm", ".mov")):
+        return J({"error": "ไม่พบไฟล์วิดีโอใน outputs/"}, 404)
+    out_dir = os.path.join(ctx.input_dir, LASTFRAME_DIR)
+    os.makedirs(out_dir, exist_ok=True)
+    name = _clean_name(os.path.splitext(os.path.basename(src))[0] + "_last.png")
+    dst = os.path.join(out_dir, name)
+    # -sseof อ่านจากท้ายไฟล์ แล้ว -update 1 เขียนทับจนได้เฟรมสุดท้ายจริง (ไม่ต้อง decode ทั้งคลิป)
+    proc = await asyncio.create_subprocess_exec(
+        "ffmpeg", "-y", "-loglevel", "error", "-sseof", "-0.5", "-i", src, "-update", "1", "-frames:v", "30",
+        "-q:v", "1", dst, stderr=asyncio.subprocess.PIPE)
+    _, err = await proc.communicate()
+    if proc.returncode != 0 or not os.path.exists(dst):
+        return J({"error": "ดึงเฟรมไม่สำเร็จ: " + err.decode()[-300:]}, 500)
+
+    def prune():   # เก็บเฉพาะ 40 ไฟล์ล่าสุด กัน refmods รก
+        files = sorted((os.path.join(out_dir, f) for f in os.listdir(out_dir)), key=os.path.getmtime, reverse=True)
+        for f in files[LASTFRAME_KEEP:]:
+            try:
+                os.remove(f)
+            except OSError:
+                pass
+    await asyncio.to_thread(prune)
+    return J({"ok": True, "name": f"{LASTFRAME_DIR}/{name}", "media": ctx.ref_media()})
+
+
+# ------------------------------------------------------------ โปรไฟล์ตัวละคร (เก็บบน Drive)
+def _chars_path(ctx) -> str:
+    return os.path.join(ctx.work_dir, "studio_characters.json")
+
+
+def _load_chars(ctx) -> list[dict]:
+    try:
+        with open(_chars_path(ctx), encoding="utf-8") as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return []
+
+
+def _save_chars(ctx, data: list[dict]) -> None:
+    tmp = _chars_path(ctx) + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(data, fh, ensure_ascii=False, indent=1)
+    os.replace(tmp, _chars_path(ctx))
+
+
+@routes.get("/api/characters")
+async def api_characters(request):
+    return J(await asyncio.to_thread(_load_chars, request.app["ctx"]))
+
+
+@routes.post("/api/characters")
+async def api_characters_save(request):
+    ctx = request.app["ctx"]
+    b = await request.json()
+    name = re.sub(r"[^\wก-๙\- ]+", "", str(b.get("name", ""))).strip()[:40]
+    image = str(b.get("image", ""))
+    if not name or not _safe(ctx.input_dir, image):
+        return J({"error": "ใส่ชื่อตัวละครและเลือกภาพใน refmods/ ก่อน"}, 400)
+    data = [c for c in _load_chars(ctx) if c["name"] != name]
+    data.append({"name": name, "image": image, "desc": str(b.get("desc", "")).strip()[:300], "saved_at": time.time()})
+    data.sort(key=lambda c: c["name"].lower())
+    await asyncio.to_thread(_save_chars, ctx, data)
+    return J(data)
+
+
+@routes.delete("/api/characters/{name}")
+async def api_characters_delete(request):
+    ctx = request.app["ctx"]
+    data = [c for c in _load_chars(ctx) if c["name"] != request.match_info["name"]]
+    await asyncio.to_thread(_save_chars, ctx, data)
+    return J(data)
 
 
 _PROBE: dict = {}
@@ -758,6 +843,19 @@ async def api_ai_image(request):
         data = await asyncio.to_thread(read)
         return await asyncio.to_thread(ctx.gemini.image_prompt, data, style=style, mode=mode,
                                        name=b.get("name") or os.path.splitext(os.path.basename(p))[0])
+    return await _ai(request, fn)
+
+
+@routes.post("/api/ai/describe-character")
+async def api_ai_describe(request):
+    async def fn(ctx, b):
+        p = _safe(ctx.input_dir, b.get("image", ""))
+        if not p:
+            raise FileNotFoundError("ไม่พบภาพใน refmods/")
+        data = await asyncio.to_thread(lambda: open(p, "rb").read())
+        desc = await asyncio.to_thread(ctx.gemini.describe_character, data,
+                                       name=b.get("name") or os.path.splitext(os.path.basename(p))[0])
+        return {"desc": desc}
     return await _ai(request, fn)
 
 

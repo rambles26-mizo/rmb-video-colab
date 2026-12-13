@@ -87,6 +87,23 @@ class Stats:
                 "total_render_s": round(sum(r["render_s"] for r in done), 1),
                 "since": self.records[0]["finished_at"] if self.records else None}
 
+    def timing(self) -> dict[str, dict]:
+        """เวลาเรนเดอร์จริงต่อ preset (วินาที ต่อ ล้านพิกเซล × วินาทีวิดีโอ) ใช้ประเมินเวลาก่อนกดเรนเดอร์
+        ใช้ค่ามัธยฐานของ 20 งานล่าสุดที่สำเร็จ (ไม่ถูกงานผิดปกติดึง)"""
+        acc: dict[str, list[float]] = {}
+        for r in self.records:
+            if r["status"] != "done" or not r.get("size") or not all(r["size"]):
+                continue
+            mpx = r["size"][0] * r["size"][1] / 1e6
+            work = mpx * (r["video_s"] if r.get("video_s") else 1)
+            if work > 0:
+                acc.setdefault(r["preset"], []).append(r["render_s"] / work)
+        out = {}
+        for k, v in acc.items():
+            v = sorted(v[-20:])
+            out[k] = {"n": len(v), "s_per_unit": round(v[len(v) // 2], 2)}
+        return out
+
     def by_file(self) -> dict[str, dict]:
         """ชื่อไฟล์ใน outputs/ → ข้อมูลงานที่สร้างไฟล์นั้น"""
         out = {}

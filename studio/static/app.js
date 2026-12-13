@@ -138,7 +138,7 @@ function applyPreset() {
   $("#singleBox").hidden = S.storyboard; $("#storyBox").hidden = !S.storyboard;
   const u = (RMB.state?.upscalers || []).find((x) => x.key === S.upscale);
   setText("#upWarn", S.stage === "2" && u?.missing?.length ? `⚠ ยังไม่มีไฟล์: ${u.missing.join(", ")}` : "");
-  renderAspect(); renderDuration(); updatePromptInfo();
+  renderAspect(); renderDuration(); updatePromptInfo(); guardUpdate();
 }
 
 // ---------------------------------------------------------------- aspect & size
@@ -163,6 +163,7 @@ function renderAspect() {
   const [w, h] = size();
   $("#sizeWH").placeholder = `${w}x${h}`; $("#sizeWH").value = S.size;
   setText("#resBadge", `${w} × ${h}`);
+  guardUpdate();
   $("#stage").style.aspectRatio = `${w} / ${h}`;
 }
 
@@ -337,7 +338,7 @@ function insertAtCursor(text) {
   ta.dispatchEvent(new Event("input"));
 }
 document.addEventListener("focusin", (e) => { if (e.target.matches("#prompt, #shots .prompt")) activeTextarea = e.target; });
-$("#prompt").oninput = (e) => { S.prompt = e.target.value; renderDuration(); updatePromptInfo(); save(); };
+$("#prompt").oninput = (e) => { S.prompt = e.target.value; renderDuration(); updatePromptInfo(); guardUpdate(); save(); };
 $("#style").oninput = (e) => { S.style = e.target.value; save(); };
 $("#beatBtn").onclick = () => insertAtCursor(" || ");
 $("#clearBtn").onclick = () => {
@@ -375,16 +376,54 @@ function renderShots() {
     $(".num", el).textContent = `${isImage() ? "ภาพ" : "ช็อต"} ${i + 1}`;
     $(".dur", el).innerHTML = durs.map((d) => `<option value="${d}">${d} วิ</option>`).join("");
     $(".dur", el).value = s.seconds; $(".chain", el).checked = !!s.chain && i > 0; $(".prompt", el).value = s.prompt;
-    $(".dur", el).onchange = (e) => { s.seconds = +e.target.value; save(); };
+    $(".dur", el).onchange = (e) => { s.seconds = +e.target.value; queueInfo(); save(); };
     $(".chain", el).onchange = (e) => { s.chain = e.target.checked; save(); };
-    $(".prompt", el).oninput = (e) => { s.prompt = e.target.value; updatePromptInfo(); save(); };
-    $(".del", el).onclick = () => { if (S.shots.length > 1) { S.shots.splice(i, 1); renderShots(); save(); } };
-    $(".up", el).onclick = () => { if (i > 0) { [S.shots[i - 1], S.shots[i]] = [S.shots[i], S.shots[i - 1]]; renderShots(); save(); } };
-    $(".down", el).onclick = () => { if (i < S.shots.length - 1) { [S.shots[i + 1], S.shots[i]] = [S.shots[i], S.shots[i + 1]]; renderShots(); save(); } };
+    $(".prompt", el).oninput = (e) => { s.prompt = e.target.value; updatePromptInfo(); queueInfo(); save(); };
+    $(".del", el).onclick = () => { if (S.shots.length > 1) { S.shots.splice(i, 1); RMB.queue = null; renderShots(); save(); } };
+    $(".tr", el).onclick = (e) => {
+      if (!s.prompt.trim()) return toast("ช็อตนี้ยังไม่มีข้อความ");
+      busy(e.currentTarget, async () => {
+        undoText = JSON.stringify(S.shots); $("#undoBtn").disabled = false;
+        const r = await api("api/translate", { text: s.prompt, preset: curPreset().key, characters: refNames(), seconds: s.seconds });
+        s.prompt = r.prompt; $(".prompt", el).value = r.prompt; updatePromptInfo(); save();
+        toast(`แปลงช็อต ${i + 1} แล้ว`);
+      });
+    };
+    $(".one", el).onclick = () => {
+      if (!s.prompt.trim()) return toast("ช็อตนี้ยังไม่มีข้อความ");
+      const req = buildRequest();
+      req.shots = [{ prompt: s.prompt, seconds: isImage() ? 5 : s.seconds, chain: false }];
+      req.name = (S.jobName || "shot") + `_${i + 1}`;
+      render({ req, map: [i] });
+    };
+    $(".up", el).onclick = () => { RMB.queue = null; if (i > 0) { [S.shots[i - 1], S.shots[i]] = [S.shots[i], S.shots[i - 1]]; renderShots(); save(); } };
+    $(".down", el).onclick = () => { RMB.queue = null; if (i < S.shots.length - 1) { [S.shots[i + 1], S.shots[i]] = [S.shots[i], S.shots[i + 1]]; renderShots(); save(); } };
     box.appendChild(el);
   });
   applyPresetLight();
+  if (RMB.queue && RMB.job && RMB.job.id === RMB.queue.id) applyShotStates(RMB.job);
+  queueInfo();
 }
+function queueInfo() {
+  const live = S.shots.filter((x) => x.prompt.trim());
+  setText("#queueInfo", `${live.length} ช็อต · รวม ${live.reduce((a, x) => a + Number(x.seconds || 0), 0)} วิ`);
+  guardUpdate();
+}
+const SST_TH = { queued: "รอคิว", running: "กำลังทำ", upscale: "รออัพสเกล", done: "เสร็จแล้ว", error: "ผิดพลาด" };
+function applyShotStates(j) {
+  const cards = $$("#shots .shot");
+  cards.forEach((c) => { const b = $(".sst", c); b.hidden = true; c.classList.remove("st-running", "st-done"); });
+  const states = j.shot_states || (j.status === "queued" ? Array(RMB.queue.map.length).fill("queued") : []);
+  RMB.queue.map.forEach((ci, k) => {
+    const c = cards[ci]; if (!c) return;
+    let st = states[k] || (j.status === "queued" || j.status === "running" ? "queued" : null);
+    if (!st) return;
+    if (st === "queued" && ["error", "cancelled", "stopped"].includes(j.status)) st = "error";
+    const b = $(".sst", c); b.hidden = false; b.className = "sst " + st; b.textContent = SST_TH[st] || st;
+    c.classList.toggle("st-running", st === "running"); c.classList.toggle("st-done", st === "done");
+  });
+}
+$("#queueBtn").onclick = () => render();
 function applyPresetLight() {
   const p = curPreset(), chainable = p.chain && p.chain !== "none";
   $$("#shots .chainWrap").forEach((w, i) => { w.hidden = isImage() || !chainable; $(".chain", w).disabled = i === 0; });
@@ -521,9 +560,10 @@ function buildRequest() {
       audio_mode: S.audioMode, sampler: S.sampler, scheduler: S.scheduler, crf: S.crf },
   };
 }
-async function render() {
+async function render(override) {
   const p = curPreset();
-  const req = buildRequest();
+  const req = override?.req || buildRequest();
+  const qmap = override?.map || (S.storyboard ? S.shots.map((s, i) => (s.prompt.trim() ? i : -1)).filter((i) => i >= 0) : null);
   if (!req.shots.length || !req.shots.some((s) => s.prompt.trim())) return toast("ใส่ Prompt ก่อนเรนเดอร์");
   if (/[ก-๙]/.test(req.shots.map((s) => s.prompt).join("")) && !confirm("พรอมต์ยังเป็นภาษาไทย โมเดลเข้าใจภาษาอังกฤษดีกว่า กด ✨ แปลงไทย → Prompt ก่อนไหม?\n\nตกลง = เรนเดอร์ต่อเลย · ยกเลิก = กลับไปแก้")) return;
   if (p.missing?.length && !confirm(`โมเดลนี้ยังขาดไฟล์ ${p.missing.length} ไฟล์ ComfyUI จะแจ้ง error ส่งงานต่อหรือไม่?`)) return;
@@ -531,17 +571,20 @@ async function render() {
     const job = await api("api/jobs", req);
     if (!S.seedLock) { S.seed = -1; $("#seed").value = -1; }
     else { S.seed = job.request.seed; $("#seed").value = S.seed; }
+    RMB.queue = qmap ? { id: job.id, map: qmap } : null;
+    RMB.sessionJobs = (RMB.sessionJobs || 0) + 1;
     watchJob(job.id); renderJob(job); save();
     toast(`ส่งงานแล้ว (${job.shots} ${isImage() ? "ภาพ" : "ช่วง"}) · seed ${job.request.seed}`);
   } catch (e) { toast("ส่งงานไม่สำเร็จ: " + e.message, 7000); }
 }
-$("#renderBtn").onclick = render;
+$("#renderBtn").onclick = () => render();
 $("#stopBtn").onclick = () => RMB.job && api(`api/jobs/${RMB.job.id}/cancel`, {}).then(() => toast("ส่งคำสั่งหยุดแล้ว"));
 function watchJob(id) { RMB.lastJobId = id; localStorage.rmbJob = id; Live.send({ job: id }); }
 
 const STATUS_TH = { queued: "รอคิว", running: "กำลังเรนเดอร์", done: "✅ เสร็จแล้ว", error: "❌ ผิดพลาด", cancelled: "หยุดแล้ว", stopped: "หยุด (Studio รีสตาร์ท)" };
 function renderJob(j) {
   const prev = RMB.job;
+  if (RMB.queue && RMB.queue.id === j.id) applyShotStates(j);
   RMB.job = j;
   const active = j.status === "running" || j.status === "queued";
   $("#renderBtn").classList.toggle("busy", active);
@@ -565,6 +608,8 @@ function renderJob(j) {
     if (last && (!active || !previewOn())) showResult(last);
   }
   if (prev && prev.id === j.id && (prev.status === "running" || prev.status === "queued") && !active) {
+    loadHistoryStrip();
+    loadState().then(guardUpdate).catch(() => {});   // สถิติเวลาเรนเดอร์ใหม่
     if (j.status === "done") toast("✅ เรนเดอร์เสร็จ บันทึกลง outputs/ แล้ว");
     if (j.status === "error") toast("❌ " + (j.error || "เรนเดอร์ไม่ผ่าน") + " · ลองกด 🩺 ใน Live Log", 9000);
   }
@@ -586,6 +631,10 @@ function showResult(f) {
   else { const v = $("#stageVideo"); if (v.dataset.src !== url) { v.dataset.src = url; v.src = url; } showStage("video"); }
   setText("#stagePath", "outputs/" + [f.subfolder, f.filename].filter(Boolean).join("/"));
   const d = $("#downloadBtn"); d.href = url; d.download = f.filename; d.hidden = false;
+  RMB.currentOutput = f;
+  $("#lastFrameBtn").disabled = isImg;
+  setText("#lastFrameNote", isImg ? "" : `จาก ${f.filename}`);
+  $$("#histStrip .hcard").forEach((c) => c.classList.toggle("on", c.dataset.url === url));
 }
 let previewSeq = 0;
 function updatePreview(st) {
@@ -715,7 +764,10 @@ const Live = {
     if (!this._raf) this._raf = requestAnimationFrame(() => { this._raf = 0; this.handle(this._msg); });
   },
   handle(m) {
-    if (m.status) { RMB.status = m.status; RMB.tickHandlers.forEach((f) => f(m.status)); updatePreview(m.status); tickRender(m.status); }
+    if (m.status) {
+      RMB.status = m.status; RMB.tickHandlers.forEach((f) => f(m.status)); updatePreview(m.status); tickRender(m.status);
+      if (!RMB._gAt || Date.now() - RMB._gAt > 10000) { RMB._gAt = Date.now(); guardUpdate(); }   // ดิสก์/Drive เปลี่ยน
+    }
     if (m.job) renderJob(m.job);
   },
   fallback() {
@@ -768,13 +820,219 @@ document.addEventListener("keydown", (e) => {
   else if (e.key === "Escape") $$(".modal").forEach((m) => (m.hidden = true));
 });
 
+
+// ====================================================================== Smart VRAM & Time Guard
+function famOf(key) {
+  let best = null;
+  for (const [k, f] of Object.entries(RMB.state?.guard?.families || {}))
+    if (key && key.startsWith(f.match) && (!best || f.match.length > best.match.length)) best = { ...f, key: k };
+  return best;
+}
+const fmtLong = (s) => s >= 3600 ? `${Math.floor(s / 3600)} ชม. ${Math.round((s % 3600) / 60)} นาที` : s >= 60 ? `${Math.floor(s / 60)} นาที ${Math.round(s % 60)} วิ` : `${Math.round(s)} วิ`;
+function clipsForGuard() {
+  const v = RMB.state?.video || {}, seg = Number(v.max_segment || 15);
+  if (isImage()) return (S.storyboard ? S.shots.filter((x) => x.prompt.trim()) : [1]).map(() => 0);
+  const list = S.storyboard ? S.shots.filter((x) => x.prompt.trim()).map((x) => Number(x.seconds || 5)) : (() => {
+    const sec = Number(S.seconds), beats = Math.max(1, (S.prompt.match(/\|\|/g) || []).length + 1);
+    const k = Math.max(1, Math.ceil(sec / beats / seg - 1e-9));
+    return Array(beats * k).fill(sec / (beats * k));
+  })();
+  return list.length ? list : [5];
+}
+let guardRaf = 0;
+function guardUpdate() {
+  if (guardRaf || !RMB.state) return;
+  guardRaf = requestAnimationFrame(() => { guardRaf = 0; guardNow(); });
+}
+function guardNow() {
+  const g = RMB.state.guard || {}, p = curPreset(), fam = famOf(p.key || "");
+  const [w, h] = size(), mpx = (w * h) / 1e6, clips = clipsForGuard();
+  const fr = p.frames || { fps: 24, rule: "h3" };
+  const reasons = [];
+  let level = "ok", load = 0;
+  if (fam) {
+    load = fam.image ? mpx : Math.max(...clips.map((sec) => (w * h * framesFor(sec, fr)) / 1e6));
+    if (load > fam.yellow) { level = "bad"; reasons.push(`load ${load.toFixed(0)} เกิน ${fam.yellow}`); }
+    else if (load > fam.green) { level = "warn"; reasons.push(`load ${load.toFixed(fam.image ? 1 : 0)} / ${fam.green}`); }
+  }
+  const upKey = !isImage() && S.stage === "2" ? S.upscale : null, up = upKey ? (g.upscalers || {})[upKey] : null;
+  if (up?.warn_px && w * h >= up.warn_px) { if (level === "ok") level = "warn"; reasons.push(up.warn); }
+  if (p.missing?.length) { level = "bad"; reasons.push(`ขาดไฟล์โมเดล ${p.missing.length} ไฟล์`); }
+  const sys = RMB.status?.system, drv = RMB.status?.drive;
+  if (sys && sys.disk_free_gb < (g.disk_min_gb || 5)) { if (level === "ok") level = "warn"; reasons.push(`ดิสก์ Colab เหลือ ${sys.disk_free_gb} GB`); }
+  if (drv && drv.free_gb != null && drv.free_gb < (g.drive_min_gb || 3)) { if (level === "ok") level = "warn"; reasons.push(`Drive เหลือ ${drv.free_gb} GB`); }
+  // เวลา: ใช้สถิติจริงของ preset นี้ก่อน ไม่มีก็ใช้ค่าตั้งต้นใน registry
+  const hist = (RMB.state.timing || {})[p.key];
+  let spu = hist?.s_per_unit ?? fam?.s_per_unit ?? 60;
+  if (!hist) {
+    const turboSteps = p.steps?.turbo, baseSteps = p.steps?.base, useTurbo = S.turbo && p.has_turbo;
+    const want = Number(S.steps) || (useTurbo ? turboSteps : baseSteps);
+    const ref = turboSteps || baseSteps;
+    if (want && ref) spu *= want / ref;
+  }
+  let t = fam?.image ? clips.length * mpx * spu : clips.reduce((a, sec) => a + mpx * sec * spu, 0);
+  if (up) t += clips.reduce((a, sec) => a + mpx * sec * (up.s_per_unit || 20), 0);
+  if (!RMB.sessionJobs && !hist) t += g.load_overhead_s || 60;
+  const box = $("#guard");
+  box.className = "guard " + level;
+  $("#gdLed").className = "led " + level;
+  setText("#gdText", { ok: "✅ VRAM ปลอดภัยบน L4", warn: "⚠️ VRAM ค่อนข้างสูง", bad: "⛔ เสี่ยง VRAM/ไฟล์ไม่พอ" }[level]);
+  let rec = "";
+  if (level !== "ok" && !fam?.image && (w * h > 864 * 480 * 1.05) && !reasons.some((x) => x.includes("864"))) rec = " · แนะนำ 864×480";
+  setText("#gdDetail", (reasons.join(" · ") || `load ${load.toFixed(fam?.image ? 1 : 0)}${fam ? " / " + fam.green : ""}`) + rec);
+  setText("#gdTime", "~" + fmtLong(t) + (hist ? ` (สถิติจริง ${hist.n} งาน)` : ""));
+}
+
+// ====================================================================== Last frame → next shot
+$("#lastFrameBtn").onclick = (e) => {
+  const f = RMB.currentOutput;
+  if (!f || /\.(png|jpe?g|webp)$/i.test(f.filename)) return toast("เลือกวิดีโอที่จะต่อก่อน");
+  busy(e.currentTarget, async () => {
+    const r = await api("api/last-frame", { path: [f.subfolder, f.filename].filter(Boolean).join("/") });
+    RMB.state.media = r.media; renderRefmods();
+    const p = curPreset();
+    const useFirstFrame = S.mode === "fl2va" && (p.chain === "input" || p.chain === "variant" || p.chain === "slot");
+    if (useFirstFrame) {
+      S.firstFrame = r.name; $("#firstFrame").value = r.name;
+      toast("📸 ใส่เฟรมสุดท้ายเป็นภาพตั้งต้นของช็อตถัดไปแล้ว");
+    } else {
+      const old = S.pictures[0]?.file;
+      S.pictures[0] = { file: r.name, name: "" };
+      if (old && old !== r.name) {
+        const empty = S.pictures.findIndex((x, i) => i > 0 && !x.file);
+        if (empty > 0) S.pictures[empty] = { file: old, name: "" }; else S.pictures.push({ file: old, name: "" });
+      }
+      renderSlots();
+      toast(`📸 ใส่เฟรมสุดท้ายใน <Picture 1> แล้ว${old && old !== r.name ? " (ภาพเดิมย้ายไปช่องถัดไป ตรวจเลขแท็กในพรอมต์ด้วย)" : ""}`, 6000);
+    }
+    save(); guardUpdate();
+  });
+};
+
+// ====================================================================== History strip + reuse settings
+async function loadHistoryStrip() {
+  const list = await api("api/jobs").catch(() => []);
+  const items = list.filter((j) => j.full || j.results?.length).slice(0, 5);
+  $("#histStrip").innerHTML = items.map((j) => {
+    const last = j.results?.[j.results.length - 1];
+    const f = j.full || last?.upscaled || last?.file;
+    const url = outUrl(f), img = /\.(png|jpe?g|webp)$/i.test(f.filename);
+    const media = img ? `<img loading="lazy" src="${url}" alt="">` : `<video preload="metadata" muted src="${url}#t=0.4"></video>`;
+    return `<div class="hcard" data-id="${j.id}" data-url="${url}" data-f="${esc(JSON.stringify(f))}" title="${esc(j.name)} · ${esc(j.preset_label)}">${media}
+      <div class="hb"><span class="${j.status === "done" ? "" : "st-err"}">${esc(j.name.replace(/_\d{8}_\d{6}$/, ""))}</span><button class="reuse" title="ดึง Prompt, Seed, Aspect และภาพอ้างอิงของงานนี้กลับมา">♻ ดึงค่าเดิม</button></div></div>`;
+  }).join("");
+  $$("#histStrip .hcard").forEach((c) => {
+    c.onclick = (e) => {
+      if (e.target.closest(".reuse")) return reuseJob(c.dataset.id);
+      showResult(JSON.parse(c.dataset.f));
+    };
+  });
+  if (RMB.currentOutput) $$("#histStrip .hcard").forEach((c) => c.classList.toggle("on", c.dataset.url === outUrl(RMB.currentOutput)));
+}
+async function reuseJob(id) {
+  try {
+    const j = await api(`api/jobs/${id}`), req = j.request;
+    const p = presets().find((x) => x.key === req.preset);
+    if (!p) return toast("ไม่พบ preset ของงานนี้แล้ว");
+    S.mode = p.mode; S.presetByMode[p.mode] = p.key;
+    const shots = (req.shots_input || req.shots || []).filter((x) => (x.prompt || "").trim());
+    if (shots.length <= 1) {
+      S.storyboard = false; S.prompt = shots[0]?.prompt || ""; S.seconds = Number(shots[0]?.seconds || S.seconds);
+      S.firstFrame = shots[0]?.first_frame && !/\[(temp|output)\]$/.test(shots[0].first_frame) ? shots[0].first_frame : "";
+      S.lastFrame = shots[0]?.last_frame || "";
+    } else {
+      S.storyboard = true; S.shots = shots.map((x, i) => ({ seconds: Number(x.seconds || 5), chain: i > 0 && !!x.chain, prompt: x.prompt }));
+    }
+    S.seed = Number(req.seed); S.seedLock = true;
+    const w = Number(req.width), h = Number(req.height), r = w / h;
+    S.aspect = Object.entries({ "16:9": 16 / 9, "9:16": 9 / 16, "21:9": 21 / 9 }).sort((a, b) => Math.abs(a[1] - r) - Math.abs(b[1] - r))[0][0];
+    S.size = `${w}x${h}`;
+    S.pictures = (req.characters || []).map((c) => ({ file: c.image, name: /^ref\d+$/.test(c.name) ? "" : c.name }));
+    S.videos = [...(req.ref_videos || [])]; S.audios = [...(req.ref_audios || [])];
+    S.loras = (req.loras || []).map((l) => ({ file: l.file, strength: Number(l.strength ?? 1) }));
+    S.style = req.style || ""; S.turbo = req.turbo !== false;
+    if (req.upscale && req.upscale !== "off") { S.stage = "2"; S.upscale = req.upscale; } else S.stage = "1";
+    const ro = req.render || {};
+    Object.assign(S, { precision: ro.precision || "auto", steps: ro.steps || "", shift: ro.shift || "", attention: ro.attention || "off",
+      refSize: ro.ref_size || "match", audioMode: ro.audio_mode || "generate", sampler: ro.sampler || "", scheduler: ro.scheduler || "", crf: ro.crf || "" });
+    RMB.queue = null;
+    applyUI(); save();
+    toast(`♻ ดึงค่าของ ${j.name} แล้ว (seed ${S.seed} ล็อกไว้) แก้แล้วกดเรนเดอร์ได้เลย`, 6000);
+  } catch (e) { toast("ดึงค่าไม่สำเร็จ: " + e.message, 6000); }
+}
+
+// ====================================================================== Character profiles + quick chips
+let chars = [];
+async function loadChars() { chars = await api("api/characters").catch(() => []); renderChars(); }
+function renderChars() {
+  setText("#charCount", String(chars.length));
+  $("#charList").innerHTML = chars.length ? chars.map((c, i) => `<div class="chr" data-i="${i}" title="คลิกเพื่อใส่ ${esc(c.name)} ในช่องภาพและพรอมต์">
+      <img loading="lazy" src="${refUrl(c.image)}" alt=""><div><b>${esc(c.name)}</b><small>${esc(c.desc || "ไม่มีคำบรรยาย")}</small></div>
+      <button class="x" data-del title="ลบโปรไฟล์">✕</button></div>`).join("")
+    : '<div class="muted small">ยังไม่มีโปรไฟล์ กด + บันทึกตัวละคร</div>';
+  $$("#charList .chr").forEach((el) => el.onclick = async (e) => {
+    const c = chars[+el.dataset.i];
+    if (e.target.closest("[data-del]")) {
+      chars = await api(`api/characters/${encodeURIComponent(c.name)}`, undefined, "DELETE"); renderChars(); return;
+    }
+    useCharacter(c);
+  });
+}
+function useCharacter(c) {
+  const max = RMB.state?.video?.max_refs || 9;
+  let idx = S.pictures.findIndex((x) => x.file === c.image);
+  if (idx < 0) {
+    idx = S.pictures.findIndex((x) => !x.file);
+    if (idx < 0) { if (S.pictures.length >= max) return toast(`ใส่ภาพอ้างอิงได้สูงสุด ${max} ภาพ`); S.pictures.push({ file: "", name: "" }); idx = S.pictures.length - 1; }
+    S.pictures[idx] = { file: c.image, name: c.name };
+  }
+  renderSlots();
+  insertAtCursor(`<Picture ${idx + 1}>${c.desc ? ` (${c.desc})` : ""} `);
+  save();
+  toast(`👤 ${c.name} อยู่ในช่อง <Picture ${idx + 1}> แล้ว`);
+}
+$("#charNew").onclick = () => {
+  const imgs = RMB.state?.media?.images || [];
+  $("#charImage").innerHTML = imgs.map((f) => `<option>${esc(f)}</option>`).join("") || '<option value="">— ยังไม่มีภาพใน refmods —</option>';
+  const pick = S.pictures.find((x) => x.file)?.file; if (pick) $("#charImage").value = pick;
+  $("#charForm").hidden = false; $("#charName").focus();
+};
+$("#charCancel").onclick = () => ($("#charForm").hidden = true);
+$("#charAuto").onclick = (e) => {
+  if (!RMB.state.ai.enabled) return toast(RMB.state.ai.hint, 6000);
+  if (!$("#charImage").value) return toast("เลือกภาพก่อน");
+  busy(e.currentTarget, async () => {
+    const r = await api("api/ai/describe-character", { image: $("#charImage").value, name: $("#charName").value.trim() });
+    $("#charDesc").value = r.desc;
+  });
+};
+$("#charSave").onclick = async () => {
+  try {
+    chars = await api("api/characters", { name: $("#charName").value.trim(), image: $("#charImage").value, desc: $("#charDesc").value.trim() });
+    renderChars(); $("#charForm").hidden = true; $("#charName").value = ""; $("#charDesc").value = "";
+    toast("💾 บันทึกโปรไฟล์ตัวละครลง Drive แล้ว");
+  } catch (err) { toast(err.message, 5000); }
+};
+function renderChips() {
+  const list = RMB.state?.chips || [];
+  $("#chips").innerHTML = list.map((c, i) => `<button data-i="${i}" class="${/dialogue|speak/i.test(c.text) ? "dlg" : ""}" title="${esc(c.text)}">${esc(c.label)}</button>`).join("");
+  $$("#chips button").forEach((b) => b.onclick = () => {
+    const text = list[+b.dataset.i].text;
+    const ta = activeTextarea && document.body.contains(activeTextarea) && !activeTextarea.closest("[hidden]") ? activeTextarea : (S.storyboard ? $$("#shots .prompt").pop() : $("#prompt"));
+    const before = ta ? ta.value.slice(0, ta.selectionStart ?? ta.value.length).trimEnd() : "";
+    const sep = !before || /[,(:]$/.test(before) ? (before ? " " : "") : ", ";
+    if (ta) { const cur = ta.selectionStart ?? ta.value.length; const trimmed = ta.value.slice(0, cur).trimEnd().length; ta.selectionStart = trimmed; ta.selectionEnd = cur; activeTextarea = ta; }
+    insertAtCursor(sep + text + (text.endsWith(":") ? " " : ""));
+  });
+}
+
 // ====================================================================== boot
 (async function boot() {
   try {
     await loadState();
     let saved = {}; try { saved = JSON.parse(localStorage.rmbWS || "{}"); } catch (_) { /* ignore */ }
     S = Object.assign(structuredClone(DEFAULTS), saved);
-    applyUI();
+    applyUI(); renderChips(); loadChars(); loadHistoryStrip();
   } catch (e) {
     $("#banner").hidden = false; $("#banner").textContent = "เชื่อมต่อ Studio server ไม่ได้: " + e.message;
   }

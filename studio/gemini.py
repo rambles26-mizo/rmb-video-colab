@@ -108,6 +108,20 @@ class Gemini:
         return out
 
     # ------------------------------------------------------------ 2) Vision
+    def describe_character(self, image_bytes: bytes, *, name: str) -> str:
+        """คำบรรยายรูปลักษณ์ตัวละครสั้น ๆ ภาษาอังกฤษ (ใช้ต่อท้ายแท็ก <Picture N> ใน prompt)"""
+        from google.genai import types
+        from PIL import Image
+        im = Image.open(io.BytesIO(image_bytes)).convert("RGB")
+        im.thumbnail((self.vision_max_px, self.vision_max_px))
+        buf = io.BytesIO()
+        im.save(buf, "JPEG", quality=88)
+        instr = (f"Describe the main character in this reference image (called {name}) for a video prompt. "
+                 "One English phrase, at most 20 words: apparent age group, gender presentation, hair, outfit and "
+                 "one distinctive feature. No names, no camera words, no full sentence, no trailing period.")
+        out = self._generate([types.Part.from_bytes(data=buf.getvalue(), mime_type="image/jpeg"), instr], temperature=0.3)
+        return out.strip().strip('"').rstrip(".")[:200]
+
     def image_prompt(self, image_bytes: bytes, *, style: str, mode: str, name: str) -> str:
         from google.genai import types
         from PIL import Image

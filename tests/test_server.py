@@ -209,6 +209,10 @@ async def main():
             ok(len(j["results"]) == 2 and all(r["upscaled"] for r in j["results"]), "ทุกช็อตมีไฟล์อัพสเกล")
             ok(j["full"] and os.path.getsize(os.path.join(out, j["full"]["filename"])) > 0, "ต่อไฟล์ _FULL.mp4 สำเร็จ")
             prompts = list(fake.prompts.values())
+            kinds = ["up" if any("Upscale" in n["class_type"] or "SeedVR" in n["class_type"] for n in p.values()) else "gen" for p in prompts]
+            ok(kinds == ["gen", "gen", "up", "up"] and fake.freed >= 1, "สร้างทุกช็อตก่อน แล้วล้าง VRAM ครั้งเดียวก่อนอัพสเกล")
+            ok(j["shot_states"] == ["done", "done"], "สถานะรายช็อต (shot_states)")
+            fake.freed = 0
             shot2 = [p for p in prompts if any(n["class_type"] == "WanImageToVideo" for n in p.values())]
             ok(len(shot2) == 1, "ช็อต 2 เชื่อมภาพ: สลับไป workflow Wan I2V")
             lf = j["results"][0]["last_frame"]
@@ -295,7 +299,30 @@ async def main():
                 oo = await r.json()
             ok(len(oo["items"]) == 5 and oo["items"][0]["path"].endswith(".mp4"), "/api/outputs เรียงไฟล์ใหม่สุดก่อน")
             async with s.post(f"{base}/api/free", json={}) as r:
-                ok(r.status == 200 and fake.freed == 1, "/api/free สั่ง ComfyUI ล้าง VRAM")
+                ok(r.status == 200 and fake.freed >= 1, "/api/free สั่ง ComfyUI ล้าง VRAM")
+
+            # ---------------- Studio UX v2.1
+            async with s.post(f"{base}/api/last-frame", json={"path": j["full"]["filename"]}) as r:
+                lfr = await r.json()
+            ok(r.status == 200 and lfr["name"].startswith("lastframes/") and lfr["name"] in lfr["media"]["images"],
+               "📸 ดึงเฟรมสุดท้ายของวิดีโอเป็นภาพใน refmods/lastframes/")
+            async with s.post(f"{base}/api/last-frame", json={"path": "../../etc/passwd"}) as r:
+                ok(r.status == 404, "last-frame กัน path traversal")
+            async with s.post(f"{base}/api/characters", json={"name": "Tine", "image": "hero.png", "desc": "young woman, red hoodie"}) as r:
+                ch = await r.json()
+            ok(ch[0]["name"] == "Tine" and os.path.exists(os.path.join(work, "studio_characters.json")), "บันทึกโปรไฟล์ตัวละครบน Drive")
+            async with s.post(f"{base}/api/characters", json={"name": "X", "image": "nope.png"}) as r:
+                ok(r.status == 400, "ตัวละครต้องใช้ภาพที่มีอยู่ใน refmods/")
+            async with s.delete(f"{base}/api/characters/Tine") as r:
+                ok(await r.json() == [], "ลบโปรไฟล์ตัวละคร")
+            async with s.post(f"{base}/api/ai/describe-character", json={"image": "hero.png"}) as r:
+                ok(r.status == 400, "บรรยายตัวละครไม่มีคีย์: ตอบ 400 พร้อมวิธีแก้")
+            async with s.get(f"{base}/api/state") as r:
+                st3 = await r.json()
+            ok(st3["guard"]["families"]["h3"]["green"] and len(st3["chips"]) >= 6, "api/state: ค่า Guard + Quick Chips")
+            ok(st3["timing"].get("wan22_14b_turbo", {}).get("n", 0) >= 1, "api/state: เวลาเรนเดอร์จริงต่อ preset (ใช้ประเมินเวลา)")
+            async with s.get(f"{base}/api/jobs/{lj['id']}") as r:
+                ok(len((await r.json())["request"]["shots_input"]) == 1, "เก็บช็อตต้นฉบับไว้สำหรับ ♻ ดึงค่าเดิม")
 
             # ---------------- Dashboard v2
             async with s.get(f"{base}/api/dashboard") as r:

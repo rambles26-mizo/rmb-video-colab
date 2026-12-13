@@ -86,6 +86,16 @@
       <p class="hint">คลิกภาพเพื่อใส่ในช่องภาพอ้างอิงถัดไป หรือลากไปวางบนช่องที่ต้องการ</p>
       <div id="refmodGrid" class="thumbs"></div>
       <div id="refmodEmpty" class="empty" hidden>ยังไม่มีภาพใน <code>refmods/</code><br>วางภาพ Character Sheet ลงโฟลเดอร์นี้บน Drive หรือกด <b>+ ภาพ</b> ด้านล่าง</div>
+      <div class="row sub-h"><b class="small">👤 โปรไฟล์ตัวละคร</b><span class="badge" id="charCount">0</span><span class="sp"></span><button id="charNew" class="sm">+ บันทึกตัวละคร</button></div>
+      <p class="hint">คลิกตัวละคร = ใส่ภาพในช่อง &lt;Picture N&gt; ที่ว่าง + แทรกแท็กพร้อมคำบรรยายลงพรอมต์</p>
+      <div id="charList" class="charlist"></div>
+      <div id="charForm" class="charform" hidden>
+        <input id="charName" placeholder="ชื่อตัวละคร เช่น Tine" maxlength="40">
+        <select id="charImage"></select>
+        <textarea id="charDesc" rows="2" placeholder="ลักษณะสั้น ๆ ภาษาอังกฤษ เช่น young woman, short black bob, red hoodie"></textarea>
+        <div class="row"><button id="charAuto" class="ai sm" title="ให้ Gemini ดูภาพแล้วเขียนคำบรรยาย">✨ บรรยายจากภาพ</button><span class="sp"></span>
+          <button id="charCancel" class="sm">ยกเลิก</button><button id="charSave" class="sm primary-sm">💾 บันทึก</button></div>
+      </div>
     </details>
 
     <div class="card" id="refCard">
@@ -144,9 +154,19 @@
         <a id="downloadBtn" class="btnlike sm" download hidden>⬇ ดาวน์โหลด</a>
         <button id="fullBtn" class="sm">⛶ เต็มจอ</button>
       </div>
+      <div class="row continue-row">
+        <button id="lastFrameBtn" class="sm accent-btn" disabled title="ดึงเฟรมสุดท้ายของวิดีโอที่แสดงอยู่ ไปเป็นภาพเริ่มของช็อตถัดไป">📸 ใช้เฟรมสุดท้ายต่อช็อตถัดไป</button>
+        <span class="small muted" id="lastFrameNote"></span>
+      </div>
+      <div class="hstrip" id="histStrip"></div>
     </div>
 
     <div class="card renderbar">
+      <div class="guard" id="guard" title="ประเมินจากโมเดล ความละเอียด ความยาว และอัพสเกล (ค่าประมาณ)">
+        <span class="led" id="gdLed"></span><b id="gdText">กำลังประเมิน...</b>
+        <span class="small muted" id="gdDetail"></span><span class="sp"></span>
+        <span class="small">⏳ ประมาณ <b class="mono" id="gdTime">--</b></span>
+      </div>
       <div class="row">
         <span class="led" id="rLed"></span><b id="rStatus">พร้อมเรนเดอร์</b>
         <span class="muted small" id="rDetail"></span>
@@ -175,6 +195,7 @@
         <span class="sp"></span>
         <span class="small muted" id="promptInfo"></span>
       </div>
+      <div class="qchips" id="chips" title="คลิกเพื่อแทรกตรงตำแหน่งเคอร์เซอร์"></div>
       <div id="singleBox">
         <textarea id="prompt" rows="9" placeholder="พิมพ์บรรยายเป็นภาษาไทย เช่น &lt;Picture 1&gt; หญิงสาวยืนในร้านกาแฟ พูดว่า &quot;สวัสดีค่ะ&quot; กล้องค่อย ๆ ดันเข้า แล้วกด ✨ แปลงไทย → Prompt&#10;คลิปยาว 20–60 วินาที: กด ＋ คั่นจังหวะ || เพื่อแบ่งบทพูดแต่ละช่วง"></textarea>
       </div>
@@ -185,7 +206,9 @@
           <div class="row"><label class="small">จำนวนช็อต <input id="splitN" type="number" min="1" max="12" placeholder="อัตโนมัติ" class="w80"></label><span class="sp"></span><button id="splitBtn" class="ai sm">✨ แตกเป็นช็อต</button></div>
         </details>
         <div id="shots"></div>
-        <button id="addShot" class="sm">+ เพิ่มช็อต</button>
+        <div class="row"><button id="addShot" class="sm">+ เพิ่มช็อต</button><span class="sp"></span>
+          <span class="small muted" id="queueInfo"></span>
+          <button id="queueBtn" class="sm primary-sm" title="เรนเดอร์ไล่ช็อต 1 ถึงช็อตสุดท้ายอัตโนมัติ">▶ เรนเดอร์ทั้งคิว</button></div>
       </div>
       <details class="sub">
         <summary class="small muted">สไตล์รวม (ใส่หน้า prompt ทุกช็อต)</summary>
@@ -430,10 +453,11 @@
 <template id="tplShot">
   <div class="shot">
     <div class="row head">
-      <b class="num">ช็อต 1</b>
+      <b class="num">ช็อต 1</b><span class="sst" hidden></span>
       <select class="dur"></select>
       <label class="check chainWrap"><input type="checkbox" class="chain"> เชื่อมภาพต่อเนื่อง</label>
       <span class="sp"></span>
+      <button class="x tr ai" title="แปลงไทย → Prompt เฉพาะช็อตนี้">✨</button><button class="x one" title="เรนเดอร์เฉพาะช็อตนี้">▶</button>
       <button class="x up" title="เลื่อนขึ้น">↑</button><button class="x down" title="เลื่อนลง">↓</button><button class="x del" title="ลบช็อต">✕</button>
     </div>
     <textarea class="prompt" rows="3" placeholder="พิมพ์ไทยหรืออังกฤษ แล้วกด ✨ แปลงไทย → Prompt ด้านบน"></textarea>

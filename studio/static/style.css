@@ -321,3 +321,41 @@ details.fold > summary h3 { margin: 0; }
 @media (max-width: 1380px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .strip { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 1100px) { .charts { grid-template-columns: 1fr; } }
 @media (max-width: 860px) { .kpis { grid-template-columns: 1fr; } .bars2 { grid-template-columns: 1fr; } .strip { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* ================= Studio UX v2.1 ================= */
+button.primary-sm { background: linear-gradient(135deg, #2fb8ff, var(--accent)); color: #fff; border-color: transparent; font-weight: 600; }
+button.accent-btn { border-color: rgba(47,211,176,.5); color: var(--accent2); }
+button.accent-btn:disabled { opacity: .45; }
+.continue-row { margin-top: 8px; gap: 8px; }
+.hstrip { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
+.hstrip:empty { display: none; }
+.hcard { position: relative; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--stage); cursor: pointer; aspect-ratio: 16 / 10; transition: border-color .15s, transform .15s; }
+.hcard:hover { border-color: var(--accent); transform: translateY(-1px); }
+.hcard.on { border-color: var(--accent2); box-shadow: 0 0 0 1px var(--accent2); }
+.hcard video, .hcard img { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; }
+.hcard .hb { position: absolute; left: 4px; right: 4px; bottom: 4px; display: flex; gap: 4px; align-items: center; }
+.hcard .hb span { font-size: 10px; padding: 1px 5px; border-radius: 5px; background: rgba(5,6,10,.75); color: #fff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hcard .reuse { margin-left: auto; font-size: 10.5px; padding: 2px 6px; border-radius: 6px; border: 0; background: rgba(139,108,255,.9); color: #fff; cursor: pointer; flex: none; }
+.hcard .st-err { background: rgba(255,93,108,.85) !important; }
+.guard { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 10px; margin-bottom: 8px; background: var(--field); border: 1px solid var(--line); font-size: 12.5px; flex-wrap: wrap; }
+.guard.warn { border-color: rgba(245,184,74,.55); background: rgba(245,184,74,.08); }
+.guard.bad { border-color: rgba(255,93,108,.55); background: rgba(255,93,108,.08); }
+.guard.ok { border-color: rgba(53,227,154,.35); }
+.qchips { display: flex; gap: 5px; flex-wrap: wrap; margin: 2px 0 8px; }
+.qchips button { font-size: 11.5px; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--line2); background: var(--field); }
+.qchips button:hover { border-color: var(--accent); color: var(--accent); }
+.qchips button.dlg { border-color: rgba(47,211,176,.5); }
+.sub-h { margin-top: 10px; gap: 6px; }
+.charlist { display: flex; flex-direction: column; gap: 6px; }
+.chr { display: flex; gap: 8px; align-items: center; padding: 5px; border-radius: 10px; border: 1px solid var(--line); background: var(--field); cursor: pointer; }
+.chr:hover { border-color: var(--accent); }
+.chr img { width: 40px; height: 40px; object-fit: cover; border-radius: 8px; flex: none; }
+.chr div { min-width: 0; flex: 1; } .chr b { font-size: 12.5px; display: block; } .chr small { color: var(--muted); font-size: 11px; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chr .x { flex: none; }
+.charform { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; padding: 8px; border-radius: 10px; border: 1px dashed var(--line2); }
+.sst { font-size: 10.5px; padding: 1px 7px; border-radius: 999px; margin-left: 4px; border: 1px solid var(--line2); }
+.sst.queued { color: var(--muted); } .sst.running { color: #2fb8ff; border-color: #2fb8ff; animation: glow2 1s ease-in-out infinite; }
+.sst.upscale { color: var(--accent); border-color: var(--accent); } .sst.done { color: var(--ok); border-color: var(--ok); } .sst.error { color: var(--danger); border-color: var(--danger); }
+.shot.st-running { border-color: #2fb8ff; box-shadow: 0 0 0 1px rgba(47,184,255,.4); }
+.shot.st-done { border-color: rgba(53,227,154,.45); }
+@media (max-width: 860px) { .hstrip { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
