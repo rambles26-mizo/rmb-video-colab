@@ -22,7 +22,7 @@ import threading
 import time
 
 import yaml
-from aiohttp import ClientSession, ClientTimeout, WSMsgType, web
+from aiohttp import ClientConnectorError, ClientSession, ClientTimeout, WSMsgType, web
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -31,6 +31,7 @@ from comfy_client import ComfyClient  # noqa: E402
 from gemini import Gemini, GeminiUnavailable  # noqa: E402
 from jobs import JobManager  # noqa: E402
 from monitor import Monitor  # noqa: E402
+from stats import Stats  # noqa: E402
 
 STATIC = os.path.join(HERE, "static")
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".webp")
@@ -99,6 +100,7 @@ class Ctx:
         self.local_models_dir = args.local_models_dir
         self.comfy = ComfyClient(args.comfy_url)
         self.monitor = Monitor(self.work_dir)
+        self.stats = Stats(self.work_dir)
         self.log = LogTail(args.comfy_log)
         self._registry = None
         self._registry_at = 0
@@ -465,6 +467,88 @@ async def api_outputs(request):
     return J({"dir": ctx.output_dir, "items": await asyncio.to_thread(scan)})
 
 
+_PROBE: dict = {}
+
+
+def _media_duration(path: str) -> float | None:
+    key = (path, os.path.getmtime(path))
+    if key not in _PROBE:
+        try:
+            out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path],
+                                 capture_output=True, text=True, timeout=15)
+            _PROBE[key] = round(float(out.stdout.strip()), 2)
+        except Exception:
+            _PROBE[key] = None
+    return _PROBE[key]
+
+
+def dashboard_data(ctx: Ctx) -> dict:
+    """ข้อมูลหน้า Dashboard: สถิติสะสม, สัดส่วนพื้นที่ Drive, ผลงานล่าสุด 6 ชิ้น และสถานะบริการ"""
+    st = ctx.stats.summary()
+    by_file = ctx.stats.by_file()
+    # ผลงานล่าสุด
+    items = []
+    for root, dirs, files in os.walk(ctx.output_dir):
+        dirs[:] = [d for d in dirs if not d.startswith((".", "_"))]
+        for f in files:
+            if f.lower().endswith((".mp4", ".webm", ".mov", ".png", ".jpg", ".jpeg", ".webp")) and not f.startswith("."):
+                p = os.path.join(root, f)
+                try:
+                    items.append((os.path.getmtime(p), p))
+                except OSError:
+                    pass
+    items.sort(reverse=True)
+    mem = {}   # งานที่อยู่ในหน่วยความจำ (กรณียังไม่มีใน stats เช่นไฟล์จากเวอร์ชันเก่า)
+    for j in ctx.jobs.jobs.values() if ctx.jobs else []:
+        for r in j.get("results", []):
+            for k in ("file", "upscaled"):
+                if r.get(k):
+                    mem["/".join(x for x in (r[k].get("subfolder"), r[k].get("filename")) if x)] = j
+        if j.get("full"):
+            mem["/".join(x for x in (j["full"].get("subfolder"), j["full"].get("filename")) if x)] = j
+    recent = []
+    for mtime, p in items[:6]:
+        rel = os.path.relpath(p, ctx.output_dir).replace("\\", "/")
+        is_video = rel.lower().endswith((".mp4", ".webm", ".mov"))
+        info = by_file.get(rel)
+        j = mem.get(rel)
+        if not info and j and j.get("started_at"):
+            info = {"group": j.get("preset_label"), "mode": j.get("mode"),
+                    "render_s": round((j.get("finished_at") or time.time()) - j["started_at"], 1)}
+        recent.append({"path": rel, "kind": "video" if is_video else "image", "mtime": mtime,
+                       "size_mb": round(os.path.getsize(p) / 1024**2, 1),
+                       "duration_s": _media_duration(p) if is_video else None,
+                       "mode": (info or {}).get("mode"), "group": (info or {}).get("group"),
+                       "render_s": (info or {}).get("render_s"),
+                       "full": "_FULL" in rel, "upscaled": "_UP" in rel.upper()})
+    # Model Registry
+    mc = models_check(ctx)
+    ready = sum(b["ready"] for b in mc["bundles"])
+    c = ctx.comfy
+    gem = ctx.gemini.health()
+    drive = ctx.monitor.drive
+    services = [
+        {"key": "comfy", "name": "ComfyUI Backend",
+         "state": "bad" if not c.online else "run" if (c.render.get("prompt_id") or ctx.jobs.current) else "ok" if c.ws_connected else "warn",
+         "text": ("กำลังเรนเดอร์" if (c.render.get("prompt_id") or ctx.jobs.current) else "พร้อม") if c.online else "ไม่ตอบ (รันขั้นที่ 5 ใหม่)"},
+        {"key": "drive", "name": "Google Drive Mount",
+         "state": "ok" if drive.get("ok") else "warn" if drive.get("mounted") else "bad",
+         "text": f"ตอบใน {drive.get('latency_ms')} ms" if drive.get("ok") else "ช้า / เขียนไม่ได้" if drive.get("mounted") else "ยังไม่ได้ mount"},
+        {"key": "gemini", "name": "Gemini API", "state": {"off": "warn"}.get(gem["state"], gem["state"]), "text": gem["text"]},
+        {"key": "registry", "name": "Model Registry",
+         "state": "ok" if ready == len(mc["bundles"]) else "warn" if ready else "bad",
+         "text": f"พร้อม {ready}/{len(mc['bundles'])} ชุด", "ready": ready, "total": len(mc["bundles"])},
+    ]
+    return {"stats": st, "storage": {"folders": drive.get("folders") or [], "free_gb": drive.get("free_gb"),
+                                     "total_gb": drive.get("total_gb"), "sizes_at": drive.get("sizes_at")},
+            "recent": recent, "services": services}
+
+
+@routes.get("/api/dashboard")
+async def api_dashboard(request):
+    return J(await asyncio.to_thread(dashboard_data, request.app["ctx"]))
+
+
 @routes.post("/api/free")
 async def api_free(request):
     """ล้าง VRAM / RAM ของ ComfyUI (เอาโมเดลออกจากหน่วยความจำ)"""
@@ -773,7 +857,11 @@ async def comfy_proxy(request):
         headers["Origin"] = ctx.args.comfy_url.rstrip("/")
     headers.pop("Referer", None)
     data = await request.read() if request.can_read_body else None
-    async with session.request(request.method, target, headers=headers, data=data, allow_redirects=False) as r:
+    try:
+        upstream = await session.request(request.method, target, headers=headers, data=data, allow_redirects=False)
+    except (ClientConnectorError, asyncio.TimeoutError):
+        return J({"error": "ComfyUI ยังไม่พร้อม (กำลังเปิด หรือหยุดทำงาน)"}, 502)
+    async with upstream as r:
         resp = web.StreamResponse(status=r.status, headers={k: v for k, v in r.headers.items() if k.lower() not in HOP})
         if "Location" in resp.headers and resp.headers["Location"].startswith("/"):
             resp.headers["Location"] = "/comfy" + resp.headers["Location"]

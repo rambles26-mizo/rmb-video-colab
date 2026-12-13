@@ -750,7 +750,7 @@ $("#dashBtn").onclick = () => setView($("#dashboard").hidden ? "dashboard" : "st
 function setView(v) {
   $("#dashboard").hidden = v !== "dashboard"; $("#workstation").hidden = v === "dashboard";
   $("#dashBtn").classList.toggle("restart", v === "dashboard"); localStorage.rmbView = v;
-  if (v === "dashboard") window.RMBDash?.loadModels();
+  if (v === "dashboard") window.RMBDash?.dashShown();
 }
 $("#settingsBtn").onclick = () => {
   const s = RMB.state, st = RMB.status;

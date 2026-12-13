@@ -172,6 +172,9 @@ class JobManager:
                 job["finished_at"] = time.time()
                 self.current = None
                 self.save()
+                stats = getattr(self.ctx, "stats", None)
+                if stats:
+                    await asyncio.to_thread(stats.record, job)
 
     def _log(self, job: dict, msg: str):
         job["log"].append(f"[{datetime.now().strftime('%H:%M:%S')}] {msg}")

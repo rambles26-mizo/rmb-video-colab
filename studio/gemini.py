@@ -35,6 +35,22 @@ class Gemini:
         return {"enabled": self.enabled, "model": self.model,
                 "hint": None if self.enabled else "ใส่ GEMINI_API_KEY ใน Colab Secrets (ไอคอนกุญแจด้านซ้าย) แล้วรันขั้นที่ 5 ใหม่"}
 
+    def health(self, max_age: float = 600) -> dict:
+        """ตรวจว่าคีย์ใช้ได้จริง (models.get ไม่เสียโควตาการสร้างข้อความ) แคชไว้ 10 นาที"""
+        import time
+        if not self.enabled:
+            return {"state": "off", "text": "ไม่มี GEMINI_API_KEY"}
+        cached = getattr(self, "_health", None)
+        if cached and time.time() - cached[0] < max_age:
+            return cached[1]
+        try:
+            self._c().models.get(model=self.model)
+            res = {"state": "ok", "text": f"พร้อม · {self.model}"}
+        except Exception as e:
+            res = {"state": "bad", "text": f"{type(e).__name__}: {str(e)[:120]}"}
+        self._health = (time.time(), res)
+        return res
+
     def _c(self):
         if not self.enabled:
             raise GeminiUnavailable("ยังไม่ได้ตั้ง GEMINI_API_KEY ใน Colab Secrets")

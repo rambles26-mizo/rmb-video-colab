@@ -45,7 +45,7 @@ class Monitor:
                        "disk_percent": 0, "disk_free_gb": 0, "disk_total_gb": 0}
         self.ram_history = collections.deque(maxlen=60)
         self.drive = {"mounted": False, "ok": False, "latency_ms": None, "free_gb": None, "total_gb": None,
-                      "models_gb": None, "outputs_gb": None, "sizes_at": None, "checked_at": None}
+                      "models_gb": None, "outputs_gb": None, "folders": [], "sizes_at": None, "checked_at": None}
         self._nvml = None
         self._lock = threading.Lock()
         self._size_request = threading.Event()
@@ -146,8 +146,21 @@ class Monitor:
             self._size_request.wait(timeout=300)
             self._size_request.clear()
             if os.path.isdir(self.work_dir):
-                self.drive.update(models_gb=round(_dir_size(os.path.join(self.work_dir, "models")) / 1024**3, 1),
-                                  outputs_gb=round(_dir_size(os.path.join(self.work_dir, "outputs")) / 1024**3, 2),
+                gb = lambda *p: _dir_size(os.path.join(self.work_dir, *p)) / 1024**3  # noqa: E731
+                models_dir = os.path.join(self.work_dir, "models")
+                sub = {}
+                if os.path.isdir(models_dir):
+                    for d in sorted(os.listdir(models_dir)):
+                        if os.path.isdir(os.path.join(models_dir, d)):
+                            sub[d] = gb("models", d)
+                models_total = gb("models")
+                main = ("diffusion_models", "text_encoders", "checkpoints")
+                folders = [{"key": f"models/{d}", "gb": round(sub.get(d, 0), 2)} for d in main]
+                folders.append({"key": "models (อื่น ๆ)", "gb": round(max(0.0, models_total - sum(sub.get(d, 0) for d in main)), 2),
+                                "detail": {d: round(v, 2) for d, v in sub.items() if d not in main and v > 0.005}})
+                outputs = gb("outputs")
+                folders += [{"key": "outputs", "gb": round(outputs, 2)}, {"key": "refmods", "gb": round(gb("refmods"), 2)}]
+                self.drive.update(models_gb=round(models_total, 1), outputs_gb=round(outputs, 2), folders=folders,
                                   sizes_at=round(time.time()))
 
     # ------------------------------------------------------------ snapshot

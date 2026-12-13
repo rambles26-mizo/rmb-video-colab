@@ -297,6 +297,21 @@ async def main():
             async with s.post(f"{base}/api/free", json={}) as r:
                 ok(r.status == 200 and fake.freed == 1, "/api/free สั่ง ComfyUI ล้าง VRAM")
 
+            # ---------------- Dashboard v2
+            async with s.get(f"{base}/api/dashboard") as r:
+                db = await r.json()
+            grp = {g["group"]: g for g in db["stats"]["groups"]}
+            ok(db["stats"]["total_jobs"] == 4 and grp["H3 Ref2VA"]["jobs"] == 1 and grp["Wan 2.2"]["jobs"] == 2
+               and grp["Flux.1 schnell"]["jobs"] == 1 and grp["Wan 2.1"]["jobs"] == 0, "สถิติงานแยกกลุ่มโมเดล (กลุ่มหลักแสดงแม้ยังไม่มีงาน)")
+            ok(all(g["avg_render_s"] > 0 for g in db["stats"]["groups"] if g["jobs"]), "เวลาเรนเดอร์เฉลี่ยต่อกลุ่ม")
+            ok(os.path.exists(os.path.join(work, "studio_stats.json")), "สถิติเก็บใน WORK_DIR/studio_stats.json (ข้ามเซสชัน)")
+            ok(len(db["recent"]) == 6 and db["recent"][0]["kind"] == "video" and db["recent"][0]["render_s"]
+               and db["recent"][0]["duration_s"], "ผลงานล่าสุด 6 ชิ้น พร้อมความยาวคลิปและเวลาเรนเดอร์")
+            ok([x["key"] for x in db["services"]] == ["comfy", "drive", "gemini", "registry"]
+               and db["services"][2]["state"] == "warn", "Service Health 4 ส่วน (Gemini ไม่มีคีย์ = เหลือง)")
+            st2 = server.Stats(work)
+            ok(st2.summary()["total_jobs"] == 4, "โหลดสถิติเดิมกลับมาได้หลังรีสตาร์ท")
+
             # ---------------- history / models / proxy / tunnel
             async with s.get(f"{base}/api/jobs") as r:
                 ok(len(await r.json()) == 4, "รายการประวัติงานครบ")

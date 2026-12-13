@@ -60,7 +60,11 @@
 
 **Footer Telemetry**: CPU %, RAM, VRAM (ใช้/ทั้งหมด), GPU %, อุณหภูมิ, เวอร์ชัน UI + git commit, uptime
 
-**📊 Dashboard**: การ์ด GPU/RAM/Drive/Session พร้อมกราฟ 60 วินาที, Active Render & Queue, Models & RefMods (Ready/Missing), ComfyUI Log
+**📊 Dashboard** (ข้อมูลจริงทั้งหมด ไม่มีค่าจำลอง)
+1. KPI 4 การ์ด: GPU & VRAM (Load %, เกจ VRAM แบบแบ่งช่องเขียว-เหลือง-แดง, sparkline อัปเดตทุก 3 วิ), RAM & ดิสก์ Colab, Session & Compute Units (เวลาเปิดเครื่อง, เรต CU/ชม. แก้ได้, CU ที่ใช้ไป, ลิงก์ไป Colab), Service Health (ComfyUI, Google Drive, Gemini API, Model Registry)
+2. กราฟโดนัทพื้นที่ Drive แยกโฟลเดอร์ (diffusion_models, text_encoders, checkpoints, models อื่น ๆ, outputs, refmods) และกราฟแท่ง จำนวนงาน + เวลาเรนเดอร์เฉลี่ยต่อกลุ่มโมเดล สะสมข้ามเซสชันใน `WORK_DIR/studio_stats.json`
+3. ผลงานล่าสุด 6 ชิ้น พร้อมป้ายโหมด ความยาวคลิป เวลาเรนเดอร์จริง ปุ่มเล่นและดาวน์โหลด
+4. Active Render & Queue, Models & RefMods และ ComfyUI Log (พับได้)
 
 คีย์ลัด: `Ctrl+Enter` เรนเดอร์ · `Ctrl+S` เซฟ Preset · `Alt+1/2/3` สลับโหมด · `Esc` ปิดหน้าต่าง
 
