@@ -34,21 +34,37 @@
 | 6 | คู่มือหน้าเว็บ |
 | 7 | ปิดทุกอย่างและซิงก์ Drive |
 
-## หน้าเว็บ
+## หน้าเว็บ (Workstation UI v2)
 
-**แท็บ Studio**
-- โหมด `✨ Ref2VA`, `🎞️ FL2VA / T2V`, `🖼️ Image` และ Preset ตาม registry (Preset ที่ขาดไฟล์ขึ้น ⚠)
-- **Character & RefMod**: เลือกภาพจาก `refmods/` (ว่างได้ ไม่ error) อัปโหลดภาพได้ เรียกใน prompt ด้วย `@ชื่อ` และปุ่ม **✨ Auto-Prompt จากภาพ** (Gemini Vision)
-- **LoRA Stacker**: Turbo LoRA ของ Preset + LoRA เพิ่มได้หลายตัว
-- **Multi-Shot Storyboard**: ช็อตละ 3/4/5/8/10 วิ, ติ๊ก `เชื่อมภาพต่อเนื่อง`, ปุ่ม **แปลไทย → Video Prompt** (Gemini เรียบเรียงตาม `prompt_style` ของ Preset) และ **✨ แตกสคริปต์เป็นหลายช็อต**
-- Aspect Ratio 16:9 / 9:16 / 21:9, Post-Upscale SeedVR2 / 4x-UltraSharp
-- บันทึก `.mp4` ลง `WORK_DIR/outputs/` อัตโนมัติ, ต่อเป็น `_FULL.mp4`, **ประวัติงาน** (ส่งซ้ำ seed เดิม/ใหม่, ต่อจากช็อตที่เลือก)
+ธีมเริ่มต้น Dark + Glassmorphism + ไฟสถานะเรืองแสง สลับ Light/Dark ได้ที่ปุ่ม 🌙 มุมขวาบน (จำค่าไว้ในเบราว์เซอร์)
 
-**แท็บ Dashboard** (ข้อมูลจริงทั้งหมดจาก `/api/system-status` และ `/ws/live`)
-1. แถบบน: ไฟสถานะ GPU / ComfyUI API / Google Drive, Session Uptime, git commit + ปุ่ม **⟳ Sync** (git pull แล้วโหลด registry/workflow ใหม่ ถ้าโค้ด server เปลี่ยนขึ้นปุ่ม ⚠ รีสตาร์ท)
-2. การ์ด: GPU & VRAM (โหลด %, อุณหภูมิ, กราฟ 60 วินาที), RAM & ดิสก์ Colab, Google Drive (พื้นที่ว่าง, ขนาด `models/` `outputs/`), Session & Compute Units โดยประมาณ (ตั้งอัตรา CU/ชม. เองได้)
-3. Active Render & Queue: โหมด, ช็อต, สเต็ป, s/it, ETA, ปุ่ม Interrupt
-4. แผงล่างพับได้: **Live Log** (All/Warn/Error, Copy, **🩺 AI Diagnose**) และ **Models & RefMods** (Ready/Missing ต่อชุด, 📋 คัดลอกชื่อชุดไปใส่ขั้นที่ 3, การ์ดภาพตัวละคร)
+**Header**: โลโก้ + โหมด/โมเดลที่ใช้อยู่ · แท็บโหมด `Ref2VA` / `FL2VA / T2V` / `Image` · ไฟ GPU / ComfyUI / Drive · ⟳ Sync · 📂 โหลดค่าจากไฟล์ .json · 🌙 ธีม · 📊 Dashboard · ⚙ ตั้งค่า (Export ค่าเป็น .json, ลิงก์ tunnel, รีสตาร์ท Studio, คีย์ลัด)
+
+**คอลัมน์ซ้าย**
+- ⭐ Preset ค่าที่ชอบ: ตั้งชื่อแล้วเซฟ / เลือกเพื่อโหลด / ลบ (เก็บใน `WORK_DIR/studio_favorites.json` บน Drive)
+- โมเดลหลัก: Preset ตาม registry, ความแม่นยำ (auto / fp8), เปิด-ปิดพรีวิวสด, Turbo LoRA
+- รายการ LoRA พร้อมแถบความแรง · RefMod ตัวละคร (พับได้ คลิกหรือลากภาพลงช่อง)
+- ไฟล์อ้างอิง: ภาพ (คู่ละ 2 ช่อง สูงสุด 9 ช่อง แท็ก `<Picture N>`), วิดีโอ (`<Video N>` แปลงเป็น 24 fps ไม่เกิน 15 วิ อัตโนมัติ), เสียง .wav/.mp3 (`<Audio N>`) ลากไฟล์มาวางหรือคลิกได้ คลิกแท็กเพื่อแทรกลงพรอมต์ตรงตำแหน่งเคอร์เซอร์
+
+**คอลัมน์กลาง**
+- Output Stage: พรีวิวสดระหว่างเรนเดอร์ (ภาพจาก WebSocket ของ ComfyUI) แล้วสลับเป็นเครื่องเล่นวิดีโอ/ภาพเมื่อเสร็จ, ปุ่มโฟลเดอร์ (คลัง outputs + ประวัติงาน: ส่งซ้ำ seed เดิม/ใหม่, ต่อจากช่วงที่เลือก), Drive, ดาวน์โหลด, เต็มจอ
+- แถบเรนเดอร์: สถานะ %, 🚀 เรนเดอร์ / ■ หยุด, เวลาที่ใช้, ETA, วินาที/สเต็ป
+- Prompt: 🎬 Storyboard หลายช็อต, `+ คั่นจังหวะ ||`, ✨ แปลงไทย → Prompt (Gemini, คงแท็กและ `||` ไว้), ↶ ย้อนกลับ, ล้าง
+
+**คอลัมน์ขวา**
+- แนวภาพ 9:16 / 16:9 / 21:9, เรนเดอร์ 1 ขั้นตอน หรือ 2 ขั้นตอน + อัพสเกล (SeedVR2 / 4x-UltraSharp), ขนาดแนะนำ 3 ระดับ หรือพิมพ์ WxH เอง (ปัดเป็นทวีคูณ 32)
+- ความยาว 3–60 วิ พร้อมจำนวนเฟรมตามกฎของโมเดล (H3: 15 วิ = 362 เฟรม) · **Long take** 20/30/45/60 วิ: แบ่งตาม `||` เป็นจังหวะ แล้วแบ่งย่อยช่วงละไม่เกิน 15 วิ ต่อด้วยเฟรมสุดท้ายของช่วงก่อนและรวมเป็น `_FULL.mp4`
+- เสียง (AI สร้าง / ใช้ไฟล์เสียงอ้างอิง / ปิด), ตัวเร่ง Attention (INT8 ถ้า GPU รองรับ ไม่งั้นใช้ PyTorch ปกติ), ขนาดภาพเรฟ, Steps, Shift (H3 = วิดีโอ/เสียง เช่น `12/3`), Seed (-1 = สุ่ม, 🎲, 🔒 ล็อก)
+- ขั้นสูง: Sampler / Scheduler (ดึงรายชื่อจาก ComfyUI จริง), CRF ของ mp4, ชื่องาน, ต่อไฟล์, ปุ่มล้าง VRAM/RAM
+- Live Log: Log งาน / Log ComfyUI, คัดลอก, 🩺 AI Diagnose, ล้าง
+
+**Footer Telemetry**: CPU %, RAM, VRAM (ใช้/ทั้งหมด), GPU %, อุณหภูมิ, เวอร์ชัน UI + git commit, uptime
+
+**📊 Dashboard**: การ์ด GPU/RAM/Drive/Session พร้อมกราฟ 60 วินาที, Active Render & Queue, Models & RefMods (Ready/Missing), ComfyUI Log
+
+คีย์ลัด: `Ctrl+Enter` เรนเดอร์ · `Ctrl+S` เซฟ Preset · `Alt+1/2/3` สลับโหมด · `Esc` ปิดหน้าต่าง
+
+ความลื่นไหล: ข้อมูลสดมาทาง WebSocket ทุก 1 วินาที (สำรองเป็น polling), รวมการวาดใน `requestAnimationFrame`, แก้ DOM เฉพาะค่าที่เปลี่ยน, ไม่วาดการ์ด Dashboard ที่ซ่อนอยู่, หยุดดึงพรีวิวเมื่อแท็บถูกซ่อน, ภาพ lazy-load, บันทึกร่างอัตโนมัติใน localStorage
 
 หน้า ComfyUI เต็มเปิดได้ที่ `<ลิงก์ Studio>/comfy/` (ลิงก์ tunnel เดียว)
 

@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import json
+import math
 import os
 import random
 import re
@@ -17,6 +18,32 @@ from datetime import datetime
 import notify
 import workflow_builder as wb
 from comfy_client import ComfyError
+
+
+def expand_long_takes(shots: list[dict], max_segment: float = 15.0) -> list[dict]:
+    """คลิปยาว: แยกบทด้วย || เป็นช่วง ๆ และช่วงที่ยาวเกิน max_segment วินาทีถูกแบ่งย่อยต่อภาพกันอัตโนมัติ
+    (MiniMax H3 เทรนที่ ~5–15 วินาที การเรนเดอร์ยาวรวดเดียวกิน VRAM มากและคุณภาพตก)"""
+    out = []
+    for shot in shots:
+        if not str(shot.get("prompt", "")).strip():
+            continue
+        seconds = float(shot.get("seconds", 5) or 5)
+        beats = [b.strip() for b in re.split(r"\|\|", shot["prompt"]) if b.strip()] or [shot["prompt"]]
+        per_beat = seconds / len(beats)
+        k = max(1, math.ceil(per_beat / max_segment - 1e-9))
+        first = True
+        for beat in beats:
+            for _ in range(k):
+                part = dict(shot, prompt=beat, seconds=round(per_beat / k, 3))
+                if not first:
+                    part["chain"] = True
+                    part.pop("first_frame", None)
+                    part.pop("last_frame", None)
+                elif len(beats) * k > 1:
+                    part.pop("last_frame", None)
+                first = False
+                out.append(part)
+    return out
 
 
 class JobManager:
@@ -74,7 +101,10 @@ class JobManager:
         preset = reg["presets"].get(request.get("preset"))
         if not preset:
             raise ValueError("ไม่พบ preset ที่เลือก")
-        if request.get("seed") in (None, "", 0):
+        max_seg = float(reg.get("video", {}).get("max_segment", 15))
+        if preset["mode"] != "image":
+            request["shots"] = expand_long_takes(request.get("shots", []), max_seg)
+        if request.get("seed") in (None, "", 0, -1, "-1"):
             request["seed"] = random.randint(1, 2**31)
         job = {"id": jid, "name": f"{name}_{datetime.now().strftime('%Y%m%d_%H%M%S')}", "request": request,
                "mode": preset["mode"], "preset_label": preset["label"], "status": "queued", "progress": 0.0,
@@ -197,7 +227,14 @@ class JobManager:
         if chars and not preset.get("refs"):
             self._log(job, "ℹ️ preset นี้ไม่รับภาพตัวละคร จะใช้แค่ LoRA ตัวละคร (ถ้ามี) และชื่อใน prompt")
         loras = req.get("loras", [])
-        width, height = int(req["width"]), int(req["height"])
+        opts = dict(req.get("render") or {})
+        ref_videos = [v for v in req.get("ref_videos", []) if v] if preset.get("refs") else []
+        ref_audios = [a for a in req.get("ref_audios", []) if a] if preset.get("refs") else []
+        if opts.get("audio_mode") == "ref":
+            opts["soundtrack"] = (req.get("ref_audios") or [None])[0]
+            if not opts["soundtrack"]:
+                self._log(job, "ℹ️ โหมดเสียง 'ใช้เสียงเรฟ' แต่ยังไม่มีไฟล์เสียงอ้างอิง จึงให้ AI สร้างเสียงแทน")
+        width, height = int(req["width"]) // 32 * 32, int(req["height"]) // 32 * 32
         style = (req.get("style") or "").strip()
         base_seed = int(req["seed"])
         per_shot = 2 if up_wf else 1
@@ -210,13 +247,14 @@ class JobManager:
             n = i + 1
             job["shot"] = n
             label = f"{'ภาพ' if mode == 'image' else 'ช็อต'} {n}/{len(shots)}"
-            text = f"{style} {shot['prompt'].strip()}".strip() if style else shot["prompt"].strip()
+            body = re.sub(r"\s*\|\|\s*", " ", shot["prompt"]).strip()
+            text = f"{style} {body}".strip() if style else body
             seed = base_seed + i
             prefix = f"{job['name']}_s{n:02d}"
             if mode == "image":
                 prompt = wb.build_image(wb.load_workflow(self.ctx.workflow_path(preset["workflow"])), preset,
                                         prompt=text, width=width, height=height, seed=seed, characters=chars,
-                                        loras=loras, filename_prefix=prefix)
+                                        loras=loras, filename_prefix=prefix, opts=opts)
             else:
                 first = None
                 if shot.get("chain") and i > 0:
@@ -233,7 +271,8 @@ class JobManager:
                     wb.load_workflow(self.ctx.workflow_path(wf_name)), eff, mode=mode, prompt=text,
                     width=width, height=height, seconds=float(shot.get("seconds", 5)), seed=seed,
                     characters=chars, loras=loras, use_turbo=bool(req.get("turbo", True)), first_frame=first,
-                    last_frame=shot.get("last_frame") or None, filename_prefix=prefix)
+                    last_frame=shot.get("last_frame") or None, filename_prefix=prefix, opts=opts,
+                    ref_videos=ref_videos, ref_audios=ref_audios)
                 if first:
                     self._log(job, f"{label}: เชื่อมภาพจาก {'เฟรมสุดท้ายของช็อตก่อน' if first == prev_last else first}"
                               + (" (สลับไป workflow I2V)" if wf_name != preset.get("workflow") else ""))

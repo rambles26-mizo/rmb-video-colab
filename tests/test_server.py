@@ -54,7 +54,13 @@ class FakeComfy:
         app.router.add_post("/interrupt", lambda r: web.json_response({}))
         app.router.add_get("/ws", self.ws)
         app.router.add_get("/models/{folder}", lambda r: web.json_response([]))
+        app.router.add_post("/free", self.free)
+        self.freed = 0
         return app
+
+    async def free(self, request):
+        self.freed += 1
+        return web.json_response({})
 
     async def ws(self, request):
         ws = web.WebSocketResponse()
@@ -84,6 +90,9 @@ class FakeComfy:
         for i in range(1, 5):
             await asyncio.sleep(0.02)
             await self.emit("progress", {"value": i, "max": 4, "prompt_id": pid, "node": sampler})
+            for ws in list(self.sockets):   # ภาพพรีวิว (binary event 1 = JPEG) แบบเดียวกับ ComfyUI
+                if not ws.closed:
+                    await ws.send_bytes(b"\x00\x00\x00\x01\x00\x00\x00\x01" + b"\xff\xd8fakejpeg" + bytes([i]))
         outputs = {}
         for nid, node in prompt.items():
             ct = node["class_type"]
@@ -221,9 +230,76 @@ async def main():
                 ij = await wait_job(s, base, (await r.json())["id"])
             ok(ij["status"] == "done" and ij["results"][0]["file"]["filename"].endswith(".png"), "โหมดภาพ Flux บันทึก .png")
 
+            # ---------------- Workstation: preview / refs / favorites / long take / render options
+            async with s.get(f"{base}/api/preview") as r:
+                ok(r.status == 200 and r.content_type == "image/jpeg" and (await r.read()).startswith(b"\xff\xd8"),
+                   "/api/preview คืนภาพพรีวิวล่าสุดจาก WebSocket binary")
+            async with s.get(f"{base}/api/system-status") as r:
+                ok((await r.json())["preview"]["seq"] >= 4, "system-status บอกเลขลำดับพรีวิว")
+            clip = os.path.join(tmp, "clip.mov")
+            subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=320x200:rate=30",
+                            "-t", "2", "-pix_fmt", "yuv420p", clip], check=True)
+            wav = os.path.join(tmp, "voice line.wav")
+            subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=300:duration=1", wav], check=True)
+            names = {}
+            for path, kind in ((clip, "video"), (wav, "audio")):
+                fd = __import__("aiohttp").FormData()
+                fd.add_field("file", open(path, "rb"), filename=os.path.basename(path))
+                async with s.post(f"{base}/api/refs/upload", data=fd) as r:
+                    res = await r.json()
+                ok(r.status == 200 and res["kind"] == kind, f"อัปโหลด{'วิดีโอ' if kind == 'video' else 'เสียง'}อ้างอิง (multipart)")
+                names[kind] = res["name"]
+            ok(names["video"].endswith(".mp4") and names["audio"] == "voice_line.wav", "วิดีโอแปลงเป็น .mp4 และชื่อไฟล์ปลอดภัย")
+            probe = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=r_frame_rate",
+                                    "-of", "csv=p=0", os.path.join(work, "refmods", names["video"])], capture_output=True, text=True)
+            ok(probe.stdout.strip() == "24/1", "วิดีโออ้างอิงถูกแปลงเป็น 24 fps")
+            async with s.get(f"{base}/api/refs") as r:
+                media = await r.json()
+            ok(media["videos"] == [names["video"]] and media["audios"] == [names["audio"]] and media["images"] == ["hero.png"],
+               "/api/refs แยกภาพ / วิดีโอ / เสียง")
+            async with s.post(f"{base}/api/favorites", json={"name": "งานลูกค้า A", "settings": {"mode": "ref2va", "seed": 5}}) as r:
+                ok((await r.json())["names"] == ["งานลูกค้า A"], "เซฟ Favorite preset")
+            async with s.get(f"{base}/api/favorites") as r:
+                ok((await r.json())["งานลูกค้า A"]["settings"]["seed"] == 5, "โหลด Favorite preset")
+            ok(os.path.exists(os.path.join(work, "studio_favorites.json")), "Favorite เก็บใน WORK_DIR บน Drive")
+            async with s.delete(f"{base}/api/favorites/" + __import__("urllib.parse").parse.quote("งานลูกค้า A")) as r:
+                ok((await r.json())["names"] == [], "ลบ Favorite preset")
+            async with s.get(f"{base}/api/state") as r:
+                st = await r.json()
+            h3 = next(p for p in st["presets"] if p["key"] == "h3_ref2va_official_turbo")
+            ok(h3["caps"]["ref_media"] and h3["caps"]["shift"] == "h3" and h3["caps"]["audio"] and h3["frames"],
+               "api/state: caps ของ preset (ref media / shift / audio)")
+            ok(st["video"]["max_segment"] == 15 and st["ui_version"], "api/state: ค่าความยาววิดีโอ + เวอร์ชัน UI")
+            n0 = len(fake.prompts)
+            req = {"preset": "h3_ref2va_official_turbo", "name": "long take", "width": 864, "height": 480, "seed": -1,
+                   "upscale": "off", "concat": True, "characters": [{"name": "hero", "image": "hero.png"}],
+                   "ref_videos": [names["video"]], "ref_audios": [names["audio"]],
+                   "shots": [{"prompt": "<Picture 1> walks in <Video 1> || she sings <Audio 1>", "seconds": 40}],
+                   "render": {"shift": "10/2", "attention": "on", "steps": "6", "crf": "18", "audio_mode": "generate",
+                              "precision": "auto", "ref_size": "max"}}
+            async with s.post(f"{base}/api/jobs", json=req) as r:
+                lj = await r.json()
+            ok(lj["shots"] == 4 and lj["request"]["seed"] > 0, "Long take 40 วิ + || : แตกเป็น 4 ช่วง และสุ่ม seed (-1)")
+            lj = await wait_job(s, base, lj["id"])
+            ok(lj["status"] == "done", f"งาน Long take เสร็จ ({lj.get('error')})")
+            ps = list(fake.prompts.values())[n0:]
+            cls = [set(n["class_type"] for n in p.values()) for p in ps]
+            ok(len(ps) == 4 and all({"MiniMaxH3SigmaShift", "ModelAttentionBackend", "LoadVideo", "LoadAudio"} <= c for c in cls),
+               "ทุกช่วงใช้ Shift / Attention / วิดีโอ + เสียงอ้างอิง")
+            conds = [next(n for n in p.values() if n["class_type"] == "MiniMaxH3ReferenceToVideo")["inputs"] for p in ps]
+            ok("||" not in conds[0]["prompt"] and conds[0]["ref_image_size"] == "max" and conds[0]["length"] == 243 and "sings" in conds[2]["prompt"],
+               "พรอมต์ไม่มี || และความยาวช่วงละ 10 วิ (243 เฟรม) และช่วง 3 ใช้ beat ที่ 2")
+            ok(sum(any(n["class_type"] == "MiniMaxH3AddGuide" for n in p.values()) for p in ps) == 3,
+               "ช่วงที่ 2-4 ต่อจากเฟรมสุดท้ายของช่วงก่อนหน้า")
+            async with s.get(f"{base}/api/outputs?limit=5") as r:
+                oo = await r.json()
+            ok(len(oo["items"]) == 5 and oo["items"][0]["path"].endswith(".mp4"), "/api/outputs เรียงไฟล์ใหม่สุดก่อน")
+            async with s.post(f"{base}/api/free", json={}) as r:
+                ok(r.status == 200 and fake.freed == 1, "/api/free สั่ง ComfyUI ล้าง VRAM")
+
             # ---------------- history / models / proxy / tunnel
             async with s.get(f"{base}/api/jobs") as r:
-                ok(len(await r.json()) == 3, "รายการประวัติงานครบ")
+                ok(len(await r.json()) == 4, "รายการประวัติงานครบ")
             async with s.get(f"{base}/api/models-check") as r:
                 mc = await r.json()
             ok(mc["bundles"] and all("ready" in b for b in mc["bundles"]), "models-check คืน Ready/Missing ต่อชุด")

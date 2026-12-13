@@ -15,6 +15,7 @@ import collections
 import json
 import os
 import re
+import urllib.parse
 import subprocess
 import sys
 import threading
@@ -33,6 +34,9 @@ from monitor import Monitor  # noqa: E402
 
 STATIC = os.path.join(HERE, "static")
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".webp")
+VIDEO_EXT = (".mp4", ".mov", ".webm", ".mkv")
+AUDIO_EXT = (".wav", ".mp3", ".flac", ".m4a", ".ogg", ".aac")
+UI_VERSION = "2.0.0"
 DEFAULT_WORK_DIR = "/content/drive/MyDrive/ComfyUI/RMB_Video_Source"
 
 
@@ -153,14 +157,37 @@ class Ctx:
         except Exception:
             return {"commit": None, "subject": None, "date": None}
 
-    def refmods(self) -> list[str]:
+    def refmods(self, ext=IMAGE_EXT) -> list[str]:
         out = []
         if os.path.isdir(self.input_dir):
-            for root, _, files in os.walk(self.input_dir):
+            for root, dirs, files in os.walk(self.input_dir):
+                dirs[:] = [d for d in dirs if not d.startswith((".", "_"))]
                 for f in sorted(files):
-                    if f.lower().endswith(IMAGE_EXT) and not f.startswith("."):
+                    if f.lower().endswith(ext) and not f.startswith("."):
                         out.append(os.path.relpath(os.path.join(root, f), self.input_dir).replace("\\", "/"))
         return sorted(out)
+
+    def ref_media(self) -> dict:
+        return {"images": self.refmods(IMAGE_EXT), "videos": self.refmods(VIDEO_EXT), "audios": self.refmods(AUDIO_EXT)}
+
+    # ------------------------------------------------------------ Preset ค่าที่ชอบ (เก็บบน Drive)
+    @property
+    def favorites_path(self) -> str:
+        return os.path.join(self.work_dir, "studio_favorites.json")
+
+    def favorites(self) -> dict:
+        try:
+            with open(self.favorites_path, encoding="utf-8") as fh:
+                data = json.load(fh)
+            return data if isinstance(data, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def save_favorites(self, data: dict) -> None:
+        tmp = self.favorites_path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(data, fh, ensure_ascii=False, indent=1)
+        os.replace(tmp, self.favorites_path)
 
 
 def _merge(a: dict, b: dict) -> dict:
@@ -192,12 +219,46 @@ def models_check(ctx: Ctx) -> dict:
     return {"bundles": bundles, "missing": missing, "categories": reg.get("categories", {})}
 
 
+_WF_INFO: dict = {}
+
+
+def wf_info(ctx: Ctx, name: str | None) -> dict:
+    """ความสามารถของ workflow (ใช้ซ่อน/แสดงตัวเลือกในหน้าเว็บ) แคชตามเวลาแก้ไขไฟล์"""
+    if not name:
+        return {}
+    try:
+        path = ctx.workflow_path(name)
+        key = (path, os.path.getmtime(path))
+        if key not in _WF_INFO:
+            with open(path, encoding="utf-8") as fh:
+                wf = json.load(fh)
+            nodes = [v for v in wf.values() if isinstance(v, dict) and "class_type" in v]
+            titles = {v.get("_meta", {}).get("title", "") for v in nodes}
+            classes = {v["class_type"] for v in nodes}
+            _WF_INFO[key] = {
+                "audio": "RMB:audio_vae" in titles,
+                "ref_media": "MiniMaxH3ReferenceToVideo" in classes,
+                "ref_size": "MiniMaxH3ReferenceToVideo" in classes,
+                "shift": "h3" if "RMB:audio_vae" in titles else ("sd3" if any(t.startswith("RMB:shift") for t in titles) else None),
+                "precision": "UNETLoader" in classes,
+                "video": "SaveVideo" in classes,
+            }
+        return _WF_INFO[key]
+    except (OSError, ValueError):
+        return {}
+
+
 def ui_state(ctx: Ctx) -> dict:
     reg = ctx.registry()
     mc = models_check(ctx)
     presets = []
     for key, p in reg["presets"].items():
+        sm = p.get("sampling", {})
         presets.append({"key": key, "label": p["label"], "mode": p["mode"], "has_workflow": bool(p.get("workflow")),
+                        "frames": p.get("frames") or {"fps": 24, "rule": "h3"},
+                        "steps": {"turbo": (sm.get("turbo") or {}).get("steps"), "base": (sm.get("base") or sm.get("turbo") or {}).get("steps")},
+                        "sampler": (sm.get("base") or sm.get("turbo") or {}).get("sampler"),
+                        "caps": wf_info(ctx, p.get("workflow")),
                         "has_turbo": bool(p.get("turbo_lora")), "refs": bool(p.get("refs")),
                         "chain": p.get("chain", "none"), "last_frame": bool(p.get("last_frame_input")),
                         "fps": (p.get("frames") or {}).get("fps"),
@@ -208,7 +269,8 @@ def ui_state(ctx: Ctx) -> dict:
                  for k, u in reg.get("upscalers", {}).items()]
     loras = sorted(ctx.model_files().get("loras", set()))
     return {"presets": presets, "upscalers": upscalers, "aspect_ratios": reg.get("aspect_ratios", {}),
-            "video": reg.get("video", {}), "loras": loras, "refmods": ctx.refmods(),
+            "video": reg.get("video", {}), "loras": loras, "refmods": ctx.refmods(), "media": ctx.ref_media(),
+            "favorites": sorted(ctx.favorites()), "ui_version": UI_VERSION,
             "work_dir": ctx.work_dir, "output_dir": ctx.output_dir, "ai": ctx.gemini.status(),
             "webhook": notify.kind(notify.webhook_url()), "quota": reg.get("quota", {})}
 
@@ -224,7 +286,9 @@ def system_status(ctx: Ctx) -> dict:
     return {"time": time.time(), "comfy": {"online": c.online, "ws": c.ws_connected, "queue": c.queue,
                                            "url": ctx.args.comfy_url},
             "render": render, **snap, "git": ctx.git, "needs_restart": ctx.needs_restart,
-            "tunnel_url": ctx.tunnel_url, "log_seq": ctx.log.seq, "studio_uptime_s": time.time() - ctx.started_at}
+            "tunnel_url": ctx.tunnel_url, "log_seq": ctx.log.seq, "studio_uptime_s": time.time() - ctx.started_at,
+            "preview": {"seq": c.preview["seq"], "at": c.preview["at"], "prompt_id": c.preview["prompt_id"]},
+            "ui_version": UI_VERSION}
 
 
 # ======================================================================= routes
@@ -300,6 +364,118 @@ async def api_refmod_upload(request):
 
     await asyncio.to_thread(write)
     return J({"ok": True, "name": name})
+
+
+@routes.get("/api/refs")
+async def api_refs(request):
+    return J(await asyncio.to_thread(request.app["ctx"].ref_media))
+
+
+def _clean_name(name: str) -> str:
+    base, ext = os.path.splitext(os.path.basename(name or "").strip())
+    base = re.sub(r"[^\w\-ก-๙]+", "_", base).strip("_") or "ref"
+    return base[:60] + ext.lower()
+
+
+@routes.post("/api/refs/upload")
+async def api_refs_upload(request):
+    """อัปโหลดไฟล์อ้างอิง (multipart: file) ภาพ / วิดีโอ / เสียง ลง refmods/
+    วิดีโอถูกแปลงเป็น 24 fps, H.264, ยาวไม่เกิน 15 วินาที ตามที่ MiniMax H3 ต้องการ"""
+    ctx = request.app["ctx"]
+    reader = await request.multipart()
+    part = await reader.next()
+    while part is not None and part.name != "file":
+        part = await reader.next()
+    if part is None or not part.filename:
+        return J({"error": "ไม่พบไฟล์"}, 400)
+    name = _clean_name(urllib.parse.unquote(part.filename))
+    ext = os.path.splitext(name)[1]
+    kind = "image" if ext in IMAGE_EXT else "video" if ext in VIDEO_EXT else "audio" if ext in AUDIO_EXT else None
+    if not kind:
+        return J({"error": "รองรับภาพ (.png .jpg .webp), วิดีโอ (.mp4 .mov .webm) และเสียง (.wav .mp3 .flac .m4a)"}, 400)
+    os.makedirs(ctx.input_dir, exist_ok=True)
+    raw_path = os.path.join(ctx.input_dir, ("_upload_" if kind == "video" else "") + name)
+    with open(raw_path, "wb") as fh:
+        while chunk := await part.read_chunk(1 << 20):
+            fh.write(chunk)
+    if kind == "video":
+        final = os.path.join(ctx.input_dir, os.path.splitext(name)[0] + ".mp4")
+        proc = await asyncio.create_subprocess_exec(
+            "ffmpeg", "-y", "-loglevel", "error", "-i", raw_path, "-t", "15", "-r", "24",
+            "-vf", "scale='min(1280,iw)':-2", "-c:v", "libx264", "-crf", "18", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-b:a", "192k", final, stderr=asyncio.subprocess.PIPE)
+        _, err = await proc.communicate()
+        os.remove(raw_path)
+        if proc.returncode != 0:
+            return J({"error": "แปลงวิดีโอไม่สำเร็จ: " + err.decode()[-300:]}, 400)
+        name = os.path.basename(final)
+    return J({"ok": True, "name": name, "kind": kind, "media": ctx.ref_media()})
+
+
+@routes.get("/api/favorites")
+async def api_favorites(request):
+    return J(request.app["ctx"].favorites())
+
+
+@routes.post("/api/favorites")
+async def api_favorites_save(request):
+    ctx = request.app["ctx"]
+    b = await request.json()
+    name = str(b.get("name", "")).strip()[:60]
+    if not name or not isinstance(b.get("settings"), dict):
+        return J({"error": "ตั้งชื่อ Preset ก่อน"}, 400)
+    data = ctx.favorites()
+    data[name] = {"settings": b["settings"], "saved_at": time.time()}
+    await asyncio.to_thread(ctx.save_favorites, data)
+    return J({"ok": True, "names": sorted(data)})
+
+
+@routes.delete("/api/favorites/{name}")
+async def api_favorites_delete(request):
+    ctx = request.app["ctx"]
+    data = ctx.favorites()
+    data.pop(request.match_info["name"], None)
+    await asyncio.to_thread(ctx.save_favorites, data)
+    return J({"ok": True, "names": sorted(data)})
+
+
+@routes.get("/api/preview")
+async def api_preview(request):
+    pv = request.app["ctx"].comfy.preview
+    if not pv["data"]:
+        return J({"error": "ยังไม่มีภาพพรีวิว"}, 404)
+    return web.Response(body=pv["data"], content_type=pv["mime"], headers={"Cache-Control": "no-store"})
+
+
+@routes.get("/api/outputs")
+async def api_outputs(request):
+    ctx = request.app["ctx"]
+
+    def scan():
+        items = []
+        for root, dirs, files in os.walk(ctx.output_dir):
+            dirs[:] = [d for d in dirs if not d.startswith((".", "_"))]
+            for f in files:
+                if f.lower().endswith(IMAGE_EXT + VIDEO_EXT) and not f.startswith("."):
+                    p = os.path.join(root, f)
+                    items.append({"path": os.path.relpath(p, ctx.output_dir).replace("\\", "/"),
+                                  "size_mb": round(os.path.getsize(p) / 1024**2, 1), "mtime": os.path.getmtime(p)})
+        return sorted(items, key=lambda x: -x["mtime"])[:int(request.query.get("limit", 60))]
+
+    return J({"dir": ctx.output_dir, "items": await asyncio.to_thread(scan)})
+
+
+@routes.post("/api/free")
+async def api_free(request):
+    """ล้าง VRAM / RAM ของ ComfyUI (เอาโมเดลออกจากหน่วยความจำ)"""
+    ctx = request.app["ctx"]
+    if ctx.jobs.current:
+        return J({"error": "มีงานกำลังเรนเดอร์อยู่"}, 409)
+    try:
+        await ctx.comfy.post("/free", {"unload_models": True, "free_memory": True})
+    except Exception as e:
+        return J({"error": f"ComfyUI ไม่ตอบ: {e}"}, 502)
+    return J({"ok": True})
 
 
 @routes.get("/api/outputs/{path:.+}")
@@ -410,7 +586,7 @@ async def _plain_translate(text: str) -> str:
         keep[key] = m.group(0)
         return key
 
-    masked = re.sub(r"@[\w\-ก-๙]+|<Picture \d+>|\[\d+s-\d+s\]", protect, text)
+    masked = re.sub(r"@[\w\-ก-๙]+|<(?:Picture|Video|Audio) \d+>|\[\d+s-\d+s\]|\|\|", protect, text)
 
     def run():
         from deep_translator import GoogleTranslator
@@ -444,7 +620,9 @@ async def api_translate(request):
     try:
         return J({"prompt": await _plain_translate(text), "engine": "google-translate", "note": note})
     except Exception as e:
-        return J({"error": (note + " · " if note else "") + f"แปลไม่สำเร็จ: {type(e).__name__}: {str(e)[:300]}"}, 502)
+        why = ("เชื่อมต่อบริการแปลไม่ได้" if any(k in type(e).__name__ for k in ("Connection", "Proxy", "Timeout"))
+               else str(e)[:160])
+        return J({"error": (note + " · " if note else "") + f"แปลไม่สำเร็จ ({type(e).__name__}: {why})"}, 502)
 
 
 def _gemini_error(e: Exception) -> str:
@@ -623,7 +801,7 @@ async def on_cleanup(app):
 
 
 def make_app(args) -> web.Application:
-    app = web.Application(client_max_size=64 * 1024**2)
+    app = web.Application(client_max_size=200 * 1024**2)
     app["ctx"] = Ctx(args)
     app.add_routes(routes)
     app.router.add_static("/static/", STATIC)

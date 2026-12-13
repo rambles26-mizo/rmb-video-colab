@@ -1,509 +1,788 @@
-// RMB Video Studio — หน้า Studio + การเชื่อมต่อสด (/ws/live) + แผง Live Log / Models
-// ไม่มี dependency ภายนอก ทุก URL เป็นแบบ relative จึงใช้ได้ทั้งผ่าน cloudflared และ Colab proxy
+// RMB Video Studio · Workstation UI
+// ไม่มี dependency ภายนอก · ทุก URL เป็น relative (ใช้ได้ทั้ง cloudflared และ Colab proxy)
+"use strict";
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-
 const RMB = (window.RMB = { state: null, status: null, tickHandlers: [], job: null, lastJobId: null });
 
+// ====================================================================== helpers
 async function api(path, body, method) {
-  const opt = body === undefined ? { method: method || "GET" } : { method: method || "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+  const opt = body === undefined ? { method: method || "GET" }
+    : body instanceof FormData ? { method: "POST", body }
+    : { method: method || "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
   const r = await fetch(path, opt);
   let data = {};
   try { data = await r.json(); } catch (_) { /* not json */ }
   if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
   return data;
 }
-RMB.api = api;
-
 let toastTimer;
-function toast(msg, ms = 3200) {
+function toast(msg, ms = 3500) {
   let t = $(".toast");
   if (!t) { t = document.createElement("div"); t.className = "toast"; document.body.appendChild(t); }
   t.textContent = msg; t.hidden = false;
   clearTimeout(toastTimer); toastTimer = setTimeout(() => (t.hidden = true), ms);
 }
-RMB.toast = toast;
-
 async function copyText(text) {
   try { await navigator.clipboard.writeText(text); }
-  catch (_) {
-    const ta = document.createElement("textarea"); ta.value = text; document.body.appendChild(ta); ta.select();
-    document.execCommand("copy"); ta.remove();
-  }
+  catch (_) { const ta = document.createElement("textarea"); ta.value = text; document.body.appendChild(ta); ta.select(); document.execCommand("copy"); ta.remove(); }
 }
-RMB.copyText = copyText;
-const outUrl = (f) => f ? "api/outputs/" + [f.subfolder, f.filename].filter(Boolean).map(encodeURIComponent).join("/") : "";
+// อัปเดต DOM เฉพาะเมื่อค่าเปลี่ยน (ลดการ reflow ระหว่างรับข้อมูลสดทุกวินาที)
+const _txt = new WeakMap();
+function setText(el, v) { if (typeof el === "string") el = $(el); if (el && _txt.get(el) !== v) { _txt.set(el, v); el.textContent = v; } }
+const fmtClock = (s) => { s = Math.max(0, Math.floor(s || 0)); const m = Math.floor(s / 60); return `${String(m).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`; };
+const outUrl = (f) => f ? "api/outputs/" + [f.subfolder, f.filename].filter(Boolean).join("/").split("/").map(encodeURIComponent).join("/") : "";
 const refUrl = (name) => "api/refmods/" + name.split("/").map(encodeURIComponent).join("/");
+const stem = (f) => (f || "").split("/").pop().replace(/\.[^.]+$/, "").replace(/[^\wก-๙-]+/g, "_");
+Object.assign(RMB, { api, toast, copyText, setText, outUrl });
 
-// ====================================================================== view tabs
-$$(".views button").forEach((b) => b.onclick = () => {
-  $$(".views button").forEach((x) => x.classList.toggle("on", x === b));
-  $$(".view").forEach((v) => v.hidden = v.id !== "view-" + b.dataset.view);
-  localStorage.rmbView = b.dataset.view;
-});
-if (localStorage.rmbView === "dashboard") $('.views button[data-view="dashboard"]').click();
+// ====================================================================== settings model
+const DEFAULTS = {
+  mode: "ref2va", presetByMode: {}, precision: "auto", preview: "on", turbo: true, loras: [],
+  pictures: [], videos: [], audios: [], firstFrame: "", lastFrame: "",
+  storyboard: false, prompt: "", shots: [{ seconds: 5, chain: false, prompt: "" }], style: "",
+  aspect: "16:9", stage: "1", tier: "standard", size: "", upscale: "seedvr2", seconds: 5,
+  audioMode: "generate", attention: "off", refSize: "match", steps: "", shift: "", seed: -1, seedLock: false,
+  sampler: "", scheduler: "", crf: "", jobName: "", concat: true,
+};
+let S = structuredClone(DEFAULTS);
+let activeTextarea = null;
+let undoText = null;
 
-// ====================================================================== state
-const ui = { mode: "ref2va", ar: "16:9", q: "standard", up: "off", presetByMode: {} };
+function presets() { return RMB.state?.presets || []; }
+function presetsForMode(m) { return presets().filter((p) => p.mode === m); }
+function curPreset() { return presets().find((p) => p.key === S.presetByMode[S.mode]) || presetsForMode(S.mode)[0] || {}; }
+const caps = () => curPreset().caps || {};
+const isImage = () => S.mode === "image";
 
-function presetsForMode(m) { return (RMB.state?.presets || []).filter((p) => p.mode === m); }
-function curPreset() { return (RMB.state?.presets || []).find((p) => p.key === $("#preset").value) || {}; }
+// ---------------------------------------------------------------- frames (ตรงกับ workflow_builder.frames_for)
+function framesFor(sec, fr) {
+  fr = fr || { fps: 24, rule: "h3" };
+  const fps = Number(fr.fps || 24);
+  if (fr.rule === "wan") return Math.floor(sec * fps) + 1;
+  let n = Math.max(5, Math.round(sec * fps));
+  if (fr.rule === "4k1") return n + ((4 - ((n - 1) % 4)) % 4);
+  return n + ((5 - (n % 17)) % 17 + 17) % 17;
+}
 
+// ====================================================================== state load
 async function loadState() {
   const s = await api("api/state");
   RMB.state = s;
   document.body.classList.toggle("no-ai", !s.ai.enabled);
-  $$(".ai").forEach((b) => b.title = s.ai.enabled ? `ใช้ ${s.ai.model}` : s.ai.hint);
-  $("#outDir").textContent = s.output_dir.replace(s.work_dir, "WORK_DIR") + "/";
-  // upscalers
-  $("#upscale").innerHTML = s.upscalers.map((u) => `<button data-up="${esc(u.key)}">${esc(u.label)}</button>`).join("");
-  $$("#upscale button").forEach((b) => b.onclick = () => { ui.up = b.dataset.up; syncSeg(); saveDraft(); });
-  fillPresets();
-  refreshRefLists();
-  refreshLoraLists();
-  syncSeg();
+  $$(".ai").forEach((b) => (b.title = s.ai.enabled ? `ใช้ ${s.ai.model}` : s.ai.hint));
+  setText("#stagePath", s.output_dir.replace(s.work_dir, "WORK_DIR") + "/");
+  $("#upscale").innerHTML = s.upscalers.filter((u) => u.key !== "off").map((u) => `<option value="${esc(u.key)}">${esc(u.label)}${u.missing.length ? " · ⚠ ขาดไฟล์" : ""}</option>`).join("");
+  $("#favList").innerHTML = s.favorites.map((n) => `<option value="${esc(n)}">`).join("");
+  setText("#favCount", `${s.favorites.length} รายการ`);
+  renderRefmods();
   return s;
 }
 RMB.loadState = loadState;
 
-function fillPresets() {
-  const list = presetsForMode(ui.mode);
-  const keep = ui.presetByMode[ui.mode];
+// ====================================================================== render settings → UI
+function applyUI() {
+  // modes + presets
+  $$("#modes button").forEach((b) => b.classList.toggle("on", b.dataset.mode === S.mode));
+  const list = presetsForMode(S.mode);
+  if (!list.some((p) => p.key === S.presetByMode[S.mode]) && list[0]) S.presetByMode[S.mode] = list[0].key;
   $("#preset").innerHTML = list.map((p) => `<option value="${esc(p.key)}">${esc(p.label)}${p.missing.length ? " · ⚠ ขาดไฟล์" : ""}</option>`).join("");
-  if (keep && list.some((p) => p.key === keep)) $("#preset").value = keep;
-  applyPreset();
+  $("#preset").value = S.presetByMode[S.mode] || "";
+  setText("#modelCount", `${list.filter((p) => !p.missing.length).length}/${list.length} พร้อม`);
+  $("#precision").value = S.precision; $("#previewMode").value = S.preview; $("#turbo").checked = S.turbo;
+  $("#style").value = S.style; $("#prompt").value = S.prompt;
+  $("#audioMode").value = S.audioMode; $("#refSize").value = S.refSize;
+  $("#steps").value = S.steps; $("#shift").value = S.shift; $("#seed").value = S.seed;
+  $("#sampler").value = S.sampler; $("#scheduler").value = S.scheduler; $("#crf").value = S.crf;
+  $("#jobName").value = S.jobName; $("#concat").checked = S.concat;
+  $("#upscale").value = S.upscale; if (!$("#upscale").value && $("#upscale").options[0]) S.upscale = $("#upscale").value = $("#upscale").options[0].value;
+  renderLoras(); renderSlots(); renderShots(); applyPreset();
 }
 
 function applyPreset() {
-  const p = curPreset();
-  ui.presetByMode[ui.mode] = p.key;
-  const isImg = ui.mode === "image";
+  const p = curPreset(), c = caps(), img = isImage();
   const chainable = p.chain && p.chain !== "none";
-  $("#presetWarn").textContent = p.missing?.length
-    ? `⚠ ยังไม่มีไฟล์ ${p.missing.length} ไฟล์ ดาวน์โหลดในขั้นที่ 3 (bundle: ${(p.bundles || []).join(", ")})` : "";
+  setText("#brandSub", `${{ ref2va: "Ref2VA", fl2va: "FL2VA / T2V", image: "Image" }[S.mode]} · ${p.label || "ยังไม่มีโมเดล"}`);
+  let warn = p.missing?.length ? `⚠ ยังไม่มีไฟล์ ${p.missing.length} ไฟล์ โหลดในขั้นที่ 3 (ชุด: ${(p.bundles || []).join(", ")})` : "";
+  if (p.chain === "variant" && p.chain_missing?.length) warn += ` · การเชื่อมภาพต้องใช้ไฟล์ I2V อีก ${p.chain_missing.length} ไฟล์`;
+  setText("#presetWarn", warn);
   $("#turboWrap").hidden = !p.has_turbo;
-  $("#upWrap").hidden = isImg;
-  $("#concat").closest("label").hidden = isImg;
-  $("#storyTitle").textContent = isImg ? "🖼️ รายการภาพ" : "🎬 Multi-Shot Storyboard";
-  $("#refHint").innerHTML = p.refs
-    ? "เลือกภาพ Character Sheet แล้วเรียกใน Prompt ด้วย <code>@ชื่อ</code>"
-    : "Preset นี้ไม่รับภาพอ้างอิง จะใช้เฉพาะ LoRA ตัวละคร (ถ้าเลือก) และชื่อใน prompt";
-  $$("#chars .cimg").forEach((el) => el.disabled = !p.refs);
-  $$("#shots .shot").forEach((el, i) => {
-    $(".dur", el).hidden = isImg;
-    $(".chainWrap", el).hidden = isImg || !chainable;
-    $(".chain", el).disabled = i === 0;
-    $(".frames", el).hidden = isImg || !chainable;
-    $(".lfWrap", el).hidden = !p.last_frame;
-  });
-  let note = "";
-  if (p.chain === "variant" && p.chain_missing?.length) note = ` · การเชื่อมภาพต้องใช้ไฟล์ I2V เพิ่ม ${p.chain_missing.length} ไฟล์`;
-  if (note) $("#presetWarn").textContent += note;
-  updateSize();
-}
-$("#preset").onchange = () => { applyPreset(); saveDraft(); };
-
-$$("#modes button").forEach((b) => b.onclick = () => { ui.mode = b.dataset.mode; syncSeg(); fillPresets(); saveDraft(); });
-$$("#aspect button").forEach((b) => b.onclick = () => { ui.ar = b.dataset.ar; syncSeg(); saveDraft(); });
-$$("#quality button").forEach((b) => b.onclick = () => { ui.q = b.dataset.q; syncSeg(); saveDraft(); });
-
-function syncSeg() {
-  $$("#modes button").forEach((b) => b.classList.toggle("on", b.dataset.mode === ui.mode));
-  $$("#aspect button").forEach((b) => b.classList.toggle("on", b.dataset.ar === ui.ar));
-  $$("#quality button").forEach((b) => b.classList.toggle("on", b.dataset.q === ui.q));
-  $$("#upscale button").forEach((b) => b.classList.toggle("on", b.dataset.up === ui.up));
-  const u = (RMB.state?.upscalers || []).find((x) => x.key === ui.up);
-  $("#upWarn").textContent = u?.missing?.length ? `⚠ ยังไม่มีไฟล์: ${u.missing.join(", ")}` : (ui.up !== "off" ? "อัพสเกลหลังเรนเดอร์ทุกช็อต (ไฟล์ต้นฉบับเก็บไว้ด้วย)" : "");
-  $("#quality").hidden = ui.mode === "image";
-  updateSize();
+  $("#precision").disabled = !c.precision;
+  // references
+  $("#picSlots").closest(".card").classList.toggle("dim", !p.refs);
+  setText("#refNote", p.refs ? (c.ref_media ? "อ้างถึงในพรอมต์ด้วยแท็ก <Picture N> / <Video N> / <Audio N> (คลิกแท็กเพื่อแทรก)" : "อ้างถึงภาพในพรอมต์ด้วยแท็ก <Picture N>")
+    : "โมเดลนี้ไม่รับภาพอ้างอิง (ใช้ได้แค่ LoRA และข้อความ)");
+  $("#picSlots").parentElement.querySelectorAll("#picSlots .slot").forEach((s) => s.classList.toggle("off", !p.refs));
+  $("#vidBox").hidden = !c.ref_media; $("#addVideoBtn").hidden = !c.ref_media;
+  $("#audBox").hidden = !(c.ref_media || c.audio); $("#addAudioBtn").hidden = !(c.ref_media || c.audio);
+  $("#frameBox").hidden = img || !(p.chain === "input" || p.chain === "variant");
+  $("#lastFrameWrap").hidden = !p.last_frame;
+  // render params
+  $("#durCard").hidden = img;
+  $("#audioMode").disabled = !c.audio;
+  $("#refSizeWrap").hidden = !c.ref_size;
+  $("#shift").disabled = !c.shift;
+  $("#shift").placeholder = c.shift === "h3" ? "auto · 12/3" : c.shift === "sd3" ? "auto ตามโมเดล" : "ไม่รองรับ";
+  const st = S.turbo && p.has_turbo ? p.steps?.turbo : p.steps?.base;
+  $("#steps").placeholder = st ? `auto · ${st}` : "auto";
+  $("#concat").closest("label").hidden = img;
+  $("#stageSeg").hidden = img; $("#upWrap").hidden = img || S.stage !== "2";
+  $$("#stageSeg button").forEach((b) => b.classList.toggle("on", b.dataset.stage === S.stage));
+  $$("#attnSeg button").forEach((b) => b.classList.toggle("on", b.dataset.attn === S.attention));
+  $("#seedLock").textContent = S.seedLock ? "🔒" : "🔓";
+  $$("#shots .chainWrap").forEach((w, i) => { w.hidden = img || !chainable; $(".chain", w).disabled = i === 0; });
+  $$("#shots .dur").forEach((d) => (d.hidden = img));
+  $("#beatBtn").hidden = img;
+  setText("#storyBtn", S.storyboard ? "📝 ช็อตเดียว" : "🎬 หลายช็อต (Storyboard)");
+  $("#singleBox").hidden = S.storyboard; $("#storyBox").hidden = !S.storyboard;
+  const u = (RMB.state?.upscalers || []).find((x) => x.key === S.upscale);
+  setText("#upWarn", S.stage === "2" && u?.missing?.length ? `⚠ ยังไม่มีไฟล์: ${u.missing.join(", ")}` : "");
+  renderAspect(); renderDuration(); updatePromptInfo();
 }
 
+// ---------------------------------------------------------------- aspect & size
+function tiers() {
+  const a = RMB.state?.aspect_ratios?.[S.aspect];
+  if (!a) return [];
+  if (isImage()) return [{ key: "image", wh: a.image, label: "ภาพนิ่ง" }];
+  const names = { standard: "มาตรฐาน", high: "สูง", max: "สูงสุด (VRAM มาก)" };
+  return Object.entries(a.video).map(([k, wh]) => ({ key: k, wh, label: names[k] || k }));
+}
 function size() {
-  const a = RMB.state?.aspect_ratios?.[ui.ar];
-  if (!a) return [864, 480];
-  return ui.mode === "image" ? a.image : a.video[ui.q];
+  const m = /^(\d{2,5})\s*[x×*]\s*(\d{2,5})$/i.exec(S.size || "");
+  if (m) return [Math.max(64, Math.round(+m[1] / 32) * 32), Math.max(64, Math.round(+m[2] / 32) * 32)];
+  const t = tiers(); const pick = t.find((x) => x.key === S.tier) || t[0];
+  return pick ? pick.wh : [864, 480];
 }
-function updateSize() { const [w, h] = size(); $("#sizeText").textContent = `${w} × ${h}`; }
-
-// ====================================================================== refmods + characters
-function refOptions(sel, placeholder) {
-  const files = RMB.state?.refmods || [];
-  const v = sel.value;
-  sel.innerHTML = (placeholder ? `<option value="">${placeholder}</option>` : "") + files.map((f) => `<option>${esc(f)}</option>`).join("");
-  if (v && files.includes(v)) sel.value = v;
-}
-function refreshRefLists() {
-  const files = RMB.state?.refmods || [];
-  $("#refCount").textContent = files.length;
-  $("#refEmpty").hidden = files.length > 0;
-  $("#addChar").disabled = files.length === 0;
-  $("#refGallery").innerHTML = files.map((f) => `<img loading="lazy" src="${refUrl(f)}" title="${esc(f)}" data-f="${esc(f)}">`).join("");
-  $$("#refGallery img").forEach((img) => img.onclick = () => addChar({ image: img.dataset.f }));
-  $$("#chars .char").forEach((el) => { refOptions($(".cimg", el), "— เลือกภาพ —"); updateThumb(el); });
-  $$("#shots .ff, #shots .lf").forEach((s) => refOptions(s, "— ไม่ใช้ —"));
-  if (window.RMBDash) window.RMBDash.refCards(files);
-}
-function refreshLoraLists() {
-  const loras = RMB.state?.loras || [];
-  const opts = (first) => `<option value="">${first}</option>` + loras.map((l) => `<option>${esc(l)}</option>`).join("");
-  $$("#chars .clora").forEach((s) => { const v = s.value; s.innerHTML = opts("— LoRA ตัวละคร (ไม่บังคับ) —"); s.value = v; });
-  $$("#loras .lname").forEach((s) => { const v = s.value; s.innerHTML = opts(loras.length ? "— เลือก LoRA —" : "— ยังไม่มีไฟล์ใน models/loras —"); s.value = v; });
-}
-function stem(f) { return (f || "").split("/").pop().replace(/\.[^.]+$/, "").replace(/[^\wก-๙-]+/g, "_"); }
-function updateThumb(el) {
-  const f = $(".cimg", el).value;
-  $(".thumb", el).src = f ? refUrl(f) : "data:image/gif;base64,R0lGODlhAQABAAAAACw=";
-}
-function bindSlider(el, cls) { const r = $(cls, el), b = r.nextElementSibling; const f = () => b.textContent = Number(r.value).toFixed(2); r.oninput = () => { f(); saveDraft(); }; f(); }
-
-function addChar(c = {}) {
-  const el = $("#tplChar").content.firstElementChild.cloneNode(true);
-  $("#chars").appendChild(el);
-  refOptions($(".cimg", el), "— เลือกภาพ —");
-  refreshLoraLists();
-  if (c.image) $(".cimg", el).value = c.image;
-  $(".cname", el).value = c.name || stem(c.image);
-  if (c.lora) $(".clora", el).value = c.lora;
-  $(".cstr", el).value = c.strength ?? 1;
-  bindSlider(el, ".cstr");
-  updateThumb(el);
-  $(".cimg", el).onchange = () => { if (!$(".cname", el).value) $(".cname", el).value = stem($(".cimg", el).value); updateThumb(el); saveDraft(); };
-  $(".x", el).onclick = () => { el.remove(); saveDraft(); };
-  $(".vision", el).onclick = (e) => visionPrompt(el, e.target);
-  $(".cimg", el).disabled = curPreset().refs === false;
-  saveDraft();
-  return el;
-}
-$("#addChar").onclick = () => addChar({ image: (RMB.state?.refmods || [])[$$("#chars .char").length] || (RMB.state?.refmods || [])[0] });
-
-function characters() {
-  return $$("#chars .char").map((el) => ({ name: $(".cname", el).value.trim(), image: $(".cimg", el).value, lora: $(".clora", el).value, strength: Number($(".cstr", el).value) }))
-    .filter((c) => c.name || c.image);
+function renderAspect() {
+  $$("#aspect button").forEach((b) => b.classList.toggle("on", b.dataset.ar === S.aspect));
+  const t = tiers();
+  $("#sizeTier").innerHTML = t.map((x) => `<option value="${x.key}">${x.wh[0]} × ${x.wh[1]} · ${x.label} (${(x.wh[0] * x.wh[1] / 1e6).toFixed(2)} MP)</option>`).join("");
+  if (t.some((x) => x.key === S.tier)) $("#sizeTier").value = S.tier; else if (t[0]) S.tier = t[0].key;
+  const [w, h] = size();
+  $("#sizeWH").placeholder = `${w}x${h}`; $("#sizeWH").value = S.size;
+  setText("#resBadge", `${w} × ${h}`);
+  $("#stage").style.aspectRatio = `${w} / ${h}`;
 }
 
-$("#upload").onchange = async (e) => {
-  const f = e.target.files[0];
-  if (!f) return;
-  const data = await new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(r.result); r.readAsDataURL(f); });
-  try {
-    const r = await api("api/refmods/upload", { name: f.name, data });
-    await loadState();
-    addChar({ image: r.name });
-    toast(`อัปโหลด ${r.name} ลง refmods/ แล้ว`);
-  } catch (err) { toast("อัปโหลดไม่สำเร็จ: " + err.message); }
-  e.target.value = "";
+// ---------------------------------------------------------------- duration
+function renderDuration() {
+  const v = RMB.state?.video || {};
+  const std = v.durations || [3, 4, 5, 6, 8, 10, 12, 15], long = v.long_takes || [20, 30, 45, 60];
+  const btn = (s) => `<button data-s="${s}" class="${+S.seconds === s ? "on" : ""}">${s}s</button>`;
+  $("#durStd").innerHTML = std.map(btn).join(""); $("#durLong").innerHTML = long.map(btn).join("");
+  $("#durStd").style.gridTemplateColumns = `repeat(${Math.min(std.length, 8)}, 1fr)`;
+  const fr = curPreset().frames || { fps: 24, rule: "h3" };
+  const seg = Number(v.max_segment || 15), sec = Number(S.seconds);
+  const beats = Math.max(1, (S.prompt.match(/\|\|/g) || []).length + 1);
+  const k = Math.max(1, Math.ceil(sec / beats / seg - 1e-9)), parts = S.storyboard ? 1 : beats * k;
+  const per = sec / parts, f = framesFor(per, fr);
+  $("#durCard").classList.toggle("story", S.storyboard);
+  if (S.storyboard) return setText("#durInfo", "ตั้งความยาวในแต่ละช็อต");
+  setText("#durInfo", parts > 1 ? `${sec} s → ${parts} ช่วง × ${f} frames` : `${sec} s → ${f} frames (${(f / fr.fps).toFixed(2)}s)`);
+}
+
+// ---------------------------------------------------------------- LoRA
+function loraOptions(sel, val) {
+  const l = RMB.state?.loras || [];
+  sel.innerHTML = `<option value="">${l.length ? "— เลือก LoRA —" : "— ยังไม่มีไฟล์ใน models/loras —"}</option>` + l.map((x) => `<option>${esc(x)}</option>`).join("");
+  sel.value = val || "";
+}
+function renderLoras() {
+  const box = $("#loras"); box.innerHTML = "";
+  S.loras.forEach((l, i) => {
+    const el = $("#tplLora").content.firstElementChild.cloneNode(true);
+    loraOptions($(".lname", el), l.file);
+    $(".lstr", el).value = l.strength; $("b", el).textContent = Number(l.strength).toFixed(2);
+    $(".lname", el).onchange = (e) => { l.file = e.target.value; save(); };
+    $(".lstr", el).oninput = (e) => { l.strength = +e.target.value; $("b", el).textContent = l.strength.toFixed(2); save(); };
+    $(".x", el).onclick = () => { S.loras.splice(i, 1); renderLoras(); save(); };
+    box.appendChild(el);
+  });
+  setText("#loraCount", `${S.loras.filter((l) => l.file).length} ไฟล์`);
+}
+$("#addLora").onclick = () => { S.loras.push({ file: "", strength: 1 }); renderLoras(); save(); };
+
+// ---------------------------------------------------------------- RefMod gallery
+function renderRefmods() {
+  const files = RMB.state?.media?.images || [];
+  setText("#refmodCount", String(files.length));
+  $("#refmodEmpty").hidden = files.length > 0;
+  $("#refmodGrid").innerHTML = files.map((f) => `<img loading="lazy" draggable="true" src="${refUrl(f)}" title="${esc(f)}" data-f="${esc(f)}">`).join("");
+  $$("#refmodGrid img").forEach((img) => {
+    img.onclick = () => addPicture(img.dataset.f);
+    img.ondragstart = (e) => e.dataTransfer.setData("text/rmb-ref", img.dataset.f);
+  });
+  const opts = `<option value="">— ไม่ใช้ —</option>` + files.map((f) => `<option>${esc(f)}</option>`).join("");
+  $("#firstFrame").innerHTML = opts; $("#lastFrame").innerHTML = opts;
+  $("#firstFrame").value = S.firstFrame; $("#lastFrame").value = S.lastFrame;
+  window.RMBDash?.refCards(files);
+}
+function addPicture(file) {
+  const max = RMB.state?.video?.max_refs || 9;
+  const empty = S.pictures.findIndex((p) => !p.file);
+  if (empty >= 0) S.pictures[empty].file = file;
+  else if (S.pictures.length < max) S.pictures.push({ file, name: "" });
+  else return toast(`ใส่ภาพอ้างอิงได้สูงสุด ${max} ภาพ`);
+  renderSlots(); save();
+}
+
+// ---------------------------------------------------------------- reference slots
+function slotHTML(kind, i, item) {
+  const n = i + 1, tag = { pic: "Picture", vid: "Video", aud: "Audio" }[kind];
+  const label = { pic: "ภาพเรฟ", vid: "วิดีโอเรฟ", aud: "เสียงเรฟ" }[kind];
+  const file = kind === "pic" ? item.file : item;
+  let media = `<span>${kind === "pic" ? "🖼" : kind === "vid" ? "🎬" : "🎵"}<br>${kind === "aud" ? "ไฟล์เสียง (.wav / .mp3)" : kind === "vid" ? "ไฟล์วิดีโอ (.mp4 / .mov)" : "ลากภาพมาวาง หรือคลิก"}</span>`;
+  if (file && kind === "pic") media = `<img loading="lazy" src="${refUrl(file)}" alt="">`;
+  if (file && kind === "vid") media = `<video src="${refUrl(file)}" muted preload="metadata"></video>`;
+  if (file && kind === "aud") media = `<audio src="${refUrl(file)}" controls preload="none"></audio>`;
+  const list = RMB.state?.media?.[{ pic: "images", vid: "videos", aud: "audios" }[kind]] || [];
+  return `<div class="slot ${file ? "filled" : ""}" data-kind="${kind}" data-i="${i}">
+    <div class="slot-top">${label} ${n}<span class="sp"></span><span class="tag" data-tag="<${tag} ${n}>" title="คลิกเพื่อแทรกในพรอมต์">&lt;${tag} ${n}&gt;</span><button class="x" data-del title="ลบช่องนี้">✕</button></div>
+    <div class="drop">${media}</div>
+    <select data-pick><option value="">${list.length ? "— เลือกไฟล์ที่มี —" : "— ยังไม่มีไฟล์ —"}</option>${list.map((f) => `<option ${f === file ? "selected" : ""}>${esc(f)}</option>`).join("")}</select>
+    ${kind === "pic" ? `<input class="alias" data-alias placeholder="@ชื่อเรียก (ไม่บังคับ)" value="${esc(item.name || "")}">` : ""}
+  </div>`;
+}
+function renderSlots() {
+  const max = RMB.state?.video?.max_refs || 9;
+  const pics = S.pictures.length ? [...S.pictures] : [];
+  if (pics.length < max && (!pics.length || pics[pics.length - 1].file)) pics.push({ file: "", name: "" });
+  if (pics.length < 2) pics.push({ file: "", name: "" });
+  S.pictures = pics;
+  $("#picSlots").innerHTML = pics.map((p, i) => slotHTML("pic", i, p)).join("");
+  const vids = [...S.videos]; if (!vids.length || vids[vids.length - 1]) vids.push("");
+  const auds = [...S.audios]; if (!auds.length || auds[auds.length - 1]) auds.push("");
+  $("#vidSlots").innerHTML = vids.map((v, i) => slotHTML("vid", i, v)).join("");
+  $("#audSlots").innerHTML = auds.map((a, i) => slotHTML("aud", i, a)).join("");
+  setText("#picCount", `${S.pictures.filter((p) => p.file).length} ภาพ`);
+  setText("#audCount", `${S.audios.filter(Boolean).length} ไฟล์`);
+  $$(".slot").forEach(bindSlot);
+  $$("#picSlots .slot").forEach((s) => s.classList.toggle("off", !curPreset().refs));
+}
+function setSlot(kind, i, file) {
+  if (kind === "pic") { while (S.pictures.length <= i) S.pictures.push({ file: "", name: "" }); S.pictures[i].file = file; }
+  else { const arr = kind === "vid" ? S.videos : S.audios; arr[i] = file; }
+  tidySlots(); renderSlots(); save();
+}
+function tidySlots() {
+  S.videos = S.videos.filter(Boolean); S.audios = S.audios.filter(Boolean);
+  while (S.pictures.length > 2 && !S.pictures[S.pictures.length - 1].file && !S.pictures[S.pictures.length - 2].file) S.pictures.pop();
+}
+function bindSlot(el) {
+  const kind = el.dataset.kind, i = +el.dataset.i;
+  $("[data-del]", el).onclick = () => {
+    if (kind === "pic") S.pictures.splice(i, 1); else (kind === "vid" ? S.videos : S.audios).splice(i, 1);
+    tidySlots(); renderSlots(); save();
+  };
+  $(".tag", el).onclick = () => insertAtCursor($(".tag", el).dataset.tag + " ");
+  $("[data-pick]", el).onchange = (e) => setSlot(kind, i, e.target.value);
+  const alias = $("[data-alias]", el);
+  if (alias) alias.onchange = () => { S.pictures[i].name = alias.value.replace(/^@/, "").trim(); save(); };
+  const drop = $(".drop", el);
+  drop.onclick = (e) => {
+    if (e.target.tagName === "AUDIO" || e.target.tagName === "VIDEO") return;
+    const inp = document.createElement("input"); inp.type = "file";
+    inp.accept = kind === "pic" ? "image/*" : kind === "vid" ? "video/*" : "audio/*,.wav,.mp3,.flac,.m4a";
+    inp.onchange = () => inp.files[0] && uploadTo(kind, i, inp.files[0]);
+    inp.click();
+  };
+  el.ondragover = (e) => { e.preventDefault(); el.classList.add("drag"); };
+  el.ondragleave = () => el.classList.remove("drag");
+  el.ondrop = (e) => {
+    e.preventDefault(); el.classList.remove("drag");
+    const ref = e.dataTransfer.getData("text/rmb-ref");
+    if (ref && kind === "pic") return setSlot(kind, i, ref);
+    const f = e.dataTransfer.files[0];
+    if (f) uploadTo(kind, i, f);
+  };
+}
+async function uploadFile(file) {
+  const fd = new FormData(); fd.append("file", file, file.name);
+  toast(`⏳ กำลังอัปโหลด ${file.name}${file.type.startsWith("video") ? " (แปลงเป็น 24 fps)" : ""}...`, 60000);
+  const r = await api("api/refs/upload", fd);
+  RMB.state.media = r.media; RMB.state.refmods = r.media.images;
+  renderRefmods();
+  toast(`อัปโหลด ${r.name} ลง refmods/ แล้ว`);
+  return r;
+}
+async function uploadTo(kind, i, file) {
+  try { const r = await uploadFile(file); setSlot(kind, i, r.name); }
+  catch (e) { toast("อัปโหลดไม่สำเร็จ: " + e.message, 6000); }
+}
+$$(".upl input").forEach((inp) => inp.onchange = async () => {
+  const kind = inp.dataset.kind;
+  for (const f of inp.files) {
+    try {
+      const r = await uploadFile(f);
+      if (kind === "image") addPicture(r.name);
+      else if (kind === "video") { S.videos.push(r.name); $("#vidBox").open = true; renderSlots(); save(); }
+      else { S.audios.push(r.name); renderSlots(); save(); }
+    } catch (e) { toast("อัปโหลดไม่สำเร็จ: " + e.message, 6000); }
+  }
+  inp.value = "";
+});
+$("#firstFrame").onchange = (e) => { S.firstFrame = e.target.value; save(); };
+$("#lastFrame").onchange = (e) => { S.lastFrame = e.target.value; save(); };
+
+// ---------------------------------------------------------------- prompt editor
+function insertAtCursor(text) {
+  const ta = activeTextarea && document.body.contains(activeTextarea) && !activeTextarea.closest("[hidden]") ? activeTextarea
+    : S.storyboard ? $$("#shots .prompt").pop() : $("#prompt");
+  if (!ta) return;
+  const a = ta.selectionStart ?? ta.value.length, b = ta.selectionEnd ?? a;
+  ta.value = ta.value.slice(0, a) + text + ta.value.slice(b);
+  ta.focus(); ta.selectionStart = ta.selectionEnd = a + text.length;
+  ta.dispatchEvent(new Event("input"));
+}
+document.addEventListener("focusin", (e) => { if (e.target.matches("#prompt, #shots .prompt")) activeTextarea = e.target; });
+$("#prompt").oninput = (e) => { S.prompt = e.target.value; renderDuration(); updatePromptInfo(); save(); };
+$("#style").oninput = (e) => { S.style = e.target.value; save(); };
+$("#beatBtn").onclick = () => insertAtCursor(" || ");
+$("#clearBtn").onclick = () => {
+  undoText = S.storyboard ? JSON.stringify(S.shots) : S.prompt; $("#undoBtn").disabled = false;
+  if (S.storyboard) { S.shots = [{ seconds: 5, chain: false, prompt: "" }]; renderShots(); } else { S.prompt = ""; $("#prompt").value = ""; }
+  updatePromptInfo(); save();
 };
-
-// ====================================================================== LoRA stacker
-function addLora(l = {}) {
-  const el = $("#tplLora").content.firstElementChild.cloneNode(true);
-  $("#loras").appendChild(el);
-  refreshLoraLists();
-  if (l.file) $(".lname", el).value = l.file;
-  $(".lstr", el).value = l.strength ?? 1;
-  bindSlider(el, ".lstr");
-  $(".lname", el).onchange = saveDraft;
-  $(".x", el).onclick = () => { el.remove(); saveDraft(); };
-  return el;
+$("#undoBtn").onclick = () => {
+  if (undoText == null) return;
+  if (S.storyboard && undoText.startsWith("[")) { S.shots = JSON.parse(undoText); renderShots(); } else { S.prompt = undoText; $("#prompt").value = undoText; }
+  undoText = null; $("#undoBtn").disabled = true; updatePromptInfo(); save();
+};
+$("#storyBtn").onclick = () => {
+  S.storyboard = !S.storyboard;
+  if (S.storyboard && S.prompt.trim() && !S.shots.some((s) => s.prompt.trim())) {
+    const beats = S.prompt.split("||").map((x) => x.trim()).filter(Boolean);
+    S.shots = beats.map((b, i) => ({ seconds: 5, chain: i > 0, prompt: b }));
+  }
+  renderShots(); applyPreset(); save();
+};
+function updatePromptInfo() {
+  const p = curPreset();
+  const text = S.storyboard ? S.shots.map((s) => s.prompt).join(" ") : S.prompt;
+  const tags = (text.match(/<(Picture|Video|Audio) \d+>/g) || []).length;
+  const thai = /[ก-๙]/.test(text);
+  setText("#promptInfo", `${text.length} ตัวอักษร${tags ? ` · ${tags} แท็ก` : ""}${thai ? " · มีภาษาไทย (กด ✨ แปลง)" : ""}${p.refs ? "" : " · โมเดลนี้ไม่ใช้แท็กภาพ"}`);
 }
-$("#addLora").onclick = () => { addLora(); saveDraft(); };
-const loras = () => $$("#loras .lora").map((el) => ({ file: $(".lname", el).value, strength: Number($(".lstr", el).value) })).filter((l) => l.file);
 
-// ====================================================================== shots
-function durations() { return RMB.state?.video?.durations || [3, 4, 5, 8, 10]; }
-function addShot(s = {}, after) {
-  const el = $("#tplShot").content.firstElementChild.cloneNode(true);
-  if (after) after.after(el); else $("#shots").appendChild(el);
-  $(".dur", el).innerHTML = durations().map((d) => `<option value="${d}">${d} วิ</option>`).join("");
-  $(".dur", el).value = s.seconds || 5;
-  $(".chain", el).checked = !!s.chain;
-  $(".th", el).value = s.th || "";
-  $(".prompt", el).value = s.prompt || "";
-  refOptions($(".ff", el), "— ไม่ใช้ —"); refOptions($(".lf", el), "— ไม่ใช้ —");
-  if (s.first_frame) $(".ff", el).value = s.first_frame;
-  if (s.last_frame) $(".lf", el).value = s.last_frame;
-  $(".x", el).onclick = () => { if ($$("#shots .shot").length > 1) { el.remove(); renumber(); } };
-  $(".up", el).onclick = () => { el.previousElementSibling?.before(el); renumber(); };
-  $(".down", el).onclick = () => { el.nextElementSibling?.after(el); renumber(); };
-  $(".tr", el).onclick = (e) => translate(el, e.target);
-  $(".chain", el).onchange = () => { $(".ff", el).disabled = $(".chain", el).checked; saveDraft(); };
-  $$("textarea, select", el).forEach((x) => x.addEventListener("change", saveDraft));
-  renumber();
-  return el;
-}
-function renumber() {
-  const img = ui.mode === "image";
-  $$("#shots .shot").forEach((el, i) => {
-    $(".num", el).textContent = `${img ? "ภาพ" : "ช็อต"} ${i + 1}`;
-    if (i === 0) $(".chain", el).checked = false;
-    $(".ff", el).disabled = $(".chain", el).checked;
+// shots (storyboard)
+function renderShots() {
+  const box = $("#shots"); box.innerHTML = "";
+  const durs = [...(RMB.state?.video?.durations || [3, 4, 5, 6, 8, 10, 12, 15])];
+  S.shots.forEach((s, i) => {
+    const el = $("#tplShot").content.firstElementChild.cloneNode(true);
+    $(".num", el).textContent = `${isImage() ? "ภาพ" : "ช็อต"} ${i + 1}`;
+    $(".dur", el).innerHTML = durs.map((d) => `<option value="${d}">${d} วิ</option>`).join("");
+    $(".dur", el).value = s.seconds; $(".chain", el).checked = !!s.chain && i > 0; $(".prompt", el).value = s.prompt;
+    $(".dur", el).onchange = (e) => { s.seconds = +e.target.value; save(); };
+    $(".chain", el).onchange = (e) => { s.chain = e.target.checked; save(); };
+    $(".prompt", el).oninput = (e) => { s.prompt = e.target.value; updatePromptInfo(); save(); };
+    $(".del", el).onclick = () => { if (S.shots.length > 1) { S.shots.splice(i, 1); renderShots(); save(); } };
+    $(".up", el).onclick = () => { if (i > 0) { [S.shots[i - 1], S.shots[i]] = [S.shots[i], S.shots[i - 1]]; renderShots(); save(); } };
+    $(".down", el).onclick = () => { if (i < S.shots.length - 1) { [S.shots[i + 1], S.shots[i]] = [S.shots[i], S.shots[i + 1]]; renderShots(); save(); } };
+    box.appendChild(el);
   });
-  applyPreset();
-  saveDraft();
+  applyPresetLight();
 }
-$("#addShot").onclick = () => addShot({ chain: curPreset().chain && curPreset().chain !== "none" });
-
-function shots() {
-  return $$("#shots .shot").map((el) => ({
-    seconds: Number($(".dur", el).value), chain: $(".chain", el).checked, th: $(".th", el).value,
-    prompt: $(".prompt", el).value, first_frame: $(".ff", el).value, last_frame: $(".lf", el).value,
-  }));
+function applyPresetLight() {
+  const p = curPreset(), chainable = p.chain && p.chain !== "none";
+  $$("#shots .chainWrap").forEach((w, i) => { w.hidden = isImage() || !chainable; $(".chain", w).disabled = i === 0; });
+  $$("#shots .dur").forEach((d) => (d.hidden = isImage()));
 }
+$("#addShot").onclick = () => { const p = curPreset(); S.shots.push({ seconds: 5, chain: !!(p.chain && p.chain !== "none"), prompt: "" }); renderShots(); save(); };
 
+// Gemini: translate / split
+function refNames() { return S.pictures.filter((p) => p.file).map((p) => p.name || stem(p.file)); }
 async function busy(btn, fn) {
-  const old = btn.textContent; btn.disabled = true; btn.textContent = "⏳ กำลังทำ...";
-  try { return await fn(); } catch (e) { toast(e.message, 6000); } finally { btn.disabled = false; btn.textContent = old; }
+  const old = btn.innerHTML; btn.disabled = true; btn.textContent = "⏳ กำลังทำ...";
+  try { return await fn(); } catch (e) { toast(e.message, 7000); } finally { btn.disabled = false; btn.innerHTML = old; }
 }
-
-async function translate(el, btn) {
-  const text = $(".th", el).value.trim();
-  if (!text) return toast("พิมพ์ข้อความภาษาไทยก่อน");
-  await busy(btn, async () => {
-    const r = await api("api/translate", { text, preset: $("#preset").value, characters: characters().map((c) => c.name), seconds: Number($(".dur", el).value) });
-    $(".prompt", el).value = r.prompt;
-    toast(r.engine === "gemini" ? "✨ เขียน Video Prompt ด้วย Gemini แล้ว" : (r.note || "แปลแบบธรรมดาแล้ว (ใส่ GEMINI_API_KEY เพื่อให้เรียบเรียงตามโมเดล)"), 5000);
-    saveDraft();
-  });
-}
-
+$("#translateBtn").onclick = (e) => busy(e.currentTarget, async () => {
+  const preset = curPreset().key;
+  if (S.storyboard) {
+    undoText = JSON.stringify(S.shots);
+    let n = 0;
+    for (const s of S.shots) {
+      if (!s.prompt.trim()) continue;
+      const r = await api("api/translate", { text: s.prompt, preset, characters: refNames(), seconds: s.seconds });
+      s.prompt = r.prompt; n++;
+    }
+    renderShots(); toast(`แปลง ${n} ช็อตแล้ว`);
+  } else {
+    if (!S.prompt.trim()) return toast("พิมพ์คำบรรยายก่อน");
+    undoText = S.prompt;
+    const r = await api("api/translate", { text: S.prompt, preset, characters: refNames(), seconds: +S.seconds });
+    S.prompt = r.prompt; $("#prompt").value = r.prompt;
+    toast(r.engine === "gemini" ? "✨ เขียน Prompt ด้วย Gemini แล้ว (กด ↶ เพื่อคืนค่า)" : (r.note || "แปลแบบธรรมดาแล้ว (ใส่ GEMINI_API_KEY เพื่อให้เรียบเรียงตามโมเดล)"), 5000);
+  }
+  $("#undoBtn").disabled = false; updatePromptInfo(); save();
+});
 $("#splitBtn").onclick = (e) => {
   if (!RMB.state.ai.enabled) return toast(RMB.state.ai.hint, 6000);
   const script = $("#script").value.trim();
   if (!script) return toast("ใส่สคริปต์ภาษาไทยก่อน");
-  busy(e.target, async () => {
-    const r = await api("api/ai/split", { script, preset: $("#preset").value, characters: characters().map((c) => c.name), shots: Number($("#splitN").value) || null });
-    $("#shots").innerHTML = "";
-    r.shots.forEach((s) => addShot(s));
-    toast(`แตกเป็น ${r.shots.length} ช็อตแล้ว ตรวจและแก้ได้ก่อนกดสร้าง`);
+  busy(e.currentTarget, async () => {
+    const r = await api("api/ai/split", { script, preset: curPreset().key, characters: refNames(), shots: Number($("#splitN").value) || null });
+    undoText = JSON.stringify(S.shots); $("#undoBtn").disabled = false;
+    S.shots = r.shots.map((s) => ({ seconds: s.seconds, chain: s.chain, prompt: s.prompt }));
+    renderShots(); save(); toast(`แตกเป็น ${r.shots.length} ช็อตแล้ว ตรวจและแก้ได้ก่อนเรนเดอร์`);
   });
 };
 
-async function visionPrompt(charEl, btn) {
-  if (!RMB.state.ai.enabled) return toast(RMB.state.ai.hint, 6000);
-  const image = $(".cimg", charEl).value;
-  if (!image) return toast("เลือกภาพก่อน");
-  await busy(btn, async () => {
-    const r = await api("api/ai/image-prompt", { image, name: $(".cname", charEl).value, preset: $("#preset").value });
-    let target = $$("#shots .shot").find((s) => !$(".prompt", s).value.trim());
-    if (!target) target = addShot({});
-    $(".prompt", target).value = r.prompt;
-    if (r.description_th && !$(".th", target).value) $(".th", target).value = r.description_th;
-    target.scrollIntoView({ behavior: "smooth", block: "center" });
-    toast("✨ ใส่ Prompt จากภาพลงช็อตที่ว่างแล้ว");
-    saveDraft();
-  });
-}
+// ====================================================================== right column bindings
+$$("#aspect button").forEach((b) => b.onclick = () => { S.aspect = b.dataset.ar; S.size = ""; renderAspect(); save(); });
+$$("#stageSeg button").forEach((b) => b.onclick = () => { S.stage = b.dataset.stage; applyPreset(); save(); });
+$("#sizeTier").onchange = (e) => { S.tier = e.target.value; S.size = ""; renderAspect(); save(); };
+$("#sizeWH").onchange = (e) => { S.size = e.target.value.trim(); renderAspect(); save(); };
+$("#upscale").onchange = (e) => { S.upscale = e.target.value; applyPreset(); save(); };
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("#durStd button, #durLong button");
+  if (b) { S.seconds = +b.dataset.s; renderDuration(); save(); }
+});
+$$("#attnSeg button").forEach((b) => b.onclick = () => { S.attention = b.dataset.attn; applyPreset(); save(); });
+const bindVal = (sel, key, num) => $(sel).addEventListener("change", (e) => { S[key] = e.target.type === "checkbox" ? e.target.checked : num ? (e.target.value === "" ? "" : +e.target.value) : e.target.value; applyPreset(); save(); });
+bindVal("#precision", "precision"); bindVal("#previewMode", "preview"); bindVal("#turbo", "turbo");
+bindVal("#audioMode", "audioMode"); bindVal("#refSize", "refSize"); bindVal("#steps", "steps"); bindVal("#shift", "shift");
+bindVal("#seed", "seed", true); bindVal("#sampler", "sampler"); bindVal("#scheduler", "scheduler"); bindVal("#crf", "crf");
+bindVal("#jobName", "jobName"); bindVal("#concat", "concat");
+$("#preset").onchange = (e) => { S.presetByMode[S.mode] = e.target.value; applyPreset(); renderSlots(); save(); };
+$$("#modes button").forEach((b) => b.onclick = () => setMode(b.dataset.mode));
+function setMode(m) { S.mode = m; applyUI(); save(); }
+$("#seedDice").onclick = () => { S.seed = Math.floor(Math.random() * 2 ** 31); $("#seed").value = S.seed; save(); };
+$("#seedLock").onclick = () => { S.seedLock = !S.seedLock; if (S.seedLock && (S.seed === -1 || S.seed === "")) $("#seedDice").click(); applyPreset(); save(); toast(S.seedLock ? "🔒 ล็อก seed แล้ว ทุกครั้งใช้ค่าเดิม" : "🔓 ปลดล็อก seed"); };
+$("#freeBtn").onclick = () => api("api/free", {}).then(() => toast("ล้าง VRAM / RAM ของ ComfyUI แล้ว")).catch((e) => toast(e.message, 5000));
 
-// ====================================================================== draft (จำค่าที่กรอกไว้ในเบราว์เซอร์)
-let draftTimer;
-function saveDraft() {
-  clearTimeout(draftTimer);
-  draftTimer = setTimeout(() => {
-    localStorage.rmbDraft = JSON.stringify({ ui, style: $("#style").value, name: $("#jobName").value, turbo: $("#turbo").checked, concat: $("#concat").checked,
-      chars: characters(), loras: loras(), shots: shots(), script: $("#script").value });
-  }, 300);
-}
-["#style", "#jobName", "#turbo", "#concat", "#script"].forEach((s) => $(s).addEventListener("change", saveDraft));
-function loadDraft() {
-  let d = {};
-  try { d = JSON.parse(localStorage.rmbDraft || "{}"); } catch (_) { /* ignore */ }
-  Object.assign(ui, d.ui || {});
-  $("#style").value = d.style || "";
-  $("#jobName").value = d.name || "";
-  $("#script").value = d.script || "";
-  if (d.turbo === false) $("#turbo").checked = false;
-  if (d.concat === false) $("#concat").checked = false;
-  const files = RMB.state.refmods;
-  (d.chars || []).filter((c) => !c.image || files.includes(c.image)).forEach(addChar);
-  if (!d.chars && files.length) addChar({ image: files[0] });
-  (d.loras || []).forEach(addLora);
-  (d.shots?.length ? d.shots : [{ seconds: 5 }]).forEach((s) => addShot(s));
-  syncSeg(); fillPresets();
-}
-
-// ====================================================================== jobs
-$("#go").onclick = async () => {
-  const p = curPreset();
-  const list = shots().filter((s) => s.prompt.trim());
-  if (!list.length) return toast("ใส่ Prompt อย่างน้อย 1 ช็อต (กดแปลไทยก่อนได้)");
-  if (p.missing?.length && !confirm(`Preset นี้ยังขาดไฟล์ ${p.missing.length} ไฟล์ ComfyUI จะแจ้ง error ส่งงานต่อหรือไม่?`)) return;
-  const [width, height] = size();
-  const body = { preset: p.key, name: $("#jobName").value.trim(), seed: $("#seed").value ? Number($("#seed").value) : null,
-    width, height, style: $("#style").value, turbo: $("#turbo").checked, upscale: ui.mode === "image" ? "off" : ui.up,
-    concat: $("#concat").checked, characters: characters(), loras: loras(), shots: list };
+// sampler / scheduler จาก ComfyUI จริง (ผ่าน proxy /comfy)
+async function loadSamplers() {
   try {
-    const job = await api("api/jobs", body);
-    watchJob(job.id);
-    renderJob(job);
-    toast("ส่งงานแล้ว ดูความคืบหน้าได้ที่นี่หรือแท็บ Dashboard");
-  } catch (e) { toast("ส่งงานไม่สำเร็จ: " + e.message, 6000); }
-};
-$("#cancel").onclick = () => RMB.job && api(`api/jobs/${RMB.job.id}/cancel`, {}).then(() => toast("ส่งคำสั่งยกเลิกแล้ว"));
-
-function watchJob(id) {
-  RMB.lastJobId = id;
-  localStorage.rmbJob = id;
-  Live.send({ job: id });
+    const [ks, bs] = await Promise.all([api("comfy/object_info/KSamplerSelect"), api("comfy/object_info/BasicScheduler")]);
+    const samplers = ks.KSamplerSelect.input.required.sampler_name[0], scheds = bs.BasicScheduler.input.required.scheduler[0];
+    $("#sampler").innerHTML = `<option value="">auto (ตามโมเดล)</option>` + samplers.map((x) => `<option>${esc(x)}</option>`).join("");
+    $("#scheduler").innerHTML = `<option value="">auto (ตามโมเดล)</option>` + scheds.map((x) => `<option>${esc(x)}</option>`).join("");
+    $("#sampler").value = S.sampler; $("#scheduler").value = S.scheduler;
+  } catch (_) { /* ComfyUI ยังไม่พร้อม ลองใหม่ตอน tick ถัดไป */ setTimeout(loadSamplers, 15000); }
 }
 
+// ====================================================================== save / favorites / import-export
+let saveTimer;
+function save() { clearTimeout(saveTimer); saveTimer = setTimeout(() => { localStorage.rmbWS = JSON.stringify(S); }, 250); }
+function loadSettings(obj) {
+  S = Object.assign(structuredClone(DEFAULTS), obj || {});
+  S.presetByMode = Object.assign({}, obj?.presetByMode || {});
+  applyUI(); save();
+}
+$("#favSave").onclick = async () => {
+  const name = $("#favName").value.trim();
+  if (!name) { $("#favName").focus(); return toast("ตั้งชื่อ Preset ก่อน แล้วกดเซฟ"); }
+  try { const r = await api("api/favorites", { name, settings: S }); RMB.state.favorites = r.names; await loadState(); toast(`💾 เซฟ "${name}" ลง Drive แล้ว`); }
+  catch (e) { toast(e.message, 5000); }
+};
+$("#favName").onchange = async (e) => {
+  const name = e.target.value.trim();
+  if (!RMB.state.favorites.includes(name)) return;
+  const all = await api("api/favorites");
+  if (all[name]) { loadSettings(all[name].settings); toast(`โหลด Preset "${name}" แล้ว`); }
+};
+$("#favDel").onclick = async () => {
+  const name = $("#favName").value.trim();
+  if (!name || !RMB.state.favorites.includes(name)) return toast("เลือก Preset ที่จะลบก่อน");
+  await api(`api/favorites/${encodeURIComponent(name)}`, undefined, "DELETE");
+  $("#favName").value = ""; await loadState(); toast(`ลบ "${name}" แล้ว`);
+};
+$("#importFile").onchange = async (e) => {
+  const f = e.target.files[0]; if (!f) return;
+  try { const obj = JSON.parse(await f.text()); loadSettings(obj.settings || obj); toast(`โหลดค่าจาก ${f.name} แล้ว`); }
+  catch (err) { toast("ไฟล์ไม่ถูกต้อง: " + err.message, 6000); }
+  e.target.value = "";
+};
+$("#exportBtn").onclick = () => {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([JSON.stringify({ app: "rmb-video-studio", settings: S }, null, 1)], { type: "application/json" }));
+  a.download = `rmb_settings_${new Date().toISOString().slice(0, 10)}.json`; a.click();
+};
+
+// ====================================================================== render (jobs)
+function buildRequest() {
+  const p = curPreset();
+  const [width, height] = size();
+  const pics = S.pictures.filter((x) => x.file);
+  const characters = pics.map((x, i) => ({ name: x.name || `ref${i + 1}`, image: x.file, strength: 1 }));
+  let shots;
+  if (S.storyboard) shots = S.shots.filter((s) => s.prompt.trim()).map((s, i) => ({ ...s, chain: i > 0 && s.chain }));
+  else shots = [{ prompt: S.prompt, seconds: isImage() ? 5 : +S.seconds, chain: false, first_frame: S.firstFrame || undefined, last_frame: S.lastFrame || undefined }];
+  if (!S.storyboard && S.firstFrame && shots[0]) shots[0].first_frame = S.firstFrame;
+  let seed = S.seed === "" ? -1 : +S.seed;
+  return {
+    preset: p.key, name: S.jobName, seed, width, height, style: S.style, turbo: S.turbo,
+    upscale: !isImage() && S.stage === "2" ? S.upscale : "off", concat: S.concat || (!S.storyboard && shots.length === 1),
+    characters, loras: S.loras.filter((l) => l.file), ref_videos: S.videos.filter(Boolean), ref_audios: S.audios.filter(Boolean),
+    shots, render: { precision: S.precision, steps: S.steps, shift: S.shift, attention: S.attention, ref_size: S.refSize,
+      audio_mode: S.audioMode, sampler: S.sampler, scheduler: S.scheduler, crf: S.crf },
+  };
+}
+async function render() {
+  const p = curPreset();
+  const req = buildRequest();
+  if (!req.shots.length || !req.shots.some((s) => s.prompt.trim())) return toast("ใส่ Prompt ก่อนเรนเดอร์");
+  if (/[ก-๙]/.test(req.shots.map((s) => s.prompt).join("")) && !confirm("พรอมต์ยังเป็นภาษาไทย โมเดลเข้าใจภาษาอังกฤษดีกว่า กด ✨ แปลงไทย → Prompt ก่อนไหม?\n\nตกลง = เรนเดอร์ต่อเลย · ยกเลิก = กลับไปแก้")) return;
+  if (p.missing?.length && !confirm(`โมเดลนี้ยังขาดไฟล์ ${p.missing.length} ไฟล์ ComfyUI จะแจ้ง error ส่งงานต่อหรือไม่?`)) return;
+  try {
+    const job = await api("api/jobs", req);
+    if (!S.seedLock) { S.seed = -1; $("#seed").value = -1; }
+    else { S.seed = job.request.seed; $("#seed").value = S.seed; }
+    watchJob(job.id); renderJob(job); save();
+    toast(`ส่งงานแล้ว (${job.shots} ${isImage() ? "ภาพ" : "ช่วง"}) · seed ${job.request.seed}`);
+  } catch (e) { toast("ส่งงานไม่สำเร็จ: " + e.message, 7000); }
+}
+$("#renderBtn").onclick = render;
+$("#stopBtn").onclick = () => RMB.job && api(`api/jobs/${RMB.job.id}/cancel`, {}).then(() => toast("ส่งคำสั่งหยุดแล้ว"));
+function watchJob(id) { RMB.lastJobId = id; localStorage.rmbJob = id; Live.send({ job: id }); }
+
+const STATUS_TH = { queued: "รอคิว", running: "กำลังเรนเดอร์", done: "✅ เสร็จแล้ว", error: "❌ ผิดพลาด", cancelled: "หยุดแล้ว", stopped: "หยุด (Studio รีสตาร์ท)" };
 function renderJob(j) {
+  const prev = RMB.job;
   RMB.job = j;
   const active = j.status === "running" || j.status === "queued";
-  $("#go").disabled = false;
-  $("#cancel").hidden = !active;
-  $("#bar").style.width = (j.progress || 0) + "%";
-  const st = { queued: "รอคิว", running: "กำลังสร้าง", done: "✅ เสร็จ", error: "❌ ผิดพลาด", cancelled: "ยกเลิกแล้ว", stopped: "หยุด (Studio รีสตาร์ท)" }[j.status] || j.status;
-  $("#detail").textContent = `${st} · ${j.progress || 0}% ${j.detail ? "· " + j.detail : ""}${j.error && j.status !== "done" ? " · " + j.error : ""}`;
-  const log = $("#jobLog"), stick = log.scrollTop + log.clientHeight >= log.scrollHeight - 20;
-  log.textContent = (j.log || []).join("\n");
-  if (stick) log.scrollTop = log.scrollHeight;
+  $("#renderBtn").classList.toggle("busy", active);
+  setText($("#renderBtn"), active ? "⏳ กำลังเรนเดอร์" : "🚀 เรนเดอร์");
+  $("#stopBtn").disabled = !active;
+  $("#rLed").className = "led " + (active ? "run" : j.status === "done" ? "ok" : j.status === "error" ? "bad" : "");
+  setText("#rStatus", STATUS_TH[j.status] || j.status);
+  setText("#rDetail", j.status === "error" ? (j.error || "") : (j.detail || ""));
+  setText("#rPct", `${Math.round(j.progress || 0)}%`);
+  $("#rBar").style.width = (j.progress || 0) + "%";
+  setText("#stagePct", `${Math.round(j.progress || 0)}%`);
+  $("#stagePct").hidden = !active;
+  const end = j.finished_at || (RMB.status?.time ?? Date.now() / 1000);
+  if (j.started_at) setText("#rElapsed", fmtClock(end - j.started_at));
+  if (logSrc === "job") renderLog();
+  // ผลลัพธ์
   const key = JSON.stringify([j.id, j.results?.length, j.results?.map((r) => !!r.upscaled), !!j.full]);
-  if ($("#results").dataset.key !== key) {
-    $("#results").dataset.key = key;
-    const media = (f) => /\.(png|jpe?g|webp)$/i.test(f.filename) ? `<img loading="lazy" src="${outUrl(f)}">` : `<video controls preload="metadata" src="${outUrl(f)}"></video>`;
-    let html = j.full ? `<div class="res"><b>🎬 ไฟล์รวม</b> · <a href="${outUrl(j.full)}" download>${esc(j.full.filename)}</a>${media(j.full)}</div>` : "";
-    html += (j.results || []).slice().reverse().map((r) => {
-      const f = r.upscaled || r.file;
-      return `<div class="res"><b>${j.mode === "image" ? "ภาพ" : "ช็อต"} ${r.shot}</b> · seed ${r.seed} · <a href="${outUrl(f)}" download>${esc(f.filename)}</a>${r.upscaled ? ` · <a href="${outUrl(r.file)}" download>ต้นฉบับ</a>` : ""}${media(f)}</div>`;
-    }).join("");
-    $("#results").innerHTML = html;
+  if (key !== RMB._resKey) {
+    RMB._resKey = key;
+    const last = j.full || (j.results?.length ? (j.results[j.results.length - 1].upscaled || j.results[j.results.length - 1].file) : null);
+    if (last && (!active || !previewOn())) showResult(last);
   }
-  if (!active && RMB._wasActive === j.id) loadHistory();
-  RMB._wasActive = active ? j.id : null;
+  if (prev && prev.id === j.id && (prev.status === "running" || prev.status === "queued") && !active) {
+    if (j.status === "done") toast("✅ เรนเดอร์เสร็จ บันทึกลง outputs/ แล้ว");
+    if (j.status === "error") toast("❌ " + (j.error || "เรนเดอร์ไม่ผ่าน") + " · ลองกด 🩺 ใน Live Log", 9000);
+  }
 }
+function previewOn() { return S.preview === "on"; }
 
-async function loadHistory() {
-  try {
-    const list = await api("api/jobs");
-    $("#history").innerHTML = list.length ? list.map((j) => {
-      const opts = Array.from({ length: j.shots }, (_, i) => `<option value="${i + 1}">${i + 1}</option>`).join("");
-      return `<div class="hist" data-id="${j.id}"><span class="badge ${j.status}">${esc(j.status)}</span><b>${esc(j.name)}</b>
-        <span class="muted">${esc(j.preset_label)}</span>
-        <button data-act="open">ดู</button><button data-act="same">↻ Seed เดิม</button><button data-act="new">🎲 Seed ใหม่</button>
-        ${j.shots > 1 ? `<span class="row">ต่อจากช็อต <select class="w80 from">${opts}</select><button data-act="from">▶</button></span>` : ""}</div>`;
-    }).join("") : '<div class="muted">ยังไม่มีงาน</div>';
-  } catch (_) { /* offline */ }
+// ---------------------------------------------------------------- output stage
+function showStage(which) {
+  $("#stageEmpty").hidden = which !== "empty";
+  $("#stagePreview").hidden = which !== "preview";
+  $("#stageImage").hidden = which !== "image";
+  const v = $("#stageVideo");
+  if (which !== "video") { v.hidden = true; if (!v.paused) v.pause(); } else v.hidden = false;
 }
-$("#history").onclick = async (e) => {
+function showResult(f) {
+  const url = outUrl(f);
+  const isImg = /\.(png|jpe?g|webp)$/i.test(f.filename);
+  if (isImg) { $("#stageImage").src = url; showStage("image"); }
+  else { const v = $("#stageVideo"); if (v.dataset.src !== url) { v.dataset.src = url; v.src = url; } showStage("video"); }
+  setText("#stagePath", "outputs/" + [f.subfolder, f.filename].filter(Boolean).join("/"));
+  const d = $("#downloadBtn"); d.href = url; d.download = f.filename; d.hidden = false;
+}
+let previewSeq = 0;
+function updatePreview(st) {
+  const r = st.render || {}, pv = st.preview || {};
+  const active = RMB.job && (RMB.job.status === "running");
+  if (!active || !previewOn() || !pv.seq || pv.seq === previewSeq || document.hidden) return;
+  if (r.prompt_id && pv.prompt_id && pv.prompt_id !== r.prompt_id) return;
+  previewSeq = pv.seq;
+  const img = $("#stagePreview");
+  const tmp = new Image();
+  tmp.onload = () => { img.src = tmp.src; showStage("preview"); };
+  tmp.src = `api/preview?s=${pv.seq}`;
+}
+$("#fullBtn").onclick = () => {
+  const el = $("#stageVideo").hidden ? $("#stage") : $("#stageVideo");
+  (el.requestFullscreen || el.webkitRequestFullscreen || (() => {})).call(el);
+};
+
+// folder / history modal
+function openModal(id) { $(id).hidden = false; }
+$$(".modal").forEach((m) => { m.onclick = (e) => { if (e.target === m || e.target.closest("[data-close]")) m.hidden = true; }; });
+$("#openFolder").onclick = () => { openModal("#folderModal"); loadFolder(); };
+$$("#folderTab button").forEach((b) => b.onclick = () => {
+  $$("#folderTab button").forEach((x) => x.classList.toggle("on", x === b));
+  $("#folderFiles").hidden = b.dataset.tab !== "files"; $("#folderJobs").hidden = b.dataset.tab !== "jobs";
+  if (b.dataset.tab === "jobs") loadHistory();
+});
+async function loadFolder() {
+  try {
+    const r = await api("api/outputs?limit=80");
+    setText("#folderPath", r.dir.replace(RMB.state.work_dir, "WORK_DIR") + "/");
+    $("#folderFiles").innerHTML = r.items.length ? r.items.map((it) => {
+      const url = "api/outputs/" + it.path.split("/").map(encodeURIComponent).join("/");
+      const media = /\.(png|jpe?g|webp)$/i.test(it.path) ? `<img loading="lazy" src="${url}">` : `<video preload="metadata" muted src="${url}#t=0.5"></video>`;
+      return `<figure data-path="${esc(it.path)}">${media}<figcaption>${esc(it.path)} · ${it.size_mb} MB</figcaption></figure>`;
+    }).join("") : '<div class="empty">ยังไม่มีไฟล์ใน outputs/</div>';
+    $$("#folderFiles figure").forEach((fg) => fg.onclick = () => {
+      const parts = fg.dataset.path.split("/"); const filename = parts.pop();
+      showResult({ filename, subfolder: parts.join("/") }); $("#folderModal").hidden = true;
+    });
+  } catch (e) { $("#folderFiles").innerHTML = `<div class="warn">${esc(e.message)}</div>`; }
+}
+async function loadHistory() {
+  const list = await api("api/jobs").catch(() => []);
+  $("#folderJobs").innerHTML = list.length ? list.map((j) => {
+    const opts = Array.from({ length: j.shots }, (_, i) => `<option value="${i + 1}">${i + 1}</option>`).join("");
+    return `<div class="hist" data-id="${j.id}"><span class="st ${j.status}">${esc(STATUS_TH[j.status] || j.status)}</span><b>${esc(j.name)}</b>
+      <span class="muted">${esc(j.preset_label)}</span>
+      <button data-act="open">ดู</button><button data-act="same">↻ Seed เดิม</button><button data-act="new">🎲 Seed ใหม่</button>
+      ${j.shots > 1 ? `<span class="row tight">ต่อจากช่วง <select class="w80 from">${opts}</select><button data-act="from">▶</button></span>` : ""}</div>`;
+  }).join("") : '<div class="muted">ยังไม่มีงาน</div>';
+}
+$("#folderJobs").onclick = async (e) => {
   const b = e.target.closest("button"), row = e.target.closest(".hist");
   if (!b || !row) return;
   const id = row.dataset.id;
   try {
-    if (b.dataset.act === "open") { watchJob(id); renderJob(await api(`api/jobs/${id}`)); return; }
+    if (b.dataset.act === "open") { const j = await api(`api/jobs/${id}`); watchJob(id); RMB._resKey = null; renderJob(j); $("#folderModal").hidden = true; return; }
     const from_shot = b.dataset.act === "from" ? Number($(".from", row).value) : 1;
     const job = await api(`api/jobs/${id}/rerun`, { from_shot, same_seed: b.dataset.act !== "new" });
-    watchJob(job.id); renderJob(job); loadHistory();
-    toast(from_shot > 1 ? `เริ่มใหม่จากช็อต ${from_shot} (ใช้เฟรมสุดท้ายของช็อตก่อนหน้าเดิม)` : "ส่งงานซ้ำแล้ว");
+    watchJob(job.id); renderJob(job); $("#folderModal").hidden = true;
+    toast(from_shot > 1 ? `เริ่มใหม่จากช่วง ${from_shot}` : "ส่งงานซ้ำแล้ว");
   } catch (err) { toast(err.message, 6000); }
 };
 
-// ====================================================================== live connection
+// ====================================================================== Live Log (right column)
+let logSrc = "job", logLevel = "all";
+const comfyLog = { lines: [], seq: 0 };
+function addComfyLog(lines) {
+  if (!lines?.length) return;
+  const fresh = lines.filter((l) => l[0] > comfyLog.seq);
+  if (!fresh.length) return;
+  comfyLog.seq = fresh[fresh.length - 1][0];
+  comfyLog.lines = comfyLog.lines.concat(fresh).slice(-1500);
+  if (logSrc === "comfy") renderLog();
+  window.RMBDash?.renderLog(comfyLog.lines);
+}
+let logCleared = 0;
+function logLines() {
+  if (logSrc === "job") return (RMB.job?.log || []).slice(logCleared).map((t) => [0, /❌|error/i.test(t) ? "error" : /⚠️/.test(t) ? "warn" : /✅|💾/.test(t) ? "good" : "info", t]);
+  return comfyLog.lines.filter((l) => l[0] > logCleared && (logLevel === "all" || l[1] === "error" || (logLevel === "warn" && l[1] === "warn")));
+}
+let logRaf = 0;
+function renderLog() {
+  if (logRaf) return;
+  logRaf = requestAnimationFrame(() => {
+    logRaf = 0;
+    const el = $("#liveLog"), stick = el.scrollTop + el.clientHeight >= el.scrollHeight - 24;
+    const lines = logLines().slice(-500);
+    el.innerHTML = lines.length ? lines.map((l) => `<span class="${l[1] === "error" ? "e" : l[1] === "warn" ? "w" : l[1] === "good" ? "g" : ""}">${esc(l[2])}</span>`).join("\n") : "&gt; ยังไม่มีบันทึก";
+    if (stick) el.scrollTop = el.scrollHeight;
+  });
+}
+$$("#logSrc button").forEach((b) => b.onclick = () => {
+  logSrc = b.dataset.src; logCleared = 0;
+  $$("#logSrc button").forEach((x) => x.classList.toggle("on", x === b));
+  $("#logLevel").hidden = logSrc !== "comfy"; renderLog();
+});
+$$("#logLevel button").forEach((b) => b.onclick = () => { logLevel = b.dataset.lv; $$("#logLevel button").forEach((x) => x.classList.toggle("on", x === b)); renderLog(); });
+$("#copyLog").onclick = () => copyText(logLines().map((l) => l[2]).join("\n")).then(() => toast("คัดลอก Log แล้ว"));
+$("#clearLog").onclick = () => { logCleared = logSrc === "job" ? (RMB.job?.log || []).length : comfyLog.seq; $("#diagBox").hidden = true; renderLog(); };
+$("#diagnose").onclick = (e) => {
+  if (!RMB.state.ai.enabled) return toast(RMB.state.ai.hint, 6000);
+  busy(e.currentTarget, async () => {
+    const box = $("#diagBox"); box.hidden = false; box.textContent = "🩺 กำลังให้ Gemini อ่าน Log (ตัด path และ token ออกก่อนส่ง)...";
+    const r = await api("api/ai/diagnose", { job_id: RMB.job?.id });
+    box.textContent = r.answer + `\n\n— ส่ง Log ไป ${r.lines_sent} บรรทัด`;
+  });
+};
+
+// ====================================================================== live connection (/ws/live + fallback)
 const Live = {
-  ws: null, retry: 0, polling: null, seq: 0, pending: null,
+  ws: null, retry: 0, polling: null, pending: null,
   connect() {
-    const url = new URL("ws/live", location.href);
-    url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
-    let ws;
-    try { ws = new WebSocket(url); } catch (_) { return this.fallback(); }
+    const url = new URL("ws/live", location.href); url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
+    let ws; try { ws = new WebSocket(url); } catch (_) { return this.fallback(); }
     this.ws = ws;
     ws.onopen = () => { this.retry = 0; this.stopPolling(); if (RMB.lastJobId) this.send({ job: RMB.lastJobId }); };
-    ws.onmessage = (e) => { try { this.handle(JSON.parse(e.data)); } catch (err) { console.error(err); } };
-    ws.onclose = () => {
-      this.ws = null;
-      this.fallback();
-      const wait = Math.min(15000, 1000 * 2 ** this.retry++);
-      setTimeout(() => this.connect(), wait);
-    };
+    ws.onmessage = (e) => { try { this.queue(JSON.parse(e.data)); } catch (err) { console.error(err); } };
+    ws.onclose = () => { this.ws = null; this.fallback(); setTimeout(() => this.connect(), Math.min(15000, 1000 * 2 ** this.retry++)); };
   },
   send(obj) { this.pending = obj; if (this.ws?.readyState === 1) this.ws.send(JSON.stringify(obj)); },
+  _msg: null, _raf: 0,
+  queue(m) { // รวมข้อความเป็นเฟรมเดียว (requestAnimationFrame) ลดงานวาดหน้าจอ
+    if (m.log) addComfyLog(m.log);
+    this._msg = m;
+    if (!this._raf) this._raf = requestAnimationFrame(() => { this._raf = 0; this.handle(this._msg); });
+  },
   handle(m) {
-    if (m.status) { RMB.status = m.status; RMB.tickHandlers.forEach((f) => f(m.status)); }
-    if (m.log) LogPanel.add(m.log);
+    if (m.status) { RMB.status = m.status; RMB.tickHandlers.forEach((f) => f(m.status)); updatePreview(m.status); tickRender(m.status); }
     if (m.job) renderJob(m.job);
   },
   fallback() {
     if (this.polling) return;
     const tick = async () => {
+      if (document.hidden) return;
       try {
         const st = await api("api/system-status");
-        const lg = await api(`api/logs?since=${LogPanel.seq}`);
+        const lg = await api(`api/logs?since=${comfyLog.seq}`);
         const m = { status: st, log: lg.lines };
         if (RMB.lastJobId) m.job = await api(`api/jobs/${RMB.lastJobId}`).catch(() => null);
-        this.handle(m);
+        this.queue(m);
       } catch (_) { RMB.tickHandlers.forEach((f) => f(null)); }
     };
-    tick();
-    this.polling = setInterval(tick, 2000);
+    tick(); this.polling = setInterval(tick, 2000);
   },
   stopPolling() { clearInterval(this.polling); this.polling = null; },
 };
 RMB.Live = Live;
-
-// ====================================================================== bottom panel: logs + models
-const LogPanel = {
-  lines: [], seq: 0, level: "all",
-  add(lines) {
-    if (!lines?.length) return;
-    const fresh = lines.filter((l) => l[0] > this.seq);
-    if (!fresh.length) return;
-    this.seq = fresh[fresh.length - 1][0];
-    this.lines = this.lines.concat(fresh).slice(-1500);
-    this.render();
-  },
-  visible() {
-    return this.lines.filter((l) => this.level === "all" || l[1] === "error" || (this.level === "warn" && l[1] === "warn"));
-  },
-  render() {
-    const el = $("#liveLog"), stick = el.scrollTop + el.clientHeight >= el.scrollHeight - 20;
-    el.innerHTML = this.visible().slice(-600).map((l) => `<span class="${l[1] === "error" ? "e" : l[1] === "warn" ? "w" : ""}">${esc(l[2])}</span>`).join("\n");
-    if (stick) el.scrollTop = el.scrollHeight;
-  },
-};
-$$("#logFilter button").forEach((b) => b.onclick = () => {
-  LogPanel.level = b.dataset.lv;
-  $$("#logFilter button").forEach((x) => x.classList.toggle("on", x === b));
-  LogPanel.render();
-});
-$("#copyLog").onclick = () => copyText(LogPanel.visible().map((l) => l[2]).join("\n")).then(() => toast("คัดลอก Log แล้ว"));
-$("#diagnose").onclick = (e) => {
-  if (!RMB.state.ai.enabled) return toast(RMB.state.ai.hint, 6000);
-  busy(e.target, async () => {
-    const box = $("#diagBox");
-    box.hidden = false; box.textContent = "🩺 กำลังให้ Gemini อ่าน Log (ตัด path และ token ออกก่อนส่ง)...";
-    const r = await api("api/ai/diagnose", { job_id: RMB.job?.id });
-    box.textContent = r.answer + `\n\n— ส่ง Log ไป ${r.lines_sent} บรรทัด`;
-  }).catch(() => {});
-};
-
-function setPanel(open) {
-  $("#panel").classList.toggle("collapsed", !open);
-  document.body.classList.toggle("panel-open", open);
-  $("#panelToggle").textContent = open ? "▼" : "▲";
-  localStorage.rmbPanel = open ? "1" : "";
-  if (open) LogPanel.render();
+function tickRender(st) {
+  const r = st.render || {};
+  setText("#rSpeed", r.s_per_it ? r.s_per_it.toFixed(2) : "--");
+  setText("#rEta", r.eta_s != null ? fmtClock(r.eta_s) : "--");
+  if (RMB.job?.started_at && (RMB.job.status === "running")) setText("#rElapsed", fmtClock(st.time - RMB.job.started_at));
 }
-$("#panelToggle").onclick = () => setPanel($("#panel").classList.contains("collapsed"));
-$$(".ptab").forEach((b) => b.onclick = () => {
-  $$(".ptab").forEach((x) => x.classList.toggle("on", x === b));
-  $$("[data-pbody]").forEach((x) => x.hidden = x.dataset.pbody !== b.dataset.ptab);
-  setPanel(true);
-  if (b.dataset.ptab === "models") window.RMBDash?.loadModels();
+
+// ====================================================================== header actions
+function setTheme(t) { document.documentElement.dataset.theme = t; localStorage.rmbTheme = t; setText("#themeBtn", t === "dark" ? "🌙" : "☀️"); $("meta[name=theme-color]").content = t === "dark" ? "#0b0d14" : "#eef1f7"; }
+$("#themeBtn").onclick = () => setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
+setTheme(document.documentElement.dataset.theme || "dark");
+$("#dashBtn").onclick = () => setView($("#dashboard").hidden ? "dashboard" : "studio");
+function setView(v) {
+  $("#dashboard").hidden = v !== "dashboard"; $("#workstation").hidden = v === "dashboard";
+  $("#dashBtn").classList.toggle("restart", v === "dashboard"); localStorage.rmbView = v;
+  if (v === "dashboard") window.RMBDash?.loadModels();
+}
+$("#settingsBtn").onclick = () => {
+  const s = RMB.state, st = RMB.status;
+  setText("#setAi", s.ai.enabled ? `เปิด · ${s.ai.model}` : "ปิด (ไม่มี GEMINI_API_KEY)");
+  setText("#setHook", s.webhook === "off" ? "ปิด" : s.webhook);
+  setText("#setTunnel", st?.tunnel_url || location.origin);
+  setText("#setWork", s.work_dir);
+  openModal("#settingsModal");
+};
+$("#copyTunnel").onclick = () => copyText($("#setTunnel").textContent).then(() => toast("คัดลอกลิงก์แล้ว"));
+document.addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); render(); }
+  else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); $("#favSave").click(); }
+  else if (e.altKey && ["1", "2", "3"].includes(e.key)) { e.preventDefault(); setMode(["ref2va", "fl2va", "image"][+e.key - 1]); }
+  else if (e.key === "Escape") $$(".modal").forEach((m) => (m.hidden = true));
 });
-setPanel(!!localStorage.rmbPanel);
 
 // ====================================================================== boot
 (async function boot() {
   try {
     await loadState();
-    loadDraft();
+    let saved = {}; try { saved = JSON.parse(localStorage.rmbWS || "{}"); } catch (_) { /* ignore */ }
+    S = Object.assign(structuredClone(DEFAULTS), saved);
+    applyUI();
   } catch (e) {
-    $("#banner").hidden = false;
-    $("#banner").textContent = "เชื่อมต่อ Studio server ไม่ได้: " + e.message;
+    $("#banner").hidden = false; $("#banner").textContent = "เชื่อมต่อ Studio server ไม่ได้: " + e.message;
   }
-  loadHistory();
+  if (localStorage.rmbView === "dashboard") setView("dashboard");
   RMB.lastJobId = localStorage.rmbJob || null;
   if (RMB.lastJobId) api(`api/jobs/${RMB.lastJobId}`).then(renderJob).catch(() => { RMB.lastJobId = null; });
+  else api("api/outputs?limit=1").then((r) => { if (r.items[0]) { const p = r.items[0].path.split("/"); const filename = p.pop(); showResult({ filename, subfolder: p.join("/") }); } }).catch(() => {});
   Live.connect();
-  setInterval(() => loadState().catch(() => {}), 60000);   // รีเฟรชรายชื่อไฟล์ใน refmods / loras ทุก 1 นาที
+  loadSamplers();
+  setInterval(() => { if (!document.hidden) loadState().then(() => renderSlots()).catch(() => {}); }, 60000);
 })();

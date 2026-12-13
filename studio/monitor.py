@@ -41,7 +41,7 @@ class Monitor:
         self.local_disk = local_disk if os.path.isdir(local_disk) else "/"
         self.gpu = {"available": False, "name": None, "vram_used_gb": 0, "vram_total_gb": 0, "load": 0, "temp_c": None}
         self.gpu_history = collections.deque(maxlen=60)   # (t, load%, vram%)
-        self.system = {"ram_percent": 0, "ram_used_gb": 0, "ram_total_gb": 0,
+        self.system = {"cpu_percent": 0, "ram_percent": 0, "ram_used_gb": 0, "ram_total_gb": 0,
                        "disk_percent": 0, "disk_free_gb": 0, "disk_total_gb": 0}
         self.ram_history = collections.deque(maxlen=60)
         self.drive = {"mounted": False, "ok": False, "latency_ms": None, "free_gb": None, "total_gb": None,
@@ -101,6 +101,7 @@ class Monitor:
             try:
                 if psutil:
                     vm = psutil.virtual_memory()
+                    self.system["cpu_percent"] = round(psutil.cpu_percent(interval=None), 1)
                     self.system.update(ram_percent=vm.percent, ram_used_gb=round((vm.total - vm.available) / 1024**3, 1),
                                        ram_total_gb=round(vm.total / 1024**3, 1))
                     self.ram_history.append((round(time.time()), round(vm.percent)))

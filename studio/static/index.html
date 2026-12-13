@@ -1,144 +1,309 @@
 <!DOCTYPE html>
-<html lang="th">
+<html lang="th" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0b0d14">
 <title>RMB Video Studio</title>
+<script>document.documentElement.dataset.theme = localStorage.rmbTheme || "dark";</script>
 <link rel="stylesheet" href="static/style.css">
 </head>
 <body>
 <div class="bg-glow"></div>
 
-<!-- ================= Top Status Bar ================= -->
+<!-- ======================= Top Header Bar ======================= -->
 <header class="topbar glass">
-  <div class="brand">🎬 <b>RMB</b><span class="hide-sm"> Video Studio</span></div>
-  <nav class="views">
-    <button data-view="studio" class="on">Studio</button>
-    <button data-view="dashboard">Dashboard</button>
+  <div class="brand">
+    <div class="logo">R</div>
+    <div class="brand-text">
+      <b>RMB Video Studio</b>
+      <small id="brandSub" class="muted">กำลังโหลด...</small>
+    </div>
+  </div>
+  <nav class="modes" id="modes">
+    <button data-mode="ref2va" class="on">✨ Ref2VA</button>
+    <button data-mode="fl2va">🎞️ FL2VA / T2V</button>
+    <button data-mode="image">🖼️ Image</button>
   </nav>
-  <div class="pills">
-    <span class="pill" id="pillGpu" title="GPU"><i class="led"></i><span>GPU</span></span>
-    <span class="pill" id="pillComfy" title="ComfyUI API 127.0.0.1:8188"><i class="led"></i><span>ComfyUI</span></span>
-    <span class="pill" id="pillDrive" title="Google Drive"><i class="led"></i><span>Drive</span></span>
-    <span class="pill mono" id="uptime" title="Session Uptime">⏱ --:--:--</span>
-    <span class="pill mono hide-sm" id="gitInfo" title="Git commit">git ·</span>
-    <button class="pill btn" id="gitPull" title="ดึงโค้ดล่าสุดจาก GitHub">⟳ Sync</button>
-    <a class="pill btn" href="comfy/" target="_blank" rel="noopener" title="เปิดหน้า ComfyUI เต็ม">ComfyUI ↗</a>
+  <div class="hdr-right">
+    <span class="pill" id="pillGpu"><i class="led"></i><span>GPU</span></span>
+    <span class="pill" id="pillComfy"><i class="led"></i><span>ComfyUI</span></span>
+    <span class="pill" id="pillDrive"><i class="led"></i><span>Drive</span></span>
+    <button class="pill btn" id="gitPull" title="ดึงโค้ดล่าสุดจาก GitHub แล้วโหลด registry / workflow ใหม่">⟳ Sync</button>
+    <label class="pill btn" title="โหลดค่าที่ตั้งไว้จากไฟล์ .json (Export ได้จากเมนูตั้งค่า)">📂 <span class="hide-md">โหลดค่าจากไฟล์</span><input type="file" id="importFile" accept=".json,application/json" hidden></label>
+    <button class="pill btn" id="themeBtn" title="สลับธีม สว่าง / มืด">🌙</button>
+    <button class="pill btn" id="dashBtn" title="Dashboard สถานะเครื่อง">📊</button>
+    <button class="pill btn icon" id="settingsBtn" title="ตั้งค่า">⚙</button>
   </div>
 </header>
 <div id="banner" class="banner" hidden></div>
 
-<!-- ================= STUDIO ================= -->
-<main id="view-studio" class="view">
-  <div class="studio-head">
-    <nav class="seg modes" id="modes">
-      <button data-mode="ref2va" class="on">✨ Ref2VA</button>
-      <button data-mode="fl2va">🎞️ FL2VA / T2V</button>
-      <button data-mode="image">🖼️ Image</button>
-    </nav>
-    <label class="preset">Preset <select id="preset"></select></label>
-    <span id="presetWarn" class="warn small"></span>
-  </div>
-
-  <div class="grid3">
-    <!-- ---- Characters & LoRA ---- -->
-    <section class="card glass">
-      <h2>👤 Character &amp; RefMod <small class="muted">refmods/</small></h2>
-      <p class="hint" id="refHint">เลือกภาพ Character Sheet แล้วเรียกใน Prompt ด้วย <code>@ชื่อ</code></p>
-      <div id="chars"></div>
-      <div id="refEmpty" class="empty" hidden>
-        ยังไม่มีภาพใน <code>refmods/</code><br>อัปโหลดภาพ Character Sheet (.png/.jpg) ได้จากปุ่มด้านล่าง หรือวางไฟล์ลงโฟลเดอร์นี้บน Google Drive
+<!-- ======================= Workstation (3 columns) ======================= -->
+<main id="workstation" class="ws">
+  <!-- ---------------- LEFT: assets, models & references ---------------- -->
+  <section class="col col-left">
+    <div class="card">
+      <div class="card-h"><span class="dot"></span>⭐ Preset ค่าที่ชอบ <span class="badge" id="favCount">0 รายการ</span></div>
+      <div class="row">
+        <input id="favName" list="favList" placeholder="เลือกหรือตั้งชื่อ Preset...">
+        <datalist id="favList"></datalist>
+        <button id="favSave" class="ok-btn" title="บันทึกค่าทั้งหมดตอนนี้ลง Drive">💾 เซฟ</button>
+        <button id="favDel" class="danger-btn sq" title="ลบ Preset นี้">🗑</button>
       </div>
-      <div class="row wrap">
-        <button id="addChar" class="ghost">+ เพิ่มตัวละคร</button>
-        <label class="ghost upload">⬆ อัปโหลดภาพ<input type="file" id="upload" accept="image/*" hidden></label>
-      </div>
-      <details class="gallery"><summary>ภาพทั้งหมดใน refmods/ (<span id="refCount">0</span>)</summary><div id="refGallery"></div></details>
+    </div>
 
-      <h2>🧩 LoRA Stacker</h2>
-      <label class="check" id="turboWrap"><input type="checkbox" id="turbo" checked> LoRA เร่งสปีดของ Preset (Turbo)</label>
+    <div class="card">
+      <div class="card-h"><span class="dot"></span>โมเดลหลัก (Checkpoint) <span class="badge" id="modelCount">0 โมเดล</span></div>
+      <select id="preset"></select>
+      <div class="warn small" id="presetWarn"></div>
+      <div class="grid2">
+        <label class="lbl">ความแม่นยำ (Precision)
+          <select id="precision">
+            <option value="auto">auto ตามไฟล์</option>
+            <option value="fp8_e4m3fn">fp8_e4m3fn</option>
+            <option value="fp8_e4m3fn_fast">fp8_e4m3fn_fast</option>
+            <option value="fp8_e5m2">fp8_e5m2</option>
+          </select>
+        </label>
+        <label class="lbl">พรีวิวด่วน
+          <select id="previewMode">
+            <option value="on">เปิด ภาพสดระหว่างเรนเดอร์</option>
+            <option value="off">ปิด</option>
+          </select>
+        </label>
+      </div>
+      <label class="check" id="turboWrap"><input type="checkbox" id="turbo" checked> LoRA เร่งสปีดของโมเดล (Turbo)</label>
+    </div>
+
+    <div class="card">
+      <div class="card-h"><span class="dot"></span>รายการ LoRA <span class="badge" id="loraCount">0 ไฟล์</span><span class="sp"></span><button id="addLora" class="ok-btn sm">+ เพิ่ม LoRA</button></div>
+      <div class="lora-head small muted"><span>ไฟล์ LoRA</span><span>ความแรง</span></div>
       <div id="loras"></div>
-      <button id="addLora" class="ghost">+ เพิ่ม LoRA</button>
-    </section>
+    </div>
 
-    <!-- ---- Storyboard ---- -->
-    <section class="card glass">
-      <h2 id="storyTitle">🎬 Multi-Shot Storyboard</h2>
-      <label class="block">สไตล์รวม (ใส่หน้า prompt ทุกช็อต)
-        <input id="style" placeholder="เช่น Cinematic live-action, soft natural light, 35mm film grain">
-      </label>
-      <details class="ai-box" id="splitBox">
-        <summary>✨ แตกสคริปต์ภาษาไทยเป็นหลายช็อต <span class="ai-tag">Gemini</span></summary>
-        <textarea id="script" rows="4" placeholder="เล่าเรื่องทั้งฉากเป็นภาษาไทย เช่น @tine00 เดินออกจากบ้านตอนเช้า เจอ @cat00 นั่งรออยู่หน้าประตู..."></textarea>
-        <div class="row"><label class="small">จำนวนช็อต <input id="splitN" type="number" min="1" max="12" placeholder="อัตโนมัติ" class="w80"></label>
-          <span class="spacer"></span><button id="splitBtn" class="ai">✨ แตกเป็นช็อต</button></div>
+    <details class="card" id="refmodBox">
+      <summary class="card-h"><span class="dot"></span>RefMod ตัวละคร <span class="badge" id="refmodCount">0</span><span class="sp"></span><span class="chev">▾ ขยาย</span></summary>
+      <p class="hint">คลิกภาพเพื่อใส่ในช่องภาพอ้างอิงถัดไป หรือลากไปวางบนช่องที่ต้องการ</p>
+      <div id="refmodGrid" class="thumbs"></div>
+      <div id="refmodEmpty" class="empty" hidden>ยังไม่มีภาพใน <code>refmods/</code><br>วางภาพ Character Sheet ลงโฟลเดอร์นี้บน Drive หรือกด <b>+ ภาพ</b> ด้านล่าง</div>
+    </details>
+
+    <div class="card" id="refCard">
+      <div class="card-h"><span class="dot"></span>ไฟล์อ้างอิง <small class="muted">(ลากวาง / คลิกเลือก)</small></div>
+      <div class="row wrap gap">
+        <label class="ok-btn sm upl">+ ภาพ<input type="file" accept="image/*" data-kind="image" multiple hidden></label>
+        <label class="ok-btn sm upl" id="addVideoBtn">+ วิดีโอ<input type="file" accept="video/*" data-kind="video" hidden></label>
+        <label class="ok-btn sm upl" id="addAudioBtn">+ เสียง<input type="file" accept="audio/*,.wav,.mp3,.flac,.m4a" data-kind="audio" hidden></label>
+      </div>
+      <div class="note small" id="refNote"></div>
+
+      <div class="sub-h">🖼 ภาพอ้างอิง <code>&lt;Picture 1..N&gt;</code><span class="sp"></span><span class="muted small" id="picCount">0 ช่อง</span></div>
+      <div id="picSlots" class="slots"></div>
+
+      <details id="vidBox" class="sub">
+        <summary class="sub-h">🎬 วิดีโออ้างอิง <code>&lt;Video 1..N&gt;</code><span class="sp"></span><span class="chev">▾ ขยาย</span></summary>
+        <p class="hint">แปลงเป็น 24 fps ยาวไม่เกิน 15 วินาทีให้อัตโนมัติตอนอัปโหลด</p>
+        <div id="vidSlots" class="slots one"></div>
       </details>
-      <div id="shots"></div>
-      <button id="addShot" class="ghost">+ เพิ่มช็อต</button>
-    </section>
 
-    <!-- ---- Output ---- -->
-    <section class="card glass">
-      <h2>📐 Aspect Ratio</h2>
-      <div class="seg" id="aspect"><button data-ar="16:9" class="on">16:9</button><button data-ar="9:16">9:16</button><button data-ar="21:9">21:9</button></div>
-      <div class="seg small" id="quality"><button data-q="standard" class="on">มาตรฐาน</button><button data-q="high">สูง</button></div>
-      <div class="small">ขนาด <b id="sizeText">864 × 480</b> <span class="muted">แนะนำสำหรับ L4 24GB</span></div>
-
-      <div id="upWrap">
-        <h2>🔍 Post-Upscale</h2>
-        <div class="seg" id="upscale"></div>
-        <p class="hint" id="upWarn"></p>
+      <div id="audBox">
+        <div class="sub-h">🔊 เสียงอ้างอิง <code>&lt;Audio 1..N&gt;</code><span class="sp"></span><span class="muted small" id="audCount">0 ช่อง</span></div>
+        <div id="audSlots" class="slots one"></div>
       </div>
 
-      <h2>⚙️ งาน</h2>
-      <label class="block">ชื่องาน (ตั้งชื่อไฟล์) <input id="jobName" placeholder="rmb"></label>
-      <label class="block">Seed (ว่าง = สุ่ม) <input id="seed" type="number" min="0"></label>
-      <label class="check"><input type="checkbox" id="concat" checked> ต่อทุกช็อตเป็นไฟล์เดียว (_FULL.mp4)</label>
-      <button id="go" class="primary">▶ สร้าง</button>
-      <button id="cancel" class="ghost danger" hidden>■ ยกเลิก</button>
+      <div id="frameBox" hidden>
+        <div class="sub-h">🎞 เฟรมแรก / เฟรมสุดท้าย</div>
+        <div class="grid2">
+          <label class="lbl">เฟรมแรก<select id="firstFrame"></select></label>
+          <label class="lbl" id="lastFrameWrap">เฟรมสุดท้าย<select id="lastFrame"></select></label>
+        </div>
+      </div>
+    </div>
+  </section>
 
-      <div class="progress"><div id="bar"></div></div>
-      <div class="small muted" id="detail">พร้อม</div>
-      <pre id="jobLog" class="log short"></pre>
+  <!-- ---------------- CENTER: output stage, render bar & prompt ---------------- -->
+  <section class="col col-center">
+    <div class="card stage-card">
+      <div class="card-h"><span class="dot"></span>แสดงผลลัพธ์ล่าสุด (Output Stage)<span class="sp"></span><span class="badge mono" id="resBadge">864 × 480</span></div>
+      <div class="stage" id="stage">
+        <div class="stage-empty" id="stageEmpty">
+          <div class="spark">✨</div>
+          <b>พร้อมสร้างวิดีโอ เสียง และภาพนิ่งความละเอียดสูง</b>
+          <span class="muted">เลือกโมเดล ใส่ Prompt ด้านล่าง แล้วกด <b>เรนเดอร์</b> (Ctrl + Enter)</span>
+        </div>
+        <img id="stagePreview" alt="" hidden>
+        <video id="stageVideo" controls playsinline hidden></video>
+        <img id="stageImage" alt="" hidden>
+        <div class="stage-pct" id="stagePct" hidden>0%</div>
+      </div>
+      <div class="stage-bar">
+        <span class="mono path" id="stagePath">outputs/</span>
+        <span class="sp"></span>
+        <button id="openFolder" class="sm">📁 โฟลเดอร์</button>
+        <a id="openDrive" class="btnlike sm" href="https://drive.google.com/drive/my-drive" target="_blank" rel="noopener">☁ Drive</a>
+        <a id="downloadBtn" class="btnlike sm" download hidden>⬇ ดาวน์โหลด</a>
+        <button id="fullBtn" class="sm">⛶ เต็มจอ</button>
+      </div>
+    </div>
 
-      <h3>ผลลัพธ์ <small class="muted">บันทึกลง <span id="outDir">outputs/</span> อัตโนมัติ</small></h3>
-      <div id="results"></div>
-      <details class="history"><summary>ประวัติงาน</summary><div id="history"></div></details>
-    </section>
-  </div>
+    <div class="card renderbar">
+      <div class="row">
+        <span class="led" id="rLed"></span><b id="rStatus">พร้อมเรนเดอร์</b>
+        <span class="muted small" id="rDetail"></span>
+        <span class="sp"></span>
+        <span class="pct mono" id="rPct">0%</span>
+        <button id="renderBtn" class="primary">🚀 เรนเดอร์</button>
+        <button id="stopBtn" class="danger-btn" disabled>■ หยุด</button>
+      </div>
+      <div class="progress"><div id="rBar"></div></div>
+      <div class="row small muted">
+        <span>⏱ ใช้ไปแล้ว <b class="mono" id="rElapsed">00:00</b></span>
+        <span>· ETA <b class="mono" id="rEta">--</b></span>
+        <span class="sp"></span>
+        <span>⚡ <b class="mono" id="rSpeed">--</b> วิ/สเต็ป</span>
+      </div>
+    </div>
+
+    <div class="card prompt-card">
+      <div class="card-h"><span class="dot"></span>คำสั่งบรรยาย (Prompt)</div>
+      <div class="row wrap gap toolbar">
+        <button id="storyBtn" class="sm" title="สลับโหมดช็อตเดียว / หลายช็อต">🎬 หลายช็อต (Storyboard)</button>
+        <button id="beatBtn" class="sm" title="แทรกตัวคั่นจังหวะสำหรับคลิปยาว 20–60 วินาที">＋ คั่นจังหวะ ||</button>
+        <button id="translateBtn" class="ai sm">✨ แปลงไทย → Prompt</button>
+        <button id="undoBtn" class="sm" title="คืนข้อความก่อนแปล" disabled>↶</button>
+        <button id="clearBtn" class="sm">ล้าง</button>
+        <span class="sp"></span>
+        <span class="small muted" id="promptInfo"></span>
+      </div>
+      <div id="singleBox">
+        <textarea id="prompt" rows="9" placeholder="พิมพ์บรรยายเป็นภาษาไทย เช่น &lt;Picture 1&gt; หญิงสาวยืนในร้านกาแฟ พูดว่า &quot;สวัสดีค่ะ&quot; กล้องค่อย ๆ ดันเข้า แล้วกด ✨ แปลงไทย → Prompt&#10;คลิปยาว 20–60 วินาที: กด ＋ คั่นจังหวะ || เพื่อแบ่งบทพูดแต่ละช่วง"></textarea>
+      </div>
+      <div id="storyBox" hidden>
+        <details class="ai-box" id="splitBox">
+          <summary>✨ แตกสคริปต์ภาษาไทยเป็นหลายช็อต <span class="ai-tag">Gemini</span></summary>
+          <textarea id="script" rows="3" placeholder="เล่าเรื่องทั้งฉากเป็นภาษาไทย"></textarea>
+          <div class="row"><label class="small">จำนวนช็อต <input id="splitN" type="number" min="1" max="12" placeholder="อัตโนมัติ" class="w80"></label><span class="sp"></span><button id="splitBtn" class="ai sm">✨ แตกเป็นช็อต</button></div>
+        </details>
+        <div id="shots"></div>
+        <button id="addShot" class="sm">+ เพิ่มช็อต</button>
+      </div>
+      <details class="sub">
+        <summary class="small muted">สไตล์รวม (ใส่หน้า prompt ทุกช็อต)</summary>
+        <input id="style" placeholder="เช่น Cinematic live-action, soft natural light, 35mm film grain">
+      </details>
+    </div>
+  </section>
+
+  <!-- ---------------- RIGHT: aspect, duration, params & log ---------------- -->
+  <section class="col col-right">
+    <div class="card">
+      <div class="card-h"><span class="dot"></span>แนวภาพ &amp; ความละเอียด</div>
+      <div class="aspects" id="aspect">
+        <button data-ar="9:16"><i class="ar ar916"></i><b>9:16</b><small>Portrait</small></button>
+        <button data-ar="16:9" class="on"><i class="ar ar169"></i><b>16:9</b><small>Landscape</small></button>
+        <button data-ar="21:9"><i class="ar ar219"></i><b>21:9</b><small>Ultrawide</small></button>
+      </div>
+      <div class="lbl">โหมดเรนเดอร์ความละเอียด (Render Stage)</div>
+      <div class="seg" id="stageSeg"><button data-stage="1" class="on">1 ขั้นตอน</button><button data-stage="2">2 ขั้นตอน · อัพสเกล</button></div>
+      <div class="grid2">
+        <label class="lbl">ขนาดแนะนำ<select id="sizeTier"></select></label>
+        <label class="lbl">ขนาดสั่งเรนเดอร์ (WxH)<input id="sizeWH" class="mono" placeholder="864x480"></label>
+      </div>
+      <label class="lbl" id="upWrap">Post-Upscale อัตโนมัติหลังเรนเดอร์<select id="upscale"></select></label>
+      <div class="warn small" id="upWarn"></div>
+    </div>
+
+    <div class="card" id="durCard">
+      <div class="card-h"><span class="dot"></span>ความยาววิดีโอ (3s – 60s)<span class="sp"></span><span class="mono accent" id="durInfo">5 s → 124 frames</span></div>
+      <div class="chips" id="durStd"></div>
+      <div class="small muted">🎞 คลิปลองเทคยาวพิเศษ: แบ่งเป็นช่วงละไม่เกิน 15 วินาทีแล้วต่อภาพกันอัตโนมัติ ใช้ <b>||</b> แบ่งบทพูดแต่ละช่วง</div>
+      <div class="chips" id="durLong"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-h"><span class="dot"></span>เสียง &amp; พารามิเตอร์เรนเดอร์</div>
+      <div class="grid2">
+        <label class="lbl">โหมดเสียง (Audio)
+          <select id="audioMode">
+            <option value="generate">generate · AI สร้างเสียง</option>
+            <option value="ref">ใช้เสียงเรฟเป็นซาวด์แทร็ก</option>
+            <option value="off">ปิดเสียง</option>
+          </select>
+        </label>
+        <div class="lbl">ตัวเร่ง Attention
+          <div class="seg" id="attnSeg"><button data-attn="on">⚡ ON (เร็ว)</button><button data-attn="off" class="on">◎ OFF (ชัด)</button></div>
+        </div>
+      </div>
+      <label class="lbl" id="refSizeWrap">ตัวเร่งภาพ / วิดีโอเรฟ
+        <select id="refSize">
+          <option value="match">auto · ย่อภาพเรฟเท่าขนาดเรนเดอร์ (เร็ว ★)</option>
+          <option value="max">max · ภาพเรฟละเอียดสุด 2048px (ช้ากว่า)</option>
+        </select>
+      </label>
+      <div class="grid3">
+        <label class="lbl">Steps<input id="steps" type="number" min="1" max="100" class="mono"></label>
+        <label class="lbl">Shift<input id="shift" class="mono"></label>
+        <label class="lbl">Seed (-1 = สุ่ม)
+          <span class="row tight"><input id="seed" type="number" class="mono" value="-1"><button id="seedDice" class="sq" title="สุ่ม seed">🎲</button><button id="seedLock" class="sq" title="ล็อก seed (ใช้ค่าเดิมทุกครั้ง)">🔓</button></span>
+        </label>
+      </div>
+      <details class="sub" id="advBox">
+        <summary class="small">ตั้งค่าขั้นสูง (Sampler · Scheduler · CRF · VRAM/RAM)</summary>
+        <div class="grid2">
+          <label class="lbl">Sampler<select id="sampler"><option value="">auto (ตามโมเดล)</option></select></label>
+          <label class="lbl">Scheduler<select id="scheduler"><option value="">auto (ตามโมเดล)</option></select></label>
+          <label class="lbl">CRF ไฟล์ mp4 (ว่าง = auto)<input id="crf" type="number" min="0" max="51" placeholder="auto · 18 = ชัดมาก"></label>
+          <label class="lbl">ชื่องาน (ตั้งชื่อไฟล์)<input id="jobName" placeholder="rmb"></label>
+        </div>
+        <label class="check"><input type="checkbox" id="concat" checked> ต่อทุกช็อตเป็นไฟล์เดียว (_FULL.mp4)</label>
+        <div class="row gap"><button id="freeBtn" class="sm">🧹 ล้าง VRAM / RAM ของ ComfyUI</button></div>
+      </details>
+    </div>
+
+    <div class="card log-card">
+      <div class="card-h"><span class="dot"></span>📜 Live Log<span class="sp"></span>
+        <div class="seg mini" id="logSrc"><button data-src="job" class="on">งาน</button><button data-src="comfy">ComfyUI</button></div>
+        <button id="copyLog" class="sq sm" title="คัดลอก">📋</button>
+        <button id="diagnose" class="ai sq sm" title="AI Diagnose: ให้ Gemini สรุปสาเหตุและวิธีแก้">🩺</button>
+        <button id="clearLog" class="sq sm" title="ล้าง">🗑</button>
+      </div>
+      <div class="seg mini" id="logLevel" hidden><button data-lv="all" class="on">All</button><button data-lv="warn">Warn</button><button data-lv="error">Error</button></div>
+      <div id="diagBox" class="diag" hidden></div>
+      <pre id="liveLog" class="log">&gt; พร้อมใช้งาน RMB Video Studio เลือกโมเดลแล้วเริ่มเรนเดอร์ได้เลย</pre>
+    </div>
+  </section>
 </main>
 
-<!-- ================= DASHBOARD ================= -->
-<main id="view-dashboard" class="view" hidden>
+<!-- ======================= Dashboard (overlay view) ======================= -->
+<main id="dashboard" class="dash" hidden>
   <div class="grid4">
-    <section class="card glass stat">
+    <section class="card stat">
       <h3>🟢 GPU &amp; VRAM</h3>
       <div class="big"><span id="gVram">–</span><small> GB</small></div>
       <div class="sub" id="gName">ไม่พบ GPU</div>
       <div class="meter"><div id="gVramBar"></div></div>
       <div class="kv"><span>Load <b id="gLoad">–</b></span><span>Temp <b id="gTemp">–</b></span></div>
-      <svg class="spark" id="sparkGpu" viewBox="0 0 120 32" preserveAspectRatio="none"></svg>
+      <svg class="sparkline" id="sparkGpu" viewBox="0 0 120 32" preserveAspectRatio="none"></svg>
       <div class="legend"><i class="l1"></i>Load <i class="l2"></i>VRAM · 60 วินาที</div>
     </section>
-    <section class="card glass stat">
+    <section class="card stat">
       <h3>🧠 System RAM &amp; Colab Disk</h3>
       <div class="kv2"><span>RAM</span><b id="rRam">–</b></div>
       <div class="meter"><div id="rRamBar"></div></div>
       <div class="kv2"><span>ดิสก์ Colab</span><b id="rDisk">–</b></div>
       <div class="meter"><div id="rDiskBar"></div></div>
-      <svg class="spark" id="sparkRam" viewBox="0 0 120 32" preserveAspectRatio="none"></svg>
+      <svg class="sparkline" id="sparkRam" viewBox="0 0 120 32" preserveAspectRatio="none"></svg>
       <div class="legend"><i class="l1"></i>RAM % · 60 วินาที</div>
     </section>
-    <section class="card glass stat">
+    <section class="card stat">
       <h3>☁️ Google Drive Storage</h3>
       <div class="big"><span id="dFree">–</span><small> GB ว่าง</small></div>
       <div class="sub" id="dTotal">–</div>
       <div class="meter"><div id="dBar"></div></div>
       <div class="kv"><span>models/ <b id="dModels">–</b></span><span>outputs/ <b id="dOutputs">–</b></span></div>
-      <div class="sub tiny" id="dAt">ขนาดโฟลเดอร์อัปเดตทุก 5 นาที <button class="link" id="dRefresh">รีเฟรช</button></div>
+      <div class="sub tiny"><span id="dAt">ขนาดโฟลเดอร์อัปเดตทุก 5 นาที</span> <button class="link" id="dRefresh">รีเฟรช</button></div>
     </section>
-    <section class="card glass stat">
+    <section class="card stat">
       <h3>⏱ Colab Session &amp; Est. Quota</h3>
       <div class="big mono" id="qUptime">--:--:--</div>
       <div class="sub">เปิดเครื่องมาแล้ว</div>
@@ -147,95 +312,101 @@
       <div class="sub tiny">Colab ไม่มี API บอกยอดจริง ดูยอดจริงที่ Colab → Resources</div>
     </section>
   </div>
-
-  <section class="card glass render">
-    <div class="row wrap">
-      <h3>🎞️ Active Render &amp; Queue</h3><span class="spacer"></span>
+  <section class="card">
+    <div class="row wrap"><h3>🎞️ Active Render &amp; Queue</h3><span class="sp"></span>
       <span class="pill">คิว: กำลังทำ <b id="qRun">0</b> · รอ <b id="qPend">0</b></span>
-      <button id="interrupt" class="danger-btn">■ Interrupt</button>
-    </div>
+      <button id="interrupt" class="danger-btn">■ Interrupt</button></div>
     <div id="renderIdle" class="muted">ยังไม่มีงานเรนเดอร์</div>
     <div id="renderBox" hidden>
       <div class="rgrid">
-        <div><small>โหมด</small><b id="rMode">–</b></div>
-        <div><small>Preset</small><b id="rPreset">–</b></div>
-        <div><small>ช็อต</small><b id="rShot">–</b></div>
-        <div><small>โหนด</small><b id="rNode">–</b></div>
-        <div><small>ความเร็ว</small><b id="rSpeed">–</b></div>
-        <div><small>ETA</small><b id="rEta">–</b></div>
+        <div><small>โหมด</small><b id="dMode">–</b></div>
+        <div><small>Preset</small><b id="dPreset">–</b></div>
+        <div><small>ช็อต</small><b id="dShot">–</b></div>
+        <div><small>โหนด</small><b id="dNode">–</b></div>
+        <div><small>ความเร็ว</small><b id="dSpeed">–</b></div>
+        <div><small>ETA</small><b id="dEta">–</b></div>
       </div>
-      <div class="small">สเต็ป <b id="rStep">–</b></div>
-      <div class="progress"><div id="rStepBar"></div></div>
-      <div class="small">ทั้งงาน <b id="rJob">–</b></div>
-      <div class="progress thin"><div id="rJobBar"></div></div>
+      <div class="small">สเต็ป <b id="dStep">–</b></div>
+      <div class="progress"><div id="dStepBar"></div></div>
+      <div class="small">ทั้งงาน <b id="dJob">–</b></div>
+      <div class="progress thin"><div id="dJobBar"></div></div>
     </div>
+  </section>
+  <section class="card">
+    <div class="row"><h3>📦 Models &amp; RefMods</h3><span class="muted small">เทียบ <code>config/models_registry.yaml</code> กับไฟล์จริงใน <code>models/</code></span><span class="sp"></span><button id="modelsRefresh" class="sm">⟳ ตรวจใหม่</button></div>
+    <div id="modelList" class="models"></div>
+    <h4>ภาพตัวละครใน refmods/</h4>
+    <div id="refCards" class="refcards"></div>
+  </section>
+  <section class="card">
+    <div class="row wrap"><h3>📜 ComfyUI Log</h3><span class="sp"></span>
+      <div class="seg mini" id="dashLogLevel"><button data-lv="all" class="on">All</button><button data-lv="warn">Warn</button><button data-lv="error">Error</button></div></div>
+    <pre id="dashLog" class="log tall"></pre>
   </section>
 </main>
 
-<!-- ================= Bottom Panel ================= -->
-<section id="panel" class="panel glass collapsed">
-  <div class="panel-head">
-    <button class="ptab on" data-ptab="log">📜 Live Log</button>
-    <button class="ptab" data-ptab="models">📦 Models &amp; RefMods</button>
-    <span class="spacer"></span>
-    <button id="panelToggle" class="ghost" title="พับ / ขยาย">▲</button>
-  </div>
-  <div class="panel-body">
-    <div data-pbody="log">
-      <div class="row wrap">
-        <div class="seg small" id="logFilter"><button data-lv="all" class="on">All</button><button data-lv="warn">Warn</button><button data-lv="error">Error</button></div>
-        <span class="spacer"></span>
-        <button id="copyLog" class="ghost">📋 Copy</button>
-        <button id="diagnose" class="ai">🩺 AI Diagnose</button>
-      </div>
-      <div id="diagBox" class="diag" hidden></div>
-      <pre id="liveLog" class="log tall"></pre>
-    </div>
-    <div data-pbody="models" hidden>
-      <div class="row"><span class="muted small">เทียบ <code>config/models_registry.yaml</code> กับไฟล์จริงใน <code>models/</code></span><span class="spacer"></span><button id="modelsRefresh" class="ghost">⟳ ตรวจใหม่</button></div>
-      <div id="modelList" class="models"></div>
-      <h4>ภาพตัวละครใน refmods/</h4>
-      <div id="refCards" class="refcards"></div>
-    </div>
-  </div>
-</section>
+<!-- ======================= Bottom Telemetry Footer ======================= -->
+<footer class="telemetry glass">
+  <span class="tm"><i class="led" id="tCpuLed"></i>CPU <span class="tbar"><i id="tCpuBar"></i></span><b class="mono" id="tCpu">0%</b></span>
+  <span class="tm"><i class="led" id="tRamLed"></i>RAM <span class="tbar"><i id="tRamBar"></i></span><b class="mono" id="tRam">0 / 0 GB</b></span>
+  <span class="tm"><i class="led" id="tVramLed"></i>VRAM <span class="tbar"><i id="tVramBar"></i></span><b class="mono" id="tVram">0 / 0 GB</b></span>
+  <span class="tm">⚡ GPU <b class="mono" id="tGpu">0%</b> · <b class="mono" id="tTemp">--°C</b></span>
+  <span class="sp"></span>
+  <span class="tm mono muted" id="tVer">UI v2 · git –</span>
+  <span class="tm mono muted" id="tUptime">⏱ --:--:--</span>
+</footer>
 
-<!-- ================= templates ================= -->
-<template id="tplChar">
-  <div class="item char">
-    <img class="thumb" alt="">
-    <div class="fields">
-      <div class="row"><span class="at">@</span><input class="cname" placeholder="ชื่อเรียก"><button class="x" title="ลบ">✕</button></div>
-      <select class="cimg"></select>
-      <select class="clora"><option value="">— LoRA ตัวละคร (ไม่บังคับ) —</option></select>
-      <label class="slider">Strength <input type="range" class="cstr" min="0" max="2" step="0.05" value="1"><b>1.00</b></label>
-      <button class="ai small vision">✨ Auto-Prompt จากภาพ</button>
+<!-- ======================= Modals ======================= -->
+<div class="modal" id="settingsModal" hidden>
+  <div class="modal-box card">
+    <div class="card-h">⚙ ตั้งค่า<span class="sp"></span><button class="sq" data-close>✕</button></div>
+    <div class="kv2"><span>Gemini</span><b id="setAi">–</b></div>
+    <div class="kv2"><span>Webhook แจ้งเตือน</span><b id="setHook">–</b></div>
+    <div class="kv2"><span>ลิงก์ Studio</span><span class="row tight"><code id="setTunnel">–</code><button class="sq sm" id="copyTunnel" title="คัดลอก">📋</button></span></div>
+    <div class="kv2"><span>WORK_DIR</span><code id="setWork" class="wrap-any">–</code></div>
+    <div class="row wrap gap" style="margin-top:12px">
+      <button id="exportBtn">⬇ Export ค่าเป็นไฟล์</button>
+      <a class="btnlike" href="comfy/" target="_blank" rel="noopener">🧩 เปิดหน้า ComfyUI เต็ม ↗</a>
+      <button id="restartBtn2">↻ รีสตาร์ท Studio</button>
     </div>
+    <h4>คีย์ลัด</h4>
+    <ul class="small muted keys">
+      <li><kbd>Ctrl</kbd> + <kbd>Enter</kbd> เรนเดอร์</li>
+      <li><kbd>Esc</kbd> ปิดหน้าต่าง / ออกจากเต็มจอ</li>
+      <li><kbd>Ctrl</kbd> + <kbd>S</kbd> เซฟ Preset ค่าที่ชอบ</li>
+      <li><kbd>Alt</kbd> + <kbd>1</kbd>/<kbd>2</kbd>/<kbd>3</kbd> สลับโหมด</li>
+    </ul>
   </div>
-</template>
+</div>
+
+<div class="modal" id="folderModal" hidden>
+  <div class="modal-box card wide">
+    <div class="card-h">📁 ผลลัพธ์ใน <code id="folderPath">outputs/</code><span class="sp"></span>
+      <div class="seg mini" id="folderTab"><button data-tab="files" class="on">ไฟล์</button><button data-tab="jobs">ประวัติงาน</button></div>
+      <button class="sq" data-close>✕</button></div>
+    <div id="folderFiles" class="gallery-grid"></div>
+    <div id="folderJobs" hidden></div>
+  </div>
+</div>
+
+<!-- ======================= templates ======================= -->
 <template id="tplLora">
-  <div class="item lora row">
+  <div class="lora">
     <select class="lname"></select>
-    <label class="slider"><input type="range" class="lstr" min="-1" max="2" step="0.05" value="1"><b>1.00</b></label>
+    <input type="range" class="lstr" min="-1" max="2" step="0.05" value="1"><b class="mono">1.00</b>
     <button class="x" title="ลบ">✕</button>
   </div>
 </template>
 <template id="tplShot">
-  <div class="item shot">
+  <div class="shot">
     <div class="row head">
       <b class="num">ช็อต 1</b>
       <select class="dur"></select>
       <label class="check chainWrap"><input type="checkbox" class="chain"> เชื่อมภาพต่อเนื่อง</label>
-      <span class="spacer"></span>
-      <button class="up" title="เลื่อนขึ้น">↑</button><button class="down" title="เลื่อนลง">↓</button><button class="x" title="ลบช็อต">✕</button>
+      <span class="sp"></span>
+      <button class="x up" title="เลื่อนขึ้น">↑</button><button class="x down" title="เลื่อนลง">↓</button><button class="x del" title="ลบช็อต">✕</button>
     </div>
-    <textarea class="th" rows="2" placeholder="พิมพ์ภาษาไทย เช่น @tine00 ยืนบนดาดฟ้าตอนพระอาทิตย์ตก กล้องค่อย ๆ ซูมเข้า มีเสียงลม"></textarea>
-    <button class="ghost tr">แปลไทย → Video Prompt</button>
-    <textarea class="prompt" rows="4" placeholder="Prompt ภาษาอังกฤษ ที่ส่งเข้า ComfyUI"></textarea>
-    <div class="row frames">
-      <label>เฟรมแรก <select class="ff"><option value="">— ไม่ใช้ —</option></select></label>
-      <label class="lfWrap">เฟรมสุดท้าย <select class="lf"><option value="">— ไม่ใช้ —</option></select></label>
-    </div>
+    <textarea class="prompt" rows="3" placeholder="พิมพ์ไทยหรืออังกฤษ แล้วกด ✨ แปลงไทย → Prompt ด้านบน"></textarea>
   </div>
 </template>
 

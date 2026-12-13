@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import struct
 import time
 import uuid
 
@@ -27,6 +28,7 @@ class ComfyClient:
         self.render = self._empty_render()
         self._step_times: list[float] = []
         self._tasks: list[asyncio.Task] = []
+        self.preview = {"seq": 0, "data": None, "mime": "image/jpeg", "at": 0.0, "prompt_id": None}
 
     @staticmethod
     def _empty_render():
@@ -140,6 +142,8 @@ class ComfyClient:
                     async for msg in ws:
                         if msg.type == aiohttp.WSMsgType.TEXT:
                             self._on_message(json.loads(msg.data))
+                        elif msg.type == aiohttp.WSMsgType.BINARY:
+                            self._on_binary(msg.data)
                         elif msg.type in (aiohttp.WSMsgType.CLOSED, aiohttp.WSMsgType.ERROR):
                             break
             except asyncio.CancelledError:
@@ -148,6 +152,28 @@ class ComfyClient:
                 pass
             self.ws_connected = False
             await asyncio.sleep(3)
+
+    def _on_binary(self, data: bytes):
+        """ภาพพรีวิวระหว่างเรนเดอร์ (ComfyUI --preview-method auto)
+        event 1: [type 4 ไบต์][ภาพ]  ·  event 4: [ความยาว metadata 4 ไบต์][metadata JSON][ภาพ]"""
+        if len(data) < 8:
+            return
+        event = struct.unpack(">I", data[:4])[0]
+        if event == 1:
+            kind = struct.unpack(">I", data[4:8])[0]
+            img, mime, pid = data[8:], "image/png" if kind == 2 else "image/jpeg", self.render.get("prompt_id")
+        elif event == 4:
+            n = struct.unpack(">I", data[4:8])[0]
+            try:
+                meta = json.loads(data[8:8 + n])
+            except Exception:
+                meta = {}
+            img, mime, pid = data[8 + n:], meta.get("image_type", "image/jpeg"), meta.get("prompt_id")
+        else:
+            return
+        if img:
+            self.preview = {"seq": self.preview["seq"] + 1, "data": bytes(img), "mime": mime, "at": time.time(),
+                            "prompt_id": pid}
 
     def _notify(self, pid, event):
         cb = self.listeners.get(pid)

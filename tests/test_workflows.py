@@ -103,6 +103,41 @@ def main():
         assert all("/" not in wb.title(n) or wb.title(n).startswith(key) for n in wf.values())
         validate(f"upscale {key}", wf)
 
+    # ค่าจากหน้า Workstation (render options + วิดีโอ/เสียงอ้างอิง)
+    opts = {"precision": "fp8_e4m3fn", "steps": "6", "shift": "10/2.5", "attention": "on", "ref_size": "max",
+            "sampler": "euler", "scheduler": "simple", "crf": "17", "audio_mode": "generate"}
+    p = REG["presets"]["h3_ref2va_official_turbo"]
+    wf = wb.build_video_shot(WF(p["workflow"]), p, mode="ref2va", prompt="<Video 1> @tine00 sings <Audio 1>.",
+                             width=SIZE[0], height=SIZE[1], seconds=5, seed=3, characters=CHARS, loras=[],
+                             use_turbo=True, first_frame=None, last_frame=None, filename_prefix="t_opts",
+                             opts=opts, ref_videos=["ref_clip.mp4"], ref_audios=["ref_voice.wav"])
+    cls = [n["class_type"] for n in wf.values()]
+    assert "MiniMaxH3SigmaShift" in cls and "ModelAttentionBackend" in cls
+    assert {"LoadVideo", "GetVideoComponents", "LoadAudio"} <= set(cls)
+    cond = wf[wb.find(wf, "RMB:cond")]["inputs"]
+    assert cond["ref_image_size"] == "max" and "ref_videos.ref_video_0" in cond and "ref_audios.ref_audio_0" in cond
+    assert wf[wb.find(wf, "RMB:scheduler")]["inputs"]["steps"] == 6
+    assert wf[wb.find(wf, "RMB:save")]["inputs"]["format.codec.encoding.crf"] == 17
+    validate("h3 ref2va · render options + ref video/audio", wf)
+    wf = wb.build_video_shot(WF(p["workflow"]), p, mode="ref2va", prompt="@tine00 walks.", width=SIZE[0],
+                             height=SIZE[1], seconds=3, seed=3, characters=CHARS, loras=[], use_turbo=True,
+                             first_frame=None, last_frame=None, filename_prefix="t_snd",
+                             opts={"audio_mode": "ref", "soundtrack": "ref_voice.wav"})
+    validate("h3 ref2va · เสียงจากไฟล์อ้างอิง", wf)
+    wf = wb.build_video_shot(WF(p["workflow"]), p, mode="ref2va", prompt="@tine00 walks.", width=SIZE[0],
+                             height=SIZE[1], seconds=3, seed=3, characters=CHARS, loras=[], use_turbo=True,
+                             first_frame=None, last_frame=None, filename_prefix="t_mute", opts={"audio_mode": "off"})
+    assert "audio" not in wf[wb.find(wf, "RMB:video")]["inputs"]
+    validate("h3 ref2va · ปิดเสียง", wf)
+    for key in ("wan22_14b_turbo", "hunyuan15_t2v"):
+        p = REG["presets"][key]
+        wf = wb.build_video_shot(WF(p["workflow"]), p, mode=p["mode"], prompt="a cat runs.", width=SIZE[0],
+                                 height=SIZE[1], seconds=3, seed=3, characters=[], loras=[], use_turbo=True,
+                                 first_frame=None, last_frame=None, filename_prefix=f"t_o_{key}",
+                                 opts={"shift": "7", "steps": "8", "attention": "on", "crf": "20"})
+        assert all(n["inputs"]["shift"] == 7 for n in wf.values() if wb.title(n).startswith("RMB:shift"))
+        validate(f"{key} · render options", wf)
+
     assert [wb.frames_for_seconds(s) for s in (3, 4, 5, 8, 10)] == [73, 107, 124, 192, 243]
     assert [wb.frames_for(s, {"fps": 16, "rule": "wan"}) for s in (3, 5, 10)] == [49, 81, 161]
     assert [wb.frames_for(s, {"fps": 24, "rule": "4k1"}) for s in (3, 5, 10)] == [73, 121, 241]

@@ -59,7 +59,11 @@ class Gemini:
             f"Mode: {mode}. Shot length: {seconds or '-'} seconds.\n"
             f"Available character handles (keep them EXACTLY as written, e.g. @tine00): {chars}\n"
             "Rewrite the user's Thai description as ONE production-ready English prompt following the guidance. "
-            "Keep every @handle verbatim. Return only the prompt text, no quotes, no explanations.\n\n"
+            "Keep every @handle and every reference tag such as <Picture 1>, <Video 1>, <Audio 1> verbatim. "
+            "Spoken dialogue stays in its original language inside double quotes. "
+            "If the text contains the beat separator || keep the same number of || separators, one beat per segment, "
+            "so each segment can be rendered as a continuous part of a long take. "
+            "Return only the prompt text, no quotes around it, no explanations.\n\n"
             f"Thai description:\n{text}")
         return self._generate(instr, temperature=0.6)
 

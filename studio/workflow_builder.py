@@ -206,6 +206,114 @@ def _set_refs(wf: dict, characters: list[dict]) -> None:
         ci[f"{prefix}{i}"] = [_add(wf, "LoadImage", {"image": c["image"]}, f"RMB:ref_{c['name']}"), 0]
 
 
+def _set_ref_media(wf: dict, videos: list[str], audios: list[str]) -> None:
+    """วิดีโอ / เสียงอ้างอิงของ MiniMax H3 Ref2VA (<Video k> / <Audio j> ในพรอมต์)"""
+    cond = find(wf, "RMB:cond", False)
+    if not cond or wf[cond]["class_type"] != "MiniMaxH3ReferenceToVideo":
+        return
+    ci = wf[cond]["inputs"]
+    for i, v in enumerate((videos or [])[:4]):
+        lv = _add(wf, "LoadVideo", {"file": v}, f"RMB:ref_video_{i + 1}")
+        comp = _add(wf, "GetVideoComponents", {"video": [lv, 0]}, f"RMB:ref_video_frames_{i + 1}")
+        ci[f"ref_videos.ref_video_{i}"] = [comp, 0]
+    for i, a in enumerate((audios or [])[:4]):
+        ci[f"ref_audios.ref_audio_{i}"] = [_add(wf, "LoadAudio", {"audio": a}, f"RMB:ref_audio_{i + 1}"), 0]
+
+
+MODEL_CONSUMERS = ("BasicGuider", "CFGGuider", "BasicScheduler", "KSampler", "KSamplerAdvanced")
+
+
+def _patch_model(wf: dict, class_type: str, inputs: dict, ttl: str) -> None:
+    """แทรกโหนด patch (รับ model คืน model) ก่อนโหนด sampler/guider ทุกสาย"""
+    sources = []
+    for n, v in wf.items():
+        m = v["inputs"].get("model")
+        if v["class_type"] in MODEL_CONSUMERS and isinstance(m, list) and m not in sources:
+            sources.append(list(m))
+    for src in sources:
+        nid = _add(wf, class_type, {"model": list(src), **inputs}, ttl)
+        for n, v in wf.items():
+            if v["class_type"] in MODEL_CONSUMERS and v["inputs"].get("model") == src:
+                v["inputs"]["model"] = [nid, 0]
+
+
+def _parse_shift(val) -> tuple[float, float | None] | None:
+    if val in (None, "", "auto"):
+        return None
+    parts = [p for p in re.split(r"[/,\s]+", str(val).strip()) if p]
+    try:
+        nums = [float(p) for p in parts[:2]]
+    except ValueError:
+        return None
+    if not nums or nums[0] <= 0:
+        return None
+    return nums[0], (nums[1] if len(nums) > 1 and nums[1] > 0 else None)
+
+
+def apply_render_options(wf: dict, preset: dict, opts: dict | None) -> None:
+    """ค่าจากกล่อง "เสียง & พารามิเตอร์เรนเดอร์" และ "ตั้งค่าขั้นสูง" (ช่องที่เว้นว่าง = ใช้ค่าของ preset)"""
+    o = opts or {}
+    # ความแม่นยำของโมเดลหลัก
+    prec = o.get("precision")
+    if prec and prec != "auto":
+        for n, v in wf.items():
+            if re.fullmatch(r"RMB:unet(_\w+)?", title(v)) and "weight_dtype" in v["inputs"]:
+                v["inputs"]["weight_dtype"] = prec
+    # Shift
+    sh = _parse_shift(o.get("shift"))
+    if sh:
+        shifts = [n for n, v in wf.items() if title(v).startswith("RMB:shift")]
+        if shifts:
+            for n in shifts:
+                wf[n]["inputs"]["shift"] = sh[0]
+        elif find(wf, "RMB:audio_vae", False):          # MiniMax H3 (video + audio)
+            _patch_model(wf, "MiniMaxH3SigmaShift", {"shift_video": sh[0], "shift_audio": sh[1] or 3.0},
+                         "RMB:sigma_shift")
+    # ตัวเร่ง Attention (INT8 attention ของ ComfyUI ถ้า GPU รองรับ ไม่งั้นใช้ PyTorch ตามปกติ)
+    if o.get("attention") == "on":
+        _patch_model(wf, "ModelAttentionBackend", {"attention": "comfy kitchen attention"}, "RMB:attention")
+    # ขนาดภาพเรฟ
+    cond = find(wf, "RMB:cond", False)
+    if cond and "ref_image_size" in wf[cond]["inputs"] and o.get("ref_size") in ("match", "max"):
+        wf[cond]["inputs"]["ref_image_size"] = o["ref_size"]
+    # Sampler / Scheduler / Steps
+    def upd(tag, **kw):
+        nid = find(wf, tag, False)
+        if nid:
+            for k, v in kw.items():
+                if v not in (None, "", "auto") and k in wf[nid]["inputs"]:
+                    wf[nid]["inputs"][k] = v
+    steps = int(o["steps"]) if str(o.get("steps") or "").isdigit() and int(o["steps"]) > 0 else None
+    upd("RMB:sampler", sampler_name=o.get("sampler"))
+    upd("RMB:scheduler", steps=steps, scheduler=o.get("scheduler"))
+    upd("RMB:ksampler", steps=steps, sampler_name=o.get("sampler"), scheduler=o.get("scheduler"))
+    hi, lo = find(wf, "RMB:ksampler_high", False), find(wf, "RMB:ksampler_low", False)
+    for nid in (hi, lo):
+        if nid:
+            upd(title(wf[nid]), sampler_name=o.get("sampler"), scheduler=o.get("scheduler"))
+    if steps and hi and lo:
+        split = max(1, steps // 2)
+        wf[hi]["inputs"].update(steps=steps, end_at_step=split)
+        wf[lo]["inputs"].update(steps=steps, start_at_step=split)
+    # เสียง
+    video = find(wf, "RMB:video", False)
+    mode = o.get("audio_mode", "generate")
+    if video and "audio" in wf[video]["inputs"]:
+        if mode == "off":
+            del wf[video]["inputs"]["audio"]
+        elif mode == "ref" and o.get("soundtrack"):
+            wf[video]["inputs"]["audio"] = [_add(wf, "LoadAudio", {"audio": o["soundtrack"]}, "RMB:soundtrack"), 0]
+    # CRF ของไฟล์ mp4 (H.264 re-encode)
+    save = find(wf, "RMB:save", False)
+    crf = o.get("crf")
+    if save and wf[save]["class_type"] == "SaveVideo" and crf not in (None, "", "auto"):
+        i = wf[save]["inputs"]
+        for k in [k for k in i if k.startswith("format.")]:
+            del i[k]
+        i.update({"format": "mp4", "format.codec": "h264", "format.codec.encoding": "re-encode",
+                  "format.codec.encoding.crf": float(crf)})
+
+
 def _set_fps(wf: dict, frames: dict | None) -> None:
     v = find(wf, "RMB:video", False)
     if v and frames and not isinstance(wf[v]["inputs"].get("fps"), list):
@@ -230,7 +338,8 @@ def resolve_variant(preset: dict, first_frame: str | None) -> tuple[dict, str | 
 def build_video_shot(wf: dict, preset: dict, *, mode: str, prompt: str, width: int, height: int,
                      seconds: float, seed: int, characters: list[dict], loras: list[dict],
                      use_turbo: bool, first_frame: str | None, last_frame: str | None,
-                     filename_prefix: str) -> dict:
+                     filename_prefix: str, opts: dict | None = None, ref_videos: list[str] | None = None,
+                     ref_audios: list[str] | None = None) -> dict:
     """1 ช็อตวิดีโอ (ใช้ได้กับทุก preset ที่ mode เป็น ref2va / fl2va)
 
     characters  = [{"name": "tine00", "image": "tine00.png", "lora": "", "strength": 1.0}, ...]
@@ -248,6 +357,8 @@ def build_video_shot(wf: dict, preset: dict, *, mode: str, prompt: str, width: i
     _set_fps(wf, preset.get("frames"))
     if refs:
         _set_refs(wf, characters)
+        _set_ref_media(wf, ref_videos or [], ref_audios or [])
+    apply_render_options(wf, preset, opts)
 
     chain = preset.get("chain", "none")
     cond = find(wf, "RMB:cond", False)
@@ -272,7 +383,7 @@ def build_video_shot(wf: dict, preset: dict, *, mode: str, prompt: str, width: i
 
 
 def build_image(wf: dict, preset: dict, *, prompt: str, width: int, height: int, seed: int,
-                characters: list[dict], loras: list[dict], filename_prefix: str) -> dict:
+                characters: list[dict], loras: list[dict], filename_prefix: str, opts: dict | None = None) -> dict:
     wf = copy.deepcopy(wf)
     refs = bool(preset.get("refs"))
     apply_models(wf, preset.get("models", {}))
@@ -284,6 +395,7 @@ def build_image(wf: dict, preset: dict, *, prompt: str, width: int, height: int,
     _set_size(wf, width, height, None)
     if refs:
         _set_refs(wf, characters)
+    apply_render_options(wf, preset, opts)
     wf[find(wf, "RMB:save")]["inputs"]["filename_prefix"] = filename_prefix
     return prune_unused(wf)
 
