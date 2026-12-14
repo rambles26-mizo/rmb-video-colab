@@ -66,6 +66,14 @@ class ComfyClient:
         except Exception:
             return []
 
+    async def has_node(self, class_type: str) -> bool | None:
+        """True/False = ComfyUI มี/ไม่มีโหนดนี้, None = ถามไม่ได้ (ComfyUI ไม่ตอบ)"""
+        try:
+            info = await self.get(f"/object_info/{class_type}", timeout=10)
+        except Exception:
+            return None
+        return bool(info) and class_type in info
+
     async def interrupt(self):
         await self.post("/interrupt", {})
 

@@ -859,6 +859,8 @@ function guardNow() {
   }
   const upKey = !isImage() && S.stage === "2" ? S.upscale : null, up = upKey ? (g.upscalers || {})[upKey] : null;
   if (up?.warn_px && w * h >= up.warn_px) { if (level === "ok") level = "warn"; reasons.push(up.warn); }
+  const upInfo = upKey ? (RMB.state.upscalers || []).find((u) => u.key === upKey) : null;
+  if (upInfo?.missing?.length) { if (level === "ok") level = "warn"; reasons.push(`ตัวอัพสเกลขาดไฟล์ ${upInfo.missing.length} ไฟล์ (ขั้นที่ 3) จะข้ามการอัพสเกล`); }
   if (p.missing?.length) { level = "bad"; reasons.push(`ขาดไฟล์โมเดล ${p.missing.length} ไฟล์`); }
   const sys = RMB.status?.system, drv = RMB.status?.drive;
   if (sys && sys.disk_free_gb < (g.disk_min_gb || 5)) { if (level === "ok") level = "warn"; reasons.push(`ดิสก์ Colab เหลือ ${sys.disk_free_gb} GB`); }

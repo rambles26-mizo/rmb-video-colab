@@ -55,7 +55,10 @@ class FakeComfy:
         app.router.add_get("/ws", self.ws)
         app.router.add_get("/models/{folder}", lambda r: web.json_response([]))
         app.router.add_post("/free", self.free)
+        app.router.add_get("/object_info/{node}", lambda r: web.json_response(
+            {} if r.match_info["node"] in self.missing_nodes else {r.match_info["node"]: {"input": {}}}))
         self.freed = 0
+        self.missing_nodes: set[str] = set()
         return app
 
     async def free(self, request):
@@ -111,6 +114,49 @@ class FakeComfy:
         await self.emit("executing", {"node": None, "prompt_id": pid})
 
 
+class FakeEleven:
+    """ElevenLabs API จำลอง: subscription, voices (v2), text-to-speech (คืน mp3 จริง)"""
+
+    KEY = "sk_test_0123456789abcdef0123"
+
+    def __init__(self, mp3: str):
+        self.mp3 = open(mp3, "rb").read()
+        self.calls: list[dict] = []
+        self.used = 1000
+
+    def app(self) -> web.Application:
+        app = web.Application()
+        app.router.add_get("/v1/user/subscription", self.sub)
+        app.router.add_get("/v2/voices", self.voices)
+        app.router.add_post("/v1/text-to-speech/{vid}", self.tts)
+        return app
+
+    def _auth(self, r):
+        return r.headers.get("xi-api-key") == self.KEY
+
+    async def sub(self, r):
+        if not self._auth(r):
+            return web.json_response({"detail": {"status": "invalid_api_key", "message": "Invalid API key"}}, status=401)
+        return web.json_response({"character_count": self.used, "character_limit": 30000, "tier": "creator"})
+
+    async def voices(self, r):
+        if not self._auth(r):
+            return web.json_response({"detail": {"message": "Invalid API key"}}, status=401)
+        return web.json_response({"voices": [
+            {"voice_id": "VOICEabc12345", "name": "Somchai", "category": "premade", "preview_url": "https://x/p.mp3",
+             "labels": {"gender": "male", "accent": "thai"}},
+            {"voice_id": "VOICExyz67890", "name": "Aria", "category": "cloned", "preview_url": None, "labels": {}}],
+            "has_more": False, "next_page_token": None})
+
+    async def tts(self, r):
+        if not self._auth(r):
+            return web.json_response({"detail": {"message": "Invalid API key"}}, status=401)
+        body = await r.json()
+        self.calls.append({"voice": r.match_info["vid"], "query": dict(r.query), "body": body})
+        self.used += len(body["text"])
+        return web.Response(body=self.mp3, content_type="audio/mpeg")
+
+
 PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
 CHECKS = 0
 
@@ -142,6 +188,17 @@ async def main():
     subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=160x96:rate=16",
                     "-f", "lavfi", "-i", "sine=frequency=440", "-t", "1", "-c:v", "libx264", "-pix_fmt", "yuv420p",
                     "-c:a", "aac", "-shortest", sample], check=True)
+
+    mp3 = os.path.join(tmp, "voice.mp3")
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=300:duration=2.4",
+                    "-c:a", "libmp3lame", "-b:a", "64k", mp3], check=True)
+    fel = FakeEleven(mp3)
+    erun = web.AppRunner(fel.app())
+    await erun.setup()
+    eport = free_port()
+    await web.TCPSite(erun, "127.0.0.1", eport).start()
+    os.environ["RMB_ELEVENLABS_BASE"] = f"http://127.0.0.1:{eport}"
+    os.environ.pop("ELEVENLABS_API_KEY", None)
 
     fake = FakeComfy(out, sample)
     cport, sport = free_port(), free_port()
@@ -334,8 +391,8 @@ async def main():
             ok(os.path.exists(os.path.join(work, "studio_stats.json")), "สถิติเก็บใน WORK_DIR/studio_stats.json (ข้ามเซสชัน)")
             ok(len(db["recent"]) == 6 and db["recent"][0]["kind"] == "video" and db["recent"][0]["render_s"]
                and db["recent"][0]["duration_s"], "ผลงานล่าสุด 6 ชิ้น พร้อมความยาวคลิปและเวลาเรนเดอร์")
-            ok([x["key"] for x in db["services"]] == ["drive", "comfy", "gemini", "gpu", "registry"]
-               and db["services"][2]["state"] == "warn", "Service Health: Drive / ComfyUI / Gemini / GPU / Registry (Gemini ไม่มีคีย์ = เหลือง)")
+            ok([x["key"] for x in db["services"]] == ["drive", "comfy", "gemini", "gpu", "eleven", "registry"]
+               and db["services"][2]["state"] == "warn", "Service Health: Drive / ComfyUI / Gemini / GPU / ElevenLabs / Registry (Gemini ไม่มีคีย์ = เหลือง)")
 
             # ---------------- บัญชี CU กลาง
             ledger = os.path.join(tmp, "colab_cu_ledger.json")
@@ -370,9 +427,118 @@ async def main():
                 ok((await r.json())["tunnel_url"] == "https://x.trycloudflare.com", "system-status แสดงลิงก์ tunnel")
             async with s.post(f"{base}/api/tunnel", json={"url": "https://evil"}, headers={"CF-Connecting-IP": "1.2.3.4"}) as r:
                 ok(r.status == 403, "/api/tunnel ปฏิเสธคำขอที่มาทาง tunnel")
+            # ---------------- อัพสเกล 2 ต่อ SeedVR2 → FlashVSR (ล้าง VRAM ก่อนทุกรอบ)
+            fake.freed = 0
+            n0 = len(fake.prompts)
+            req = {"preset": "wan22_14b_turbo", "name": "chain up", "width": 832, "height": 480,
+                   "upscale": "seedvr2_flashvsr", "concat": True, "turbo": True,
+                   "shots": [{"prompt": "a cat runs", "seconds": 3}, {"prompt": "a cat sits", "seconds": 3}]}
+            async with s.post(f"{base}/api/jobs", json=req) as r:
+                job = await r.json()
+            j = await wait_job(s, base, job["id"])
+            ok(j["status"] == "done", f"งานอัพสเกล 2 ต่อ เสร็จ ({j.get('error')})")
+            new = list(fake.prompts.values())[n0:]
+            kind = lambda p: ("seedvr2" if any("SeedVR2" in n["class_type"] for n in p.values()) else  # noqa: E731
+                              "flashvsr" if any(n["class_type"] == "AILab_FlashVSR" for n in p.values()) else "gen")
+            ok([kind(p) for p in new] == ["gen", "gen", "seedvr2", "seedvr2", "flashvsr", "flashvsr"] and fake.freed >= 2,
+               "ลำดับ: H3/Wan ทุกช็อต → ล้าง VRAM → SeedVR2 ทุกช็อต → ล้าง VRAM → FlashVSR ทุกช็อต")
+            fv = next(n for n in new[-1].values() if n["class_type"] == "AILab_FlashVSR")
+            src = next(n for n in new[-1].values() if n["class_type"] == "LoadVideo")["inputs"]["file"]
+            rs = next(n for n in new[-1].values() if n["class_type"] == "ResizeImageMaskNode")
+            ok("seedvr2" in src and abs(rs["inputs"]["resize_type.multiplier"] * 2 - 1.5) < 1e-6 and fv["inputs"]["unload_model"] is True,
+               "FlashVSR รับไฟล์จาก SeedVR2 และขยายรวม ×1.5 (1728×960 → 2592×1440 = 2K)")
+            ok(all(r["stages"] == ["seedvr2", "flashvsr"] and "flashvsr" in r["upscaled"]["filename"] for r in j["results"])
+               and j["full"], "ผลลัพธ์สุดท้ายเป็นไฟล์ FlashVSR และต่อ _FULL ได้")
+
+            # ---------------- ComfyUI ยังไม่มีโหนด FlashVSR: ข้ามอย่างนุ่มนวล ใช้ไฟล์เดิม
+            fake.missing_nodes = {"AILab_FlashVSR"}
+            n0 = len(fake.prompts)
+            req.update(name="no node", upscale="flashvsr", shots=[{"prompt": "a dog", "seconds": 3}])
+            async with s.post(f"{base}/api/jobs", json=req) as r:
+                job = await r.json()
+            j = await wait_job(s, base, job["id"])
+            ok(j["status"] == "done" and j["results"][0]["upscaled"] is None and len(fake.prompts) - n0 == 1
+               and any("ไม่มีโหนด AILab_FlashVSR" in l for l in j["log"]),
+               "ไม่มี custom node FlashVSR: ข้ามอัพสเกล แจ้งวิธีแก้ และงานยังเสร็จ")
+            fake.missing_nodes = set()
+
+            # ---------------- workflow บน Drive รุ่นเก่า (ไม่มีทางเลือก flashvsr) → ใช้ไฟล์ใน repo
+            old = json.load(open(os.path.join(ROOT, "workflows", "upscale_video.json")))
+            old = {k: v for k, v in old.items() if not v["_meta"]["title"].startswith(("flashvsr/", "relayvsr/"))}
+            json.dump(old, open(os.path.join(work, "workflows", "upscale_video.json"), "w"))
+            req.update(name="old wf", upscale="flashvsr")
+            async with s.post(f"{base}/api/jobs", json=req) as r:
+                job = await r.json()
+            j = await wait_job(s, base, job["id"])
+            ok(j["status"] == "done" and j["results"][0]["upscaled"], "upscale_video.json บน Drive รุ่นเก่า: ใช้ไฟล์ใน repo แทนอัตโนมัติ")
+            os.remove(os.path.join(work, "workflows", "upscale_video.json"))
+
+            # ---------------- ElevenLabs
+            async with s.get(f"{base}/api/elevenlabs/status") as r:
+                es = await r.json()
+            ok(es["state"] == "off" and not es["enabled"] and len(es["models"]) == 3, "ElevenLabs ไม่มีคีย์: สถานะ off ระบบอื่นทำงานปกติ")
+            async with s.post(f"{base}/api/elevenlabs/tts", json={"text": "hi", "voice_id": "VOICEabc12345", "model_id": "eleven_v3"}) as r:
+                ok(r.status == 400 and "ELEVENLABS_API_KEY" in (await r.json())["error"], "ไม่มีคีย์: สร้างเสียงตอบ 400 พร้อมวิธีแก้")
+            async with s.post(f"{base}/api/elevenlabs/key", json={"api_key": "bad key!"}) as r:
+                ok(r.status == 400, "คีย์รูปแบบผิด ตอบ 400")
+            async with s.post(f"{base}/api/elevenlabs/key", json={"api_key": "sk_wrong_000000000000000000"}) as r:
+                es = await r.json()
+            ok(es["state"] == "bad" and "401" in es["text"] and "sk_wrong" not in json.dumps(es),
+               "คีย์ผิด: แจ้ง 401 และไม่ส่งคีย์กลับ")
+            async with s.post(f"{base}/api/elevenlabs/key", json={"api_key": FakeEleven.KEY}) as r:
+                es = await r.json()
+            kp = os.path.join(work, "studio_elevenlabs.json")
+            ok(es["state"] == "ok" and es["remaining"] == 29000 and es["source"] == "web" and FakeEleven.KEY not in json.dumps(es)
+               and oct(os.stat(kp).st_mode & 0o777) == "0o600", "บันทึกคีย์ลง WORK_DIR (สิทธิ์ 600) · ยอดคงเหลือ 29,000 · ไม่ส่งคีย์กลับ")
+            async with s.get(f"{base}/api/elevenlabs/voices") as r:
+                vs = (await r.json())["voices"]
+            ok([v["name"] for v in vs] == ["Somchai", "Aria"] and vs[0]["preview_url"], "รายชื่อเสียง + URL ตัวอย่าง")
+            async with s.post(f"{base}/api/elevenlabs/tts", json={
+                    "text": "สวัสดีครับ ทดสอบเสียงพากย์", "voice_id": "VOICEabc12345", "voice_name": "Somchai",
+                    "model_id": "eleven_v3", "stability": 0.3, "similarity_boost": 0.8, "speed": 2.0}) as r:
+                tt = await r.json()
+            call = fel.calls[-1]
+            vs_ = call["body"]["voice_settings"]
+            ok(r.status == 200 and tt["file"].startswith("tts/") and tt["file"].endswith(".mp3")
+               and os.path.exists(os.path.join(work, "refmods", tt["file"])) and os.path.exists(os.path.join(out, tt["output"])),
+               "สร้างเสียง: บันทึก outputs/tts/ และคัดลอกเข้า refmods/tts/ (input ของ ComfyUI) สำหรับ <Audio 1>")
+            ok(tt["seconds"] and abs(tt["seconds"] - 2.4) < 0.2, f"วัดความยาวเสียงจริง ({tt['seconds']} วินาที)")
+            ok(vs_["speed"] == 1.2 and vs_["stability"] == 0.5 and call["body"].get("language_code") == "th"
+               and call["query"]["output_format"] == "mp3_44100_128",
+               "ส่งค่า speed ในช่วง 0.7–1.2, stability ของ v3 ปัดเป็น 3 ระดับ, ภาษาไทยส่ง language_code=th")
+            ok(tt["remaining"] == 30000 - 1000 - len("สวัสดีครับ ทดสอบเสียงพากย์"), "ยอดตัวอักษรคงเหลืออัปเดตหลังสร้างเสียง")
+            async with s.post(f"{base}/api/elevenlabs/tts", json={"text": "x" * 5001, "voice_id": "VOICEabc12345",
+                                                                  "model_id": "eleven_v3"}) as r:
+                ok(r.status == 400 and "5,000" in (await r.json())["error"], "บทพูดยาวเกินที่โมเดลรับได้ ตอบ 400")
+            async with s.get(f"{base}/api/system-status") as r:
+                ok((await r.json())["eleven"]["state"] == "ok", "system-status มีสถานะ ElevenLabs")
+            async with s.get(f"{base}/api/dashboard") as r:
+                ok(any(x["key"] == "eleven" for x in (await r.json())["services"]), "Dashboard แสดงสุขภาพ ElevenLabs")
+            os.environ["ELEVENLABS_API_KEY"] = "sk_from_secrets_00000000000"
+            async with s.get(f"{base}/api/elevenlabs/status?fresh=1") as r:
+                es = await r.json()
+            ok(es["source"] == "secrets" and es["state"] == "bad", "คีย์จาก Colab Secrets มาก่อนคีย์ที่กรอกในหน้าเว็บ")
+            os.environ.pop("ELEVENLABS_API_KEY")
+
+            # ---------------- ล้างไฟล์ชั่วคราว
+            tdir = os.path.join(tmp, "temp")
+            os.makedirs(tdir, exist_ok=True)
+            oldf, newf = os.path.join(tdir, "old_preview.png"), os.path.join(tdir, "new_preview.png")
+            for f in (oldf, newf):
+                open(f, "wb").write(b"x" * 2048)
+            os.utime(oldf, (0, 0))
+            part = os.path.join(out, "tts", ".stale.mp3.part")
+            open(part, "wb").write(b"x")
+            os.utime(part, (0, 0))
+            res = server.janitor_once(srun.app["ctx"])
+            ok(not os.path.exists(oldf) and os.path.exists(newf) and not os.path.exists(part) and res["removed"] >= 2,
+               "ล้างไฟล์ชั่วคราวเก่า (ComfyUI/temp, .part) ไม่แตะไฟล์ใหม่")
+            ok(not os.path.isdir(os.path.join(tempfile.gettempdir(), "rmb_concat"))
+               or not os.listdir(os.path.join(tempfile.gettempdir(), "rmb_concat")), "ไม่มีไฟล์ต่อคลิปค้างใน /tmp หลังต่อ _FULL")
     finally:
         await srun.cleanup()
         await crun.cleanup()
+        await erun.cleanup()
         shutil.rmtree(tmp, ignore_errors=True)
     print(f"ALL OK ({CHECKS} checks)")
 

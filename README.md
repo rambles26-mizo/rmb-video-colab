@@ -16,6 +16,7 @@
    | `GITHUB_TOKEN` | ดึงโค้ดจาก repo นี้ (เป็น private) | ขั้นที่ 2 ดึงโค้ดไม่ได้ |
    | `GEMINI_API_KEY` | ปุ่ม ✨ ของ Gemini ทั้งหมด | ปุ่ม AI เป็นสีเทา แปลไทยใช้ Google Translate แทน ระบบอื่นทำงานปกติ |
    | `RMB_WEBHOOK_URL` | แจ้งเตือนงานเสร็จ / error / ลิงก์เปลี่ยน | ไม่มีการแจ้งเตือน |
+   | `ELEVENLABS_API_KEY` | การ์ด 🎙️ ElevenLabs สร้างเสียงพากย์ส่งเข้า Audio 1 | การ์ดเป็นสีเทา (กรอกคีย์ในหน้าเว็บแทนได้) |
 
 3. กด **Open in Colab** → **Runtime → Change runtime type → L4 + High-RAM**
 4. รันตามลำดับ
@@ -27,7 +28,7 @@
 |---|---|
 | 0 | ตรวจ GPU (เตือนถ้าไม่ใช่ L4 / A100), RAM, ดิสก์ |
 | 1 | Mount Drive, ตั้ง `WORK_DIR` และสร้าง `models/ refmods/ workflows/ outputs/` ถ้ายังไม่มี |
-| 2 | `git pull` โค้ดล่าสุด + ติดตั้ง ComfyUI และไลบรารีของ Studio (workflow ทั้งหมดใช้โหนดในตัว ComfyUI ไม่ต้องลง custom node) |
+| 2 | `git pull` โค้ดล่าสุด + ติดตั้ง ComfyUI และไลบรารีของ Studio (ใช้โหนดในตัว ComfyUI ยกเว้น FlashVSR 1.1 ที่ติดตั้ง custom node ให้อัตโนมัติเมื่อมีไฟล์โมเดลแล้ว) |
 | 3 | Selective Model Downloader: ติ๊กเลือกชุด MiniMax H3, Wan 2.1/2.2, HunyuanVideo, Flux, Upscaler ข้ามไฟล์ที่มีบน Drive แล้ว |
 | 4 | ให้ ComfyUI เห็นโมเดลบน Drive และคัดลอกไฟล์ของ Preset ที่จะใช้ลงดิสก์ Colab |
 | 5 | เปิด ComfyUI API (`127.0.0.1:8188`) + RMB Studio (`:7860`) + ลิงก์ cloudflared (มีตัวเฝ้าเปิดใหม่อัตโนมัติ) |
@@ -38,7 +39,7 @@
 
 ธีมเริ่มต้น Dark + Glassmorphism + ไฟสถานะเรืองแสง สลับ Light/Dark ได้ที่ปุ่ม 🌙 มุมขวาบน (จำค่าไว้ในเบราว์เซอร์)
 
-**Header HUD (บรรทัดเดียว)**: โลโก้ · แท็บ `Studio` / `Dashboard` (คีย์ลัด Alt+D) · แท็บโหมด `Ref2VA` / `FL2VA / T2V` / `Image` · จุดสถานะกะพริบ Drive / ComfyUI / Gemini / GPU (ชี้เมาส์ดูรายละเอียด เช่น path `/content/drive/MyDrive`, latency, รุ่น GPU) · ตัวเลขวิ่งแบบ monospace อัปเดตทุก 150 ms (ว่าง: `0.0 KB/s` สีจาง, รับส่งข้อมูล: `⇅ 24.6 MB/s` ลูกศรกะพริบ, เรนเดอร์: `⚡ 1.85 it/s · 00:14.2`) · ป้าย `⚡ 387.08 CU` คลิกเพื่อตั้งยอดหรือ `＋200 CU` · ⟳ Sync · 📂 โหลดค่าจากไฟล์ .json · 🌙 ธีม · ⚙ ตั้งค่า
+**Header HUD (บรรทัดเดียว)**: โลโก้ · แท็บ `Studio` / `Dashboard` (คีย์ลัด Alt+D, จุดฟ้ากะพริบบนแท็บ Dashboard เมื่อมีงานเรนเดอร์/รอคิว) · แท็บโหมด `Ref2VA` / `FL2VA / T2V` / `Image` · จุดสถานะกะพริบ Drive / ComfyUI / Gemini / GPU (ชี้เมาส์ดูรายละเอียด เช่น path `/content/drive/MyDrive`, latency, รุ่น GPU) · ตัวเลขวิ่งแบบ monospace อัปเดตทุก 150 ms (ว่าง: `0.0 KB/s` สีจาง, รับส่งข้อมูล: `⇅ 24.6 MB/s` ลูกศรกะพริบ, เรนเดอร์: `⚡ 1.85 it/s · 00:14.2`) · ป้าย `⚡ 387.08 CU ~1.8/hr` (ยอดคงเหลือ + เรตของเครื่องนี้) คลิกเพื่อตั้งยอดหรือ `＋200 CU` · ⟳ Sync · 📂 โหลดค่าจากไฟล์ .json · 🌙 ธีม · ⚙ ตั้งค่า
 
 **คอลัมน์ซ้าย**
 - ⭐ Preset ค่าที่ชอบ: ตั้งชื่อแล้วเซฟ / เลือกเพื่อโหลด / ลบ (เก็บใน `WORK_DIR/studio_favorites.json` บน Drive)
@@ -52,7 +53,7 @@
 - Prompt: 🎬 Storyboard หลายช็อต, `+ คั่นจังหวะ ||`, ✨ แปลงไทย → Prompt (Gemini, คงแท็กและ `||` ไว้), ↶ ย้อนกลับ, ล้าง
 
 **คอลัมน์ขวา**
-- แนวภาพ 9:16 / 16:9 / 21:9, เรนเดอร์ 1 ขั้นตอน หรือ 2 ขั้นตอน + อัพสเกล (SeedVR2 / 4x-UltraSharp), ขนาดแนะนำ 3 ระดับ หรือพิมพ์ WxH เอง (ปัดเป็นทวีคูณ 32)
+- แนวภาพ 9:16 / 16:9 / 21:9, เรนเดอร์ 1 ขั้นตอน หรือ 2 ขั้นตอน + อัพสเกล (SeedVR2 / 4x-UltraSharp / RelayVSR ×2 / FlashVSR 1.1 / SeedVR2 → FlashVSR 2 ต่อ), ขนาดแนะนำ 3 ระดับ หรือพิมพ์ WxH เอง (ปัดเป็นทวีคูณ 32)
 - ความยาว 3–60 วิ พร้อมจำนวนเฟรมตามกฎของโมเดล (H3: 15 วิ = 362 เฟรม) · **Long take** 20/30/45/60 วิ: แบ่งตาม `||` เป็นจังหวะ แล้วแบ่งย่อยช่วงละไม่เกิน 15 วิ ต่อด้วยเฟรมสุดท้ายของช่วงก่อนและรวมเป็น `_FULL.mp4`
 - เสียง (AI สร้าง / ใช้ไฟล์เสียงอ้างอิง / ปิด), ตัวเร่ง Attention (INT8 ถ้า GPU รองรับ ไม่งั้นใช้ PyTorch ปกติ), ขนาดภาพเรฟ, Steps, Shift (H3 = วิดีโอ/เสียง เช่น `12/3`), Seed (-1 = สุ่ม, 🎲, 🔒 ล็อก)
 - ขั้นสูง: Sampler / Scheduler (ดึงรายชื่อจาก ComfyUI จริง), CRF ของ mp4, ชื่องาน, ต่อไฟล์, ปุ่มล้าง VRAM/RAM
@@ -117,7 +118,7 @@ rmb-video-colab/
 │   ├── wan21_t2v.json            ← Wan 2.1 1.3B
 │   ├── hunyuan15_t2v.json        ← HunyuanVideo 1.5 720p
 │   ├── flux_image.json           ← Flux.1 schnell / dev
-│   └── upscale_video.json        ← Post-Upscale: SeedVR2 หรือ 4x-UltraSharp
+│   └── upscale_video.json        ← Post-Upscale: SeedVR2, 4x-UltraSharp, RelayVSR ×2, FlashVSR 1.1
 ├── studio/
 │   ├── server.py                 ← aiohttp (port 7860): API, /ws/live, proxy /comfy/
 │   ├── comfy_client.py           ← ต่อ ComfyUI API + WebSocket ตัวเดียว คำนวณ s/it และ ETA
@@ -126,8 +127,9 @@ rmb-video-colab/
 │   ├── jobs.py                   ← คิว Multi-Shot, เชื่อมเฟรม, Upscale, _FULL.mp4, ประวัติงาน
 │   ├── workflow_builder.py       ← แปลงค่าจากหน้าเว็บเป็น ComfyUI prompt
 │   ├── gemini.py                 ← Gemini (แปล/แตกช็อต/Vision/Diagnose)
+│   ├── elevenlabs.py             ← ElevenLabs TTS (สถานะโควตา, รายชื่อเสียง, สร้างเสียง)
 │   ├── notify.py                 ← Webhook
-│   └── static/                   ← index.html, style.css, app.js, dashboard.js (ไม่มี dependency)
+│   └── static/                   ← index.html, style.css, app.js, dashboard.js, eleven.js (ไม่มี dependency)
 ├── tests/                        ← test_workflows.py, test_server.py, make_dummy_models.py
 └── requirements.txt
 ```
@@ -197,6 +199,35 @@ RMB_Video_Source/
 
 ไม่อยากแก้ไฟล์ใน repo ก็สร้าง `WORK_DIR/models_registry.local.yaml` บน Drive ด้วยโครงสร้างเดียวกัน ระบบจะรวมทับให้เอง
 
+## Post-Upscale และอัพสเกล 2 ต่อ (SeedVR2 → FlashVSR 1.1 → 2K)
+
+| ตัวเลือก | ทำอะไร | ไฟล์/โหนด |
+|---|---|---|
+| SeedVR2 (×2) | เติมผิว/เส้นผมสมจริง ช้า | `upscale_seedvr2` (โหนดในตัว) |
+| 4x-UltraSharp (×2) | เร็วมาก | `upscale_ultrasharp` |
+| RelayVSR ×2 | LightX2V เทรนมาต่อจาก H3 เร็ว | `upscale_relayvsr_x2` (โหนดในตัว `RelayVSRConditioning` + `VSRDecode`) |
+| FlashVSR 1.1 (×2) | คมชัดเร็ว | `upscale_flashvsr11` + custom node [1038lab/ComfyUI-FlashVSR](https://github.com/1038lab/ComfyUI-FlashVSR) |
+| SeedVR2 → FlashVSR 1.1 | 864×480 → SeedVR2 ×2 (1728×960) → FlashVSR ×1.5 → **2592×1440 (2K)** | ติ๊กทั้ง `upscale_seedvr2` และ `upscale_flashvsr11` |
+
+- อัพสเกลทำหลังเจนครบทุกช็อต ทีละรอบ และ **ล้าง VRAM ก่อนทุกรอบ**: H3 → free → SeedVR2 ทุกช็อต → free → FlashVSR ทุกช็อต (FlashVSR ตั้ง `unload_model` ไว้ด้วย)
+- ช็อตไหนอัพสเกลรอบใดไม่ผ่าน ใช้ไฟล์จากรอบก่อนหน้าแทน ไม่ทำให้งานล้ม ถ้าผลอัพสเกลไม่ครบทุกช็อต ไฟล์ `_FULL` จะต่อจากต้นฉบับ (ขนาดภาพเท่ากัน)
+- ถ้า ComfyUI ยังไม่มีโหนด `AILab_FlashVSR` Studio จะข้ามรอบนั้นและบอกวิธีแก้ใน log
+- ไฟล์ FlashVSR อยู่ที่ `RMB_Video_Source/models/FlashVSR/` ขั้นที่ 4 ลิงก์/คัดลอกเข้า `ComfyUI/models/FlashVSR/` ให้ (โหนดอ่านจากที่นั่นเท่านั้น)
+- Smart Guard เตือนเมื่อเลือกอัพสเกล 2 ต่อกับความละเอียดสูงกว่า 864×480
+- ถ้ามี `workflows/upscale_video.json` รุ่นเก่าบน Drive (ยังไม่มีทางเลือกใหม่) Studio ใช้ไฟล์ใน repo แทนให้อัตโนมัติ
+
+## ElevenLabs สร้างเสียงพากย์ → Audio 1 (Lip-Sync)
+
+การ์ด **🎙️ ElevenLabs สร้างเสียงพากย์** อยู่ในการ์ดไฟล์อ้างอิง (คอลัมน์ซ้าย)
+
+1. เลือกเสียง (▶ ฟังตัวอย่าง) และโมเดล: `eleven_v3` (รองรับภาษาไทย, ≤5,000 ตัวอักษร), `eleven_multilingual_v2` (≤10,000), `eleven_flash_v2_5` (≤40,000) — บทพูดภาษาไทยจะมีคำแนะนำให้ใช้ v3
+2. ปรับ ความนิ่ง (stability), เหมือนต้นฉบับ (similarity_boost), ความเร็ว (0.7–1.2) แล้วกด **🎙️ สร้างเสียง & ส่งเข้า Audio 1**
+3. ระบบจะ: บันทึก `outputs/tts/<เวลา>_<เสียง>.mp3` และคัดลอกเข้า `refmods/tts/` (input ของ ComfyUI) → ใส่ช่อง Audio 1 → สลับโหมดเสียงเป็น **Lip-Sync** → แทรกแท็ก Audio 1 ในพรอมต์ (ถ้ายังไม่มี) → วัดความยาวเสียงจริงแล้วขยายความยาวคลิปให้พอดี (เกิน 15 วินาทีต่อช็อตจะเตือนให้แบ่งบท)
+
+API: `GET /api/elevenlabs/status` (ยอด `character_count` / `character_limit`), `GET /api/elevenlabs/voices`, `POST /api/elevenlabs/tts`, `POST /api/elevenlabs/key`
+
+คีย์: `ELEVENLABS_API_KEY` ใน Colab Secrets มาก่อนเสมอ ถ้ากรอกในหน้าเว็บ จะเก็บที่ `WORK_DIR/studio_elevenlabs.json` บน Drive ของคุณ (สิทธิ์ 600, ไม่ส่งกลับมาที่หน้าเว็บ, ไม่ลง log) ส่งช่องว่างเพื่อลบ
+
 ## Gemini
 
 - รุ่นเริ่มต้น `gemini-3.8-flash` (เปลี่ยนได้ที่ `GEMINI_MODEL` ในขั้นที่ 5)
@@ -217,6 +248,7 @@ RMB_Video_Source/
 ## ข้อจำกัดที่ควรรู้
 
 - **ลิงก์ trycloudflare ไม่มีรหัสผ่าน** ใครได้ลิงก์ก็ใช้ GPU, ดูไฟล์ใน refmods/outputs และกด Sync/รีสตาร์ทได้ ห้ามแชร์ ถ้าต้องการลิงก์เฉพาะบัญชี Google ให้เลือก `TUNNEL = colab` ในขั้นที่ 5
+- **ลิงก์ trycloudflare ใช้เครดิต ElevenLabs ได้ด้วย** ถ้าตั้งคีย์ไว้ ใครได้ลิงก์ก็สร้างเสียงได้ (ห้ามแชร์ลิงก์)
 - **Compute Units เป็นค่าประมาณ** Colab ไม่มี API บอกยอดจริง ดูยอดจริงที่ Colab → Resources
 - **HunyuanVideo 1.5, Wan 2.1 และ Flux ไม่รับภาพตัวละคร** และวิดีโอสองตัวแรกไม่เชื่อมช็อต (ใช้ชื่อใน prompt และ LoRA ตัวละครแทน)
 - **Singularity V2** เป็นไฟล์จากชุมชนบน Hugging Face ถ้าเจ้าของย้ายหรือลบไฟล์ ขั้นที่ 3 จะขึ้น ❌ พร้อมลิงก์ให้โหลดเอง

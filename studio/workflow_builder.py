@@ -2,7 +2,7 @@
 
 workflow แต่ละไฟล์เป็น ComfyUI "API format" ธรรมดา (ลากไปวางในหน้า ComfyUI ได้)
 โหนดที่ Studio ต้องแก้ค่ามี `_meta.title` ขึ้นต้นด้วย `RMB:` (ดูตารางใน README)
-ใน upscale_video.json โหนดของแต่ละทางเลือกมี prefix `seedvr2/` หรือ `ultrasharp/`
+ใน upscale_video.json โหนดของแต่ละทางเลือกมี prefix `seedvr2/`, `ultrasharp/`, `relayvsr/` หรือ `flashvsr/`
 """
 from __future__ import annotations
 
@@ -401,18 +401,32 @@ def build_image(wf: dict, preset: dict, *, prompt: str, width: int, height: int,
 
 
 def build_upscale(wf: dict, upscaler: dict, *, video_file: str, seed: int, filename_prefix: str) -> dict:
-    """video_file เช่น "RMB_x_s01_00001_.mp4 [output]" (ไฟล์ที่เพิ่งเรนเดอร์เสร็จในโฟลเดอร์ outputs)"""
+    """video_file เช่น "RMB_x_s01_00001_.mp4 [output]" (ไฟล์ที่เพิ่งเรนเดอร์เสร็จในโฟลเดอร์ outputs)
+
+    scale = ขนาดผลลัพธ์เทียบกับวิดีโอที่ส่งเข้า (ultrasharp ขยาย ×4 ในตัวโมเดล, flashvsr ×2 จึงย่อ/ขยายก่อนให้ได้ scale ตามที่ตั้ง,
+    relayvsr ได้ ×2 ตายตัวตามไฟล์โมเดล)
+    """
     wf = copy.deepcopy(wf)
     branch = upscaler["branch"]
     for nid in list(wf):
         t = title(wf[nid])
         if "/" in t and not t.startswith(branch + "/"):
             del wf[nid]
+    if not find(wf, "RMB:save", False):
+        raise KeyError(f"upscale_video.json ไม่มีทางเลือก {branch} (อัปเดตไฟล์ workflow บน Drive ด้วยปุ่ม Sync หรือลบไฟล์เดิมทิ้ง)")
     wf[find(wf, "RMB:video_in")]["inputs"]["file"] = video_file
     apply_models(wf, upscaler.get("models", {}))
-    sc = find(wf, "RMB:scale")
     scale = float(upscaler.get("scale", 2.0))
-    wf[sc]["inputs"]["resize_type.multiplier"] = scale / 4.0 if branch == "ultrasharp" else scale
+    native = {"ultrasharp": 4.0, "flashvsr": 2.0}.get(branch, 1.0)
+    sc = find(wf, "RMB:scale", False)
+    if sc:
+        wf[sc]["inputs"]["resize_type.multiplier"] = round(scale / native, 4)
+    fv = find(wf, "RMB:flashvsr", False)
+    if fv:
+        wf[fv]["inputs"]["seed"] = max(1, int(seed))
+        for k in ("preset", "unload_model"):
+            if k in upscaler:
+                wf[fv]["inputs"][k] = upscaler[k]
     sd = find(wf, "RMB:seed", False)
     if sd:
         wf[sd]["inputs"]["seed"] = int(seed)

@@ -33,12 +33,13 @@ from jobs import JobManager  # noqa: E402
 from monitor import Monitor  # noqa: E402
 from stats import Stats  # noqa: E402
 from cu_ledger import CULedger  # noqa: E402
+from elevenlabs import ElevenLabs, ElevenLabsError  # noqa: E402
 
 STATIC = os.path.join(HERE, "static")
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".webp")
 VIDEO_EXT = (".mp4", ".mov", ".webm", ".mkv")
 AUDIO_EXT = (".wav", ".mp3", ".flac", ".m4a", ".ogg", ".aac")
-UI_VERSION = "2.2.0"
+UI_VERSION = "2.3.0"
 DEFAULT_WORK_DIR = "/content/drive/MyDrive/ComfyUI/RMB_Video_Source"
 
 
@@ -109,6 +110,7 @@ class Ctx:
         self._registry = None
         self._registry_at = 0
         self.gemini = Gemini((self.registry() or {}).get("gemini"))
+        self.eleven = ElevenLabs(self.work_dir)
         self.tunnel_url = os.environ.get("RMB_TUNNEL_URL")
         self.needs_restart = False
         self.git = self._git_info()
@@ -295,9 +297,10 @@ def system_status(ctx: Ctx) -> dict:
             "render": render, **snap, "git": ctx.git, "needs_restart": ctx.needs_restart,
             "tunnel_url": ctx.tunnel_url, "log_seq": ctx.log.seq, "studio_uptime_s": time.time() - ctx.started_at,
             "preview": {"seq": c.preview["seq"], "at": c.preview["at"], "prompt_id": c.preview["prompt_id"]},
-            "ui_version": UI_VERSION, "cu": cu_brief(ctx), "gemini": gemini_brief(ctx),
+            "ui_version": UI_VERSION, "cu": cu_brief(ctx), "gemini": gemini_brief(ctx), "eleven": eleven_brief(ctx),
             "busy": {"rendering": bool(c.render.get("prompt_id") or (ctx.jobs and ctx.jobs.current)),
-                     "node": c.render.get("node_title"), "started_at": (job or {}).get("started_at")}}
+                     "node": c.render.get("node_title"), "started_at": (job or {}).get("started_at"),
+                     "queued": sum(1 for j in (ctx.jobs.jobs.values() if ctx.jobs else []) if j.get("status") == "queued")}}
 
 
 def cu_brief(ctx: Ctx) -> dict:
@@ -312,6 +315,19 @@ def gemini_brief(ctx: Ctx) -> dict:
         return {"state": "off", "text": "ไม่มี GEMINI_API_KEY ใน Colab Secrets"}
     cached = getattr(g, "_health", None)
     return cached[1] if cached else {"state": "warn", "text": f"มีคีย์แล้ว กำลังตรวจ ({g.model})"}
+
+
+def eleven_brief(ctx: Ctx) -> dict:
+    el = ctx.eleven
+    k, src = el.key()
+    if not k:
+        return {"state": "off", "text": "ไม่มี ELEVENLABS_API_KEY"}
+    hit = el._cache.get("sub")
+    if not hit:
+        return {"state": "warn", "text": f"มีคีย์แล้ว ({'Colab Secrets' if src == 'secrets' else 'กรอกในหน้าเว็บ'}) ยังไม่ได้ตรวจ"}
+    sub = hit[1]
+    rem = max(0, int(sub.get("character_limit") or 0) - int(sub.get("character_count") or 0))
+    return {"state": "ok", "text": f"พร้อม · เหลือ {rem:,} ตัวอักษร", "remaining": rem}
 
 
 # ======================================================================= routes
@@ -631,6 +647,7 @@ def dashboard_data(ctx: Ctx) -> dict:
     ready = sum(b["ready"] for b in mc["bundles"])
     c = ctx.comfy
     gem = ctx.gemini.health()
+    el = eleven_brief(ctx)
     drive = ctx.monitor.drive
     g = ctx.monitor.gpu
     gk = ctx.cu.summary()["gpu_key"]
@@ -648,11 +665,12 @@ def dashboard_data(ctx: Ctx) -> dict:
          "text": f"ตอบใน {drive.get('latency_ms')} ms" if drive.get("ok") else "ช้า / เขียนไม่ได้" if drive.get("mounted") else "ยังไม่ได้ mount"},
         {"key": "gemini", "name": "Gemini API", "state": {"off": "warn"}.get(gem["state"], gem["state"]), "text": gem["text"]},
         gpu_svc,
+        {"key": "eleven", "name": "ElevenLabs TTS", "state": "warn" if el["state"] == "off" else el["state"], "text": el["text"]},
         {"key": "registry", "name": "Model Registry",
          "state": "ok" if ready == len(mc["bundles"]) else "warn" if ready else "bad",
          "text": f"พร้อม {ready}/{len(mc['bundles'])} ชุด", "ready": ready, "total": len(mc["bundles"])},
     ]
-    order = {"drive": 0, "comfy": 1, "gemini": 2, "gpu": 3, "registry": 4}
+    order = {"drive": 0, "comfy": 1, "gemini": 2, "gpu": 3, "eleven": 4, "registry": 5}
     services.sort(key=lambda x: order.get(x["key"], 9))
     return {"stats": st, "storage": {"folders": drive.get("folders") or [], "free_gb": drive.get("free_gb"),
                                      "total_gb": drive.get("total_gb"), "sizes_at": drive.get("sizes_at")},
@@ -702,6 +720,79 @@ async def api_free(request):
     except Exception as e:
         return J({"error": f"ComfyUI ไม่ตอบ: {e}"}, 502)
     return J({"ok": True})
+
+
+# ----------------------------------------------------------------------- ElevenLabs
+TTS_DIR = "tts"
+
+
+def _el_error(e: Exception):
+    if isinstance(e, ElevenLabsError):
+        return J({"error": str(e)}, e.status)
+    return J({"error": f"{type(e).__name__}: {str(e)[:200]}"}, 500)
+
+
+@routes.get("/api/elevenlabs/status")
+async def api_el_status(request):
+    ctx = request.app["ctx"]
+    return J(await asyncio.to_thread(ctx.eleven.status, request.query.get("fresh") == "1"))
+
+
+@routes.post("/api/elevenlabs/key")
+async def api_el_key(request):
+    """บันทึกคีย์ที่กรอกในหน้าเว็บลง WORK_DIR/studio_elevenlabs.json (ส่งค่าว่าง = ลบ) ไม่ส่งคีย์กลับ"""
+    ctx = request.app["ctx"]
+    body = await request.json()
+    try:
+        await asyncio.to_thread(ctx.eleven.set_key, str(body.get("api_key") or ""))
+    except Exception as e:
+        return _el_error(e)
+    return J(await asyncio.to_thread(ctx.eleven.status, True))
+
+
+@routes.get("/api/elevenlabs/voices")
+async def api_el_voices(request):
+    ctx = request.app["ctx"]
+    try:
+        return J({"voices": await asyncio.to_thread(ctx.eleven.voices, request.query.get("fresh") == "1")})
+    except Exception as e:
+        return _el_error(e)
+
+
+@routes.post("/api/elevenlabs/tts")
+async def api_el_tts(request):
+    """สร้างเสียง → WORK_DIR/outputs/tts/<ชื่อ>.mp3 และคัดลอกเข้า input ของ ComfyUI (refmods/tts/) สำหรับช่อง <Audio 1>"""
+    ctx = request.app["ctx"]
+    b = await request.json()
+    text = str(b.get("text") or "")
+    try:
+        audio = await asyncio.to_thread(
+            ctx.eleven.tts, text, str(b.get("voice_id") or ""), model_id=str(b.get("model_id") or ""),
+            stability=float(b.get("stability", 0.5)), similarity_boost=float(b.get("similarity_boost", 0.75)),
+            speed=float(b.get("speed", 1.0)), style=float(b.get("style", 0.0)))
+    except (TypeError, ValueError):
+        return J({"error": "ค่าที่ส่งมาไม่ถูกต้อง"}, 400)
+    except Exception as e:
+        return _el_error(e)
+    voice = re.sub(r"[^\w-]+", "_", str(b.get("voice_name") or "voice"))[:24].strip("_") or "voice"
+    name = f"{time.strftime('%Y%m%d_%H%M%S')}_{voice}.mp3"
+    out_dir, in_dir = os.path.join(ctx.output_dir, TTS_DIR), os.path.join(ctx.input_dir, TTS_DIR)
+
+    def write():
+        for d in (out_dir, in_dir):
+            os.makedirs(d, exist_ok=True)
+            tmp = os.path.join(d, "." + name + ".part")
+            with open(tmp, "wb") as fh:
+                fh.write(audio)
+            os.replace(tmp, os.path.join(d, name))
+        return _media_duration(os.path.join(in_dir, name))
+    try:
+        seconds = await asyncio.to_thread(write)
+    except OSError as e:
+        return J({"error": f"บันทึกไฟล์เสียงไม่ได้: {e}"}, 500)
+    st = await asyncio.to_thread(ctx.eleven.status)
+    return J({"file": f"{TTS_DIR}/{name}", "output": f"{TTS_DIR}/{name}", "seconds": seconds, "characters": len(text),
+              "remaining": st.get("remaining"), "model_id": b.get("model_id")})
 
 
 @routes.get("/api/outputs/{path:.+}")
@@ -1033,21 +1124,62 @@ async def on_startup(app):
     ctx.monitor.start()
     ctx.cu.start()
     app["gemini_health"] = asyncio.create_task(_gemini_health_loop(ctx))
+    app["janitor"] = asyncio.create_task(_janitor_loop(ctx))
     await ctx.comfy.start()
     ctx.jobs = JobManager(ctx)
     app["worker"] = asyncio.create_task(ctx.jobs.worker())
     app["proxy_session"] = ClientSession(timeout=ClientTimeout(total=None, sock_connect=10), auto_decompress=False)
 
 
+def janitor_once(ctx, max_age_s: float = 6 * 3600) -> dict:
+    """ล้างไฟล์ชั่วคราวที่ค้าง กันดิสก์ Colab เต็ม: ComfyUI/temp (พรีวิว), ไฟล์ต่อคลิป, ไฟล์ .part ที่เขียนไม่จบ
+    (ไม่แตะ outputs/refmods ที่เป็นผลงานจริง)"""
+    import tempfile
+    now, removed, freed = time.time(), 0, 0
+    targets = [(os.path.join(os.path.dirname(os.path.abspath(ctx.local_models_dir)), "temp"), None),
+               (os.path.join(tempfile.gettempdir(), "rmb_concat"), None),
+               (os.path.join(ctx.output_dir, TTS_DIR), ".part"), (os.path.join(ctx.input_dir, TTS_DIR), ".part")]
+    busy = bool(getattr(getattr(ctx, "jobs", None), "current", None))
+    for d, only in targets:
+        if not d or not os.path.isdir(d):
+            continue
+        for root, _, files in os.walk(d):
+            for f in files:
+                if only and not f.endswith(only):
+                    continue
+                p = os.path.join(root, f)
+                try:
+                    st = os.stat(p)
+                    if now - st.st_mtime < (max_age_s if not only else 3600) or (busy and "rmb_concat" in p):
+                        continue
+                    os.remove(p)
+                    removed, freed = removed + 1, freed + st.st_size
+                except OSError:
+                    pass
+    return {"removed": removed, "freed_mb": round(freed / 1024**2, 1)}
+
+
+async def _janitor_loop(ctx):
+    while True:
+        await asyncio.sleep(1800)
+        try:
+            await asyncio.to_thread(janitor_once, ctx)
+        except Exception:
+            pass
+
+
 async def _gemini_health_loop(ctx):
     while True:
         if ctx.gemini.enabled:
             await asyncio.to_thread(ctx.gemini.health, 0)
+        if ctx.eleven.enabled:
+            await asyncio.to_thread(ctx.eleven.status, True)
         await asyncio.sleep(600)
 
 
 async def on_cleanup(app):
     app["gemini_health"].cancel()
+    app["janitor"].cancel()
     app["ctx"].cu.stop()
     app["worker"].cancel()
     await app["proxy_session"].close()

@@ -264,13 +264,45 @@ files:
     folder: diffusion_models
     file: relayvsr_x2_lightx2v_int8_convrot.safetensors
     url: https://huggingface.co/Comfy-Org/RelayVSR/resolve/main/diffusion_models/relayvsr_x2_lightx2v_int8_convrot.safetensors
-    size_gb: 1.5
+    size_gb: 4.8
   relayvsr_x2_vae:
     category: upscaler
     folder: vae
     file: relayvsr_flash_vae_x2_fp32.safetensors
     url: https://huggingface.co/Comfy-Org/RelayVSR/resolve/main/vae/relayvsr_flash_vae_x2_fp32.safetensors
-    size_gb: 0.3
+    size_gb: 0.12
+  # ---------- FlashVSR 1.1 (custom node 1038lab/ComfyUI-FlashVSR อ่านไฟล์จาก ComfyUI/models/FlashVSR/) ----------
+  #   ขั้นที่ 3 โหลดลง RMB_Video_Source/models/FlashVSR/ บน Drive แล้วขั้นที่ 4 ลิงก์เข้า ComfyUI ให้อัตโนมัติ
+  flashvsr11_dit:
+    category: upscaler
+    folder: FlashVSR
+    file: FlashVSR1_1.safetensors
+    url: https://huggingface.co/1038lab/FlashVSR/resolve/main/FlashVSR1_1.safetensors
+    size_gb: 5.7
+  flashvsr_lq_proj:
+    category: upscaler
+    folder: FlashVSR
+    file: LQ_proj_in.safetensors
+    url: https://huggingface.co/1038lab/FlashVSR/resolve/main/LQ_proj_in.safetensors
+    size_gb: 0.58
+  flashvsr_tcdecoder:
+    category: upscaler
+    folder: FlashVSR
+    file: TCDecoder.safetensors
+    url: https://huggingface.co/1038lab/FlashVSR/resolve/main/TCDecoder.safetensors
+    size_gb: 0.18
+  flashvsr_vae:
+    category: upscaler
+    folder: FlashVSR
+    file: Wan2.1_VAE.safetensors
+    url: https://huggingface.co/1038lab/FlashVSR/resolve/main/Wan2.1_VAE.safetensors
+    size_gb: 0.25
+  flashvsr_prompt:
+    category: upscaler
+    folder: FlashVSR
+    file: Prompt.safetensors
+    url: https://huggingface.co/1038lab/FlashVSR/resolve/main/Prompt.safetensors
+    size_gb: 0.01
 
 # ---------------------------------------------------------------------
 #  bundles: ชุดที่เลือกโหลดในขั้นที่ 3  (key ต้องตรงกับช่องติ๊กใน notebook หรือพิมพ์ใน EXTRA_BUNDLES)
@@ -337,9 +369,14 @@ bundles:
     category: upscaler
     files: [ultrasharp_4x]
   upscale_relayvsr_x2:
-    label: "RelayVSR x2"
+    label: "RelayVSR x2 (LightX2V, ต่อจาก H3)"
     category: upscaler
     files: [relayvsr_x2, relayvsr_x2_vae]
+  upscale_flashvsr11:
+    label: "FlashVSR 1.1 (×2 คมชัดเร็ว, ต้องมี custom node)"
+    category: upscaler
+    files: [flashvsr11_dit, flashvsr_lq_proj, flashvsr_tcdecoder, flashvsr_vae, flashvsr_prompt]
+    custom_node: https://github.com/1038lab/ComfyUI-FlashVSR
 
 # ---------------------------------------------------------------------
 #  presets: ตัวเลือกโมเดลในหน้า Studio
@@ -541,6 +578,32 @@ upscalers:
     models:
       upscale_model: 4x-UltraSharp.safetensors
     scale: 2.0   # ขยาย ×4 ด้วยโมเดลแล้วย่อเหลือ ×2 เทียบกับต้นฉบับ (ประหยัด RAM/ไฟล์ไม่ใหญ่เกิน)
+  relayvsr:
+    label: "RelayVSR ×2 (LightX2V, เร็ว)"
+    workflow: upscale_video.json
+    branch: relayvsr
+    bundles: [upscale_relayvsr_x2]
+    models:
+      unet: relayvsr_x2_lightx2v_int8_convrot.safetensors
+      vae: relayvsr_flash_vae_x2_fp32.safetensors
+    scale: 2.0   # ×2 ตายตัวตามไฟล์โมเดล
+  flashvsr:
+    label: "FlashVSR 1.1 (×2, คมชัดเร็ว)"
+    workflow: upscale_video.json
+    branch: flashvsr
+    bundles: [upscale_flashvsr11]
+    node: AILab_FlashVSR          # ต้องมี custom node นี้ใน ComfyUI (ขั้นที่ 2 ติดตั้งให้เมื่อโหลดชุด FlashVSR แล้ว)
+    preset: "Balanced (2x Quality)"   # หรือ "High Quality (Best)" / "Long Video (Low VRAM)" / "Fast (2x Speed)"
+    unload_model: true
+    scale: 2.0
+  seedvr2_flashvsr:
+    label: "SeedVR2 → FlashVSR 1.1 (อัพสเกล 2 ต่อ → 2K)"
+    # รอบแรก SeedVR2 ×2 (864×480 → 1728×960 ≈1080p) เติมผิว/เส้นผม  รอบสอง FlashVSR ×1.5 → 2592×1440 (2K)
+    # ล้าง VRAM ก่อนทุกรอบ: H3 → free → SeedVR2 → free → FlashVSR
+    chain:
+      - {use: seedvr2, scale: 2.0}
+      - {use: flashvsr, scale: 1.5}
+    bundles: [upscale_seedvr2, upscale_flashvsr11]
 
 # ---------------------------------------------------------------------
 #  ขนาดภาพแนะนำสำหรับ Colab L4 (24 GB VRAM)  ทุกค่าหาร 32 ลงตัว
@@ -588,6 +651,9 @@ guard:
   upscalers:
     seedvr2:    {s_per_unit: 25, warn_px: 900000, warn: "SeedVR2 ×2 กับความละเอียดสูงสุดเสี่ยง VRAM เต็ม แนะนำเรนเดอร์ 864×480 แล้วค่อยอัพสเกล"}
     ultrasharp: {s_per_unit: 6}
+    relayvsr:   {s_per_unit: 8}
+    flashvsr:   {s_per_unit: 14, warn_px: 2100000, warn: "FlashVSR ×2 จากภาพใหญ่กว่า ~1440p ใช้ VRAM สูง แนะนำเรนเดอร์ 864×480"}
+    seedvr2_flashvsr: {s_per_unit: 45, warn_px: 420000, warn: "อัพสเกล 2 ต่อ (SeedVR2 → FlashVSR) หนักมากบน L4 แนะนำตั้งต้นที่ 864×480 แล้วให้ระบบขยายเป็น 2K เอง"}
   disk_min_gb: 5               # ดิสก์ Colab เหลือน้อยกว่านี้ = เหลือง
   drive_min_gb: 3
 

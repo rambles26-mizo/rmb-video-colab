@@ -300,5 +300,192 @@
     "_meta": {
       "title": "ultrasharp/RMB:save"
     }
+  },
+  "40": {
+    "class_type": "UNETLoader",
+    "inputs": {
+      "unet_name": "relayvsr_x2_lightx2v_int8_convrot.safetensors",
+      "weight_dtype": "default"
+    },
+    "_meta": {
+      "title": "relayvsr/RMB:unet"
+    }
+  },
+  "41": {
+    "class_type": "VAELoader",
+    "inputs": {
+      "vae_name": "relayvsr_flash_vae_x2_fp32.safetensors"
+    },
+    "_meta": {
+      "title": "relayvsr/RMB:vae"
+    }
+  },
+  "42": {
+    "class_type": "RelayVSRConditioning",
+    "inputs": {
+      "model": [
+        "40",
+        0
+      ],
+      "images": [
+        "2",
+        0
+      ]
+    },
+    "_meta": {
+      "title": "relayvsr/cond"
+    }
+  },
+  "43": {
+    "class_type": "KSampler",
+    "inputs": {
+      "model": [
+        "40",
+        0
+      ],
+      "positive": [
+        "42",
+        0
+      ],
+      "negative": [
+        "42",
+        0
+      ],
+      "latent_image": [
+        "42",
+        1
+      ],
+      "seed": 42,
+      "steps": 1,
+      "cfg": 1.0,
+      "sampler_name": "euler",
+      "scheduler": "simple",
+      "denoise": 1.0
+    },
+    "_meta": {
+      "title": "relayvsr/RMB:seed"
+    }
+  },
+  "44": {
+    "class_type": "VSRDecode",
+    "inputs": {
+      "vae": [
+        "41",
+        0
+      ],
+      "samples": [
+        "43",
+        0
+      ],
+      "images": [
+        "2",
+        0
+      ],
+      "detail": 1.0
+    },
+    "_meta": {
+      "title": "relayvsr/decode"
+    }
+  },
+  "45": {
+    "class_type": "CreateVideo",
+    "inputs": {
+      "images": [
+        "44",
+        0
+      ],
+      "audio": [
+        "2",
+        1
+      ],
+      "fps": [
+        "2",
+        2
+      ]
+    },
+    "_meta": {
+      "title": "relayvsr/video"
+    }
+  },
+  "46": {
+    "class_type": "SaveVideo",
+    "inputs": {
+      "video": [
+        "45",
+        0
+      ],
+      "filename_prefix": "RMB_upscaled_relayvsr",
+      "format": "mp4",
+      "format.codec": "auto"
+    },
+    "_meta": {
+      "title": "relayvsr/RMB:save"
+    }
+  },
+  "50": {
+    "class_type": "ResizeImageMaskNode",
+    "inputs": {
+      "input": [
+        "2",
+        0
+      ],
+      "resize_type": "scale by multiplier",
+      "resize_type.multiplier": 1.0,
+      "scale_method": "lanczos"
+    },
+    "_meta": {
+      "title": "flashvsr/RMB:scale"
+    }
+  },
+  "51": {
+    "class_type": "AILab_FlashVSR",
+    "inputs": {
+      "frames": [
+        "50",
+        0
+      ],
+      "preset": "Balanced (2x Quality)",
+      "scale": 2,
+      "unload_model": true,
+      "seed": 1
+    },
+    "_meta": {
+      "title": "flashvsr/RMB:flashvsr"
+    }
+  },
+  "52": {
+    "class_type": "CreateVideo",
+    "inputs": {
+      "images": [
+        "51",
+        0
+      ],
+      "audio": [
+        "2",
+        1
+      ],
+      "fps": [
+        "2",
+        2
+      ]
+    },
+    "_meta": {
+      "title": "flashvsr/video"
+    }
+  },
+  "53": {
+    "class_type": "SaveVideo",
+    "inputs": {
+      "video": [
+        "52",
+        0
+      ],
+      "filename_prefix": "RMB_upscaled_flashvsr",
+      "format": "mp4",
+      "format.codec": "auto"
+    },
+    "_meta": {
+      "title": "flashvsr/RMB:save"
+    }
   }
 }

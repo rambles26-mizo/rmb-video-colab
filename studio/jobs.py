@@ -11,6 +11,8 @@ import math
 import os
 import random
 import re
+import shutil
+import tempfile
 import time
 import uuid
 from datetime import datetime
@@ -227,8 +229,7 @@ class JobManager:
         preset = reg["presets"][req["preset"]]
         mode = preset["mode"]
         upscaler_key = req.get("upscale", "off") if mode != "image" else "off"
-        upscaler = reg.get("upscalers", {}).get(upscaler_key, {})
-        up_wf = wb.load_workflow(self.ctx.workflow_path(upscaler["workflow"])) if upscaler.get("workflow") else None
+        stages = self._upscale_stages(reg, upscaler_key)
         shots = [s for s in req["shots"] if s.get("prompt", "").strip()]
         if not shots:
             raise ComfyError("ยังไม่มีช็อตที่ใส่ prompt")
@@ -246,7 +247,7 @@ class JobManager:
         width, height = int(req["width"]) // 32 * 32, int(req["height"]) // 32 * 32
         style = (req.get("style") or "").strip()
         base_seed = int(req["seed"])
-        per_shot = 2 if up_wf else 1
+        per_shot = 1 + len(stages)
         total = len(shots) * per_shot
         prev_last = None
         results = []
@@ -302,56 +303,121 @@ class JobManager:
             result = {"shot": n, "file": saved, "upscaled": None, "last_frame": prev_last, "seed": seed}
             job["results"].append(result)
             results.append((result, label, prefix, seed))
-            job["shot_states"][i] = "upscale" if up_wf else "done"
+            job["shot_states"][i] = "upscale" if stages else "done"
             job["progress"] = round(100 * (i + 1) / total, 1)
             if len(shots) > 1:
                 notify.send("shot_done", f"RMB Studio: {label} เสร็จ", f"{job['name']} · {saved['filename']}",
                             job=job["id"])
             self.save()
 
-        # อัพสเกลทีหลังทุกช็อต: โหลดโมเดลหลักครั้งเดียว แล้วล้าง VRAM ก่อนโหลดโมเดลอัพสเกล (ลดโอกาส OOM บน L4 24GB
-        # และไม่ต้องสลับโมเดลไปมาทุกช็อต)
-        if up_wf and results:
-            self._log(job, f"ล้าง VRAM ก่อนอัพสเกล {upscaler_key} ({len(results)} ช็อต)")
-            await self.ctx.comfy.free()
-            for k, (result, label, prefix, seed) in enumerate(results):
-                ulabel = f"{label} · อัพสเกล {upscaler_key}"
-                up = wb.build_upscale(up_wf, upscaler, video_file=self._annotated(result["file"]), seed=seed,
-                                      filename_prefix=f"{prefix}_{upscaler_key}")
-                try:
-                    up_out = await self._run_prompt(job, up, len(shots) + k, total, ulabel)
-                except ComfyError as e:
-                    if job.get("_cancel"):
-                        raise
-                    self._log(job, f"{ulabel}: ⚠️ อัพสเกลไม่ผ่าน ใช้ไฟล์ต้นฉบับแทน ({str(e)[:200]})")
-                    job["shot_states"][result["shot"] - 1] = "done"
-                    continue
-                up_saved = self._first(up_out, wb.find(up, "RMB:save"))
-                if up_saved:
-                    result["upscaled"] = up_saved
-                    self._log(job, f"{ulabel}: 💾 บันทึกแล้ว outputs/{up_saved['filename']}")
-                job["shot_states"][result["shot"] - 1] = "done"
-                job["progress"] = round(100 * (len(shots) + k + 1) / total, 1)
-                self.save()
+        # อัพสเกลทีหลังทุกช็อต ทีละรอบ (stage): ล้าง VRAM ก่อนทุกรอบ แล้วโหลดโมเดลอัพสเกลรอบนั้นครั้งเดียวใช้กับทุกช็อต
+        # เช่น อัพสเกล 2 ต่อ: H3 → free → SeedVR2 ทุกช็อต → free → FlashVSR ทุกช็อต (ลดโอกาส OOM บน L4 24GB)
+        if stages and results:
+            await self._upscale(job, stages, results, len(shots), total)
         finals = [r["upscaled"] or r["file"] for r, *_ in results]
+        if len({tuple(r.get("stages", [])) for r, *_ in results}) > 1:
+            # อัพสเกลผ่านไม่ครบทุกช็อต = ขนาดภาพไม่เท่ากัน ต่อไฟล์ไม่ได้ จึงต่อจากไฟล์ต้นฉบับแทน (ไฟล์อัพสเกลยังอยู่ครบ)
+            self._log(job, "ℹ️ อัพสเกลผ่านไม่ครบทุกช็อต จึงต่อไฟล์รวมจากไฟล์ต้นฉบับ (ขนาดภาพเท่ากันทุกช็อต)")
+            finals = [r["file"] for r, *_ in results]
 
         if mode != "image" and len(finals) > 1 and req.get("concat", True):
             await self._concat(job, finals, f"{job['name']}_FULL.mp4")
 
+    def _upscale_stages(self, reg: dict, key: str) -> list[dict]:
+        """แปลงตัวเลือก Post-Upscale เป็นรายการรอบ [{key, cfg, wf}] (ตัวเดียว = 1 รอบ, chain = หลายรอบ)"""
+        ups = reg.get("upscalers", {})
+        up = ups.get(key) or {}
+        steps = up.get("chain") or ([{"use": key}] if up.get("workflow") else [])
+        out = []
+        for st in steps:
+            base = ups.get(st["use"])
+            if not base or not base.get("workflow"):
+                raise ComfyError(f"registry: chain ของ {key} อ้างถึงตัวอัพสเกล {st['use']} ที่ไม่มี")
+            cfg = {**base, **{k: v for k, v in st.items() if k != "use"}}
+            out.append({"key": st["use"], "cfg": cfg, "wf": self._upscale_workflow(cfg)})
+        return out
+
+    def _upscale_workflow(self, cfg: dict) -> dict:
+        """ใช้ไฟล์บน Drive ก่อน แต่ถ้าเป็นไฟล์รุ่นเก่าที่ยังไม่มีทางเลือกนี้ (คัดลอกไว้ก่อนอัปเดต) ใช้ไฟล์ใน repo แทน"""
+        wf = wb.load_workflow(self.ctx.workflow_path(cfg["workflow"]))
+        pre = cfg["branch"] + "/"
+        if not any(wb.title(n).startswith(pre) for n in wf.values()):
+            repo = os.path.join(self.ctx.repo_dir, "workflows", cfg["workflow"])
+            if os.path.exists(repo):
+                wf = wb.load_workflow(repo)
+        return wf
+
+    async def _upscale(self, job: dict, stages: list[dict], results: list, n_shots: int, total: int):
+        done = n_shots
+        for si, st in enumerate(stages):
+            key, cfg = st["key"], st["cfg"]
+            tag = f"รอบ {si + 1}/{len(stages)} " if len(stages) > 1 else ""
+            todo = [r for r in results if not r[0].get("_up_failed")]
+            if cfg.get("node") and todo:
+                has = await self.ctx.comfy.has_node(cfg["node"])
+                if has is False:
+                    self._log(job, f"⚠️ ข้ามอัพสเกล {tag}{key}: ComfyUI ยังไม่มีโหนด {cfg['node']} "
+                                   "(รันขั้นที่ 2 ใหม่หลังติ๊กโหลดชุดนี้ในขั้นที่ 3 แล้วรีสตาร์ทขั้นที่ 5)")
+                    done += len(results)
+                    continue
+            self._log(job, f"ล้าง VRAM ก่อนอัพสเกล {tag}{key} ({len(todo)} ช็อต)")
+            await self.ctx.comfy.free()
+            for result, label, prefix, seed in results:
+                done += 1
+                if result.get("_up_failed"):
+                    continue
+                src = result["upscaled"] or result["file"]
+                ulabel = f"{label} · อัพสเกล {tag}{key}"
+                up = wb.build_upscale(st["wf"], cfg, video_file=self._annotated(src), seed=seed,
+                                      filename_prefix=f"{prefix}_{key}")
+                try:
+                    up_out = await self._run_prompt(job, up, done - 1, total, ulabel)
+                except ComfyError as e:
+                    if job.get("_cancel"):
+                        raise
+                    result["_up_failed"] = True
+                    keep = "ไฟล์จากรอบก่อน" if result["upscaled"] else "ไฟล์ต้นฉบับ"
+                    self._log(job, f"{ulabel}: ⚠️ อัพสเกลไม่ผ่าน ใช้{keep}แทน ({str(e)[:200]})")
+                    continue
+                up_saved = self._first(up_out, wb.find(up, "RMB:save"))
+                if up_saved:
+                    result["upscaled"] = up_saved
+                    result.setdefault("stages", []).append(key)
+                    self._log(job, f"{ulabel}: 💾 บันทึกแล้ว outputs/{up_saved['filename']}")
+                job["progress"] = round(100 * done / total, 1)
+                self.save()
+        for result, *_ in results:
+            result.pop("_up_failed", None)
+            job["shot_states"][result["shot"] - 1] = "done"
+        self.save()
+
     async def _concat(self, job: dict, items: list[dict], name: str):
+        """ต่อทุกช็อตเป็นไฟล์เดียว: เขียนลงดิสก์ Colab ก่อนแล้วค่อยย้ายเข้า Drive (ไม่ทิ้งไฟล์ครึ่ง ๆ ไว้บน Drive ถ้าล้ม)
+        และลบไฟล์ชั่วคราวทุกครั้ง"""
         paths = [os.path.join(self.ctx.output_dir, it.get("subfolder") or "", it["filename"]) for it in items]
-        lst = f"/tmp/{job['id']}_concat.txt"
-        with open(lst, "w") as fh:
-            fh.writelines("file '" + p.replace("'", "'\\''") + "'\n" for p in paths)
+        tmpdir = os.path.join(tempfile.gettempdir(), "rmb_concat")
+        os.makedirs(tmpdir, exist_ok=True)
+        lst = os.path.join(tmpdir, f"{job['id']}.txt")
+        part = os.path.join(tmpdir, f"{job['id']}_{name}")
         dst = os.path.join(self.ctx.output_dir, name)
         self._log(job, f"ต่อ {len(paths)} ช็อตเป็นไฟล์เดียว → outputs/{name}")
-        proc = await asyncio.create_subprocess_exec(
-            "ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", lst, "-c:v", "libx264",
-            "-crf", "18", "-preset", "medium", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", dst,
-            stderr=asyncio.subprocess.PIPE)
-        _, err = await proc.communicate()
-        if proc.returncode != 0:
-            self._log(job, f"⚠️ ต่อไฟล์ไม่สำเร็จ (แต่ละช็อตยังอยู่ครบ): {err.decode()[-300:]}")
-        else:
+        try:
+            with open(lst, "w") as fh:
+                fh.writelines("file '" + p.replace("'", "'\\''") + "'\n" for p in paths)
+            proc = await asyncio.create_subprocess_exec(
+                "ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", lst, "-c:v", "libx264",
+                "-crf", "18", "-preset", "medium", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", part,
+                stderr=asyncio.subprocess.PIPE)
+            _, err = await proc.communicate()
+            if proc.returncode != 0:
+                self._log(job, f"⚠️ ต่อไฟล์ไม่สำเร็จ (แต่ละช็อตยังอยู่ครบ): {err.decode()[-300:]}")
+                return
+            await asyncio.to_thread(shutil.move, part, dst)
             job["full"] = {"filename": name, "subfolder": "", "type": "output"}
             self._log(job, f"💾 บันทึกแล้ว outputs/{name}")
+        finally:
+            for f in (lst, part):
+                try:
+                    os.remove(f)
+                except OSError:
+                    pass

@@ -22,7 +22,7 @@
   </div>
   <nav class="viewtabs" id="viewTabs">
     <button data-view="studio" class="on">Studio</button>
-    <button data-view="dashboard">Dashboard</button>
+    <button data-view="dashboard">Dashboard<i class="qdot" id="qDot" hidden></i></button>
   </nav>
   <nav class="modes" id="modes">
     <button data-mode="ref2va" class="on">✨ Ref2VA</button>
@@ -40,7 +40,7 @@
       <i class="arr up">▲</i><i class="arr down">▼</i><b id="tkVal">0.0</b><small id="tkUnit">KB/s</small><span id="tkExtra"></span>
     </span>
     <div class="cu-wrap">
-      <button class="cu-badge" id="cuBadge" data-tip="ยอด Compute Units คงเหลือ (บัญชีกลางบน Drive) คลิกเพื่อปรับยอด">⚡ <b id="cuVal">---.--</b> <small>CU</small></button>
+      <button class="cu-badge" id="cuBadge" data-tip="ยอด Compute Units คงเหลือ (บัญชีกลางบน Drive) คลิกเพื่อปรับยอด">⚡ <b id="cuVal">---.--</b> <small>CU</small><small class="cu-rate" id="cuRate"></small></button>
       <div class="cu-pop glass" id="cuPop" hidden>
         <div class="row"><b>บัญชี CU กลาง</b><span class="sp"></span><button class="x" data-close-pop>✕</button></div>
         <div class="kv2 small"><span>เรตตอนนี้</span><b class="mono" id="cpRate">–</b></div>
@@ -142,6 +142,36 @@
         <div class="sub-h">🔊 เสียงอ้างอิง <code>&lt;Audio 1..N&gt;</code><span class="sp"></span><span class="muted small" id="audCount">0 ช่อง</span></div>
         <div id="audSlots" class="slots one"></div>
       </div>
+
+      <details class="sub el-card" id="elCard">
+        <summary class="sub-h">🎙️ ElevenLabs สร้างเสียงพากย์<span class="sp"></span><i class="led off" id="elLed"></i><span class="muted small" id="elQuota">–</span><span class="chev">▾</span></summary>
+        <div id="elKeyRow" class="row" hidden>
+          <input id="elKey" type="password" autocomplete="off" placeholder="ELEVENLABS_API_KEY (หรือใส่ใน Colab Secrets)">
+          <button id="elKeySave" class="sm">บันทึก</button>
+        </div>
+        <div class="tiny muted" id="elSrc"></div>
+        <div class="grid2">
+          <label class="lbl">เสียง (Voice)
+            <div class="row tight"><select id="elVoice"><option value="">— โหลดรายชื่อเสียง —</option></select>
+              <button id="elPreview" class="sm icon" title="ฟังตัวอย่างเสียง">▶</button></div>
+          </label>
+          <label class="lbl">โมเดล
+            <select id="elModel"></select>
+          </label>
+        </div>
+        <textarea id="elText" rows="3" placeholder="พิมพ์บทพูด เช่น สวัสดีครับ วันนี้เราจะพาไปดู..."></textarea>
+        <div class="row small"><span class="muted" id="elCount">0 ตัวอักษร</span><span class="sp"></span><span class="muted" id="elHint"></span></div>
+        <div class="el-sliders">
+          <label>ความนิ่ง <b id="elStabV">0.50</b><input id="elStab" type="range" min="0" max="1" step="0.05" value="0.5"></label>
+          <label>เหมือนต้นฉบับ <b id="elSimV">0.75</b><input id="elSim" type="range" min="0" max="1" step="0.05" value="0.75"></label>
+          <label>ความเร็ว <b id="elSpeedV">1.00</b><input id="elSpeed" type="range" min="0.7" max="1.2" step="0.05" value="1"></label>
+        </div>
+        <button id="elGo" class="primary-sm el-go">🎙️ สร้างเสียง &amp; ส่งเข้า &lt;Audio 1&gt;</button>
+        <div id="elResult" class="el-result" hidden>
+          <audio id="elAudio" controls preload="none"></audio>
+          <div class="small" id="elFit"></div>
+        </div>
+      </details>
 
       <div id="frameBox" hidden>
         <div class="sub-h">🎞 เฟรมแรก / เฟรมสุดท้าย</div>
@@ -271,7 +301,7 @@
         <label class="lbl">โหมดเสียง (Audio)
           <select id="audioMode">
             <option value="generate">generate · AI สร้างเสียง</option>
-            <option value="ref">ใช้เสียงเรฟเป็นซาวด์แทร็ก</option>
+            <option value="ref">Lip-Sync · ใช้เสียงเรฟ (Audio 1) เป็นเสียงจริง</option>
             <option value="off">ปิดเสียง</option>
           </select>
         </label>
@@ -388,7 +418,7 @@
       <div class="donut-wrap">
         <div class="donut-box">
           <svg id="donut" viewBox="0 0 200 200" role="img" aria-label="สัดส่วนพื้นที่ Drive"></svg>
-          <div class="donut-c"><b id="donutTotal">–</b><small>GB ที่ RMB ใช้</small></div>
+          <div class="donut-c"><b id="donutTotal">–</b><small id="donutSub">GB ที่ RMB ใช้</small></div>
         </div>
         <table class="dlegend" id="donutLegend"></table>
       </div>
@@ -514,5 +544,6 @@
 
 <script src="static/app.js"></script>
 <script src="static/dashboard.js"></script>
+<script src="static/eleven.js"></script>
 </body>
 </html>

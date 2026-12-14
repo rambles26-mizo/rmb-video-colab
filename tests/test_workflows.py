@@ -49,6 +49,13 @@ def validate(name, wf):
     print(f"✓ {name} (ComfyUI validate)")
 
 
+def comfy_has(node):
+    try:
+        return node in json.loads(urllib.request.urlopen(f"{COMFY}/object_info/{node}").read())
+    except Exception:
+        return False
+
+
 def video(key, *, first=None, last=None, turbo=True, chars=CHARS, loras=(), seconds=5):
     p = REG["presets"][key]
     eff, wfname = wb.resolve_variant(p, first)
@@ -97,11 +104,24 @@ def main():
     wf = video("hunyuan15_t2v")
     assert wf[wb.find(wf, "RMB:latent")]["inputs"]["length"] == 121
 
-    for key in ("seedvr2", "ultrasharp"):
-        wf = wb.build_upscale(WF("upscale_video.json"), REG["upscalers"][key], video_file="test.mp4 [output]",
-                              seed=6, filename_prefix=f"t_up_{key}")
-        assert all("/" not in wb.title(n) or wb.title(n).startswith(key) for n in wf.values())
-        validate(f"upscale {key}", wf)
+    for key, up in REG["upscalers"].items():
+        for st in up.get("chain") or ([{"use": key}] if up.get("workflow") else []):
+            cfg = {**REG["upscalers"][st["use"]], **{k: v for k, v in st.items() if k != "use"}}
+            wf = wb.build_upscale(WF("upscale_video.json"), cfg, video_file="test.mp4 [output]",
+                                  seed=6, filename_prefix=f"t_up_{key}")
+            br = cfg["branch"]
+            assert all("/" not in wb.title(n) or wb.title(n).startswith(br + "/") for n in wf.values())
+            sc = wb.find(wf, "RMB:scale", False)
+            if sc:
+                native = {"ultrasharp": 4.0, "flashvsr": 2.0}.get(br, 1.0)
+                assert abs(wf[sc]["inputs"]["resize_type.multiplier"] * native - float(cfg["scale"])) < 1e-3, (key, br)
+            if cfg.get("node") and COMFY and not comfy_has(cfg["node"]):
+                check_links(f"upscale {key}/{br}", wf)
+                print(f"⚠ upscale {key}/{br}: ComfyUI ไม่มีโหนด {cfg['node']} ตรวจแค่โครงสร้าง")
+                continue
+            validate(f"upscale {key}/{br}", wf)
+    ch = REG["upscalers"]["seedvr2_flashvsr"]["chain"]
+    assert [c["use"] for c in ch] == ["seedvr2", "flashvsr"] and 864 * 2 * ch[1]["scale"] == 2592  # 1080p → 2K
 
     # ค่าจากหน้า Workstation (render options + วิดีโอ/เสียงอ้างอิง)
     opts = {"precision": "fp8_e4m3fn", "steps": "6", "shift": "10/2.5", "attention": "on", "ref_size": "max",

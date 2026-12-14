@@ -184,7 +184,10 @@
     T("#tkVal", val); T("#tkUnit", unit); T("#tkExtra", extra);
     // CU นับถอยหลังสดตามเรต
     const cu = st.cu;
+    const b = st.busy || {}, q = $("#qDot");
+    if (q && q.hidden === !!(b.rendering || b.queued)) { q.hidden = !(b.rendering || b.queued); q.parentElement.title = q.hidden ? "" : `กำลังเรนเดอร์${b.queued ? ` · รอคิวอีก ${b.queued} งาน` : ""}`; }
     if (cu && cu.balance != null) {
+      T("#cuRate", cu.rate ? `~${Number(cu.rate).toFixed(1)}/hr` : "");
       const live = cu.balance - (cu.rate || 0) * sinceTick / 3600;
       T("#cuVal", live.toFixed(2));
       $("#cuBadge").classList.toggle("low", live < 20);
@@ -300,25 +303,37 @@
     const [x0, y0] = p(a0), [x1, y1] = p(a1);
     return `M${x0.toFixed(2)} ${y0.toFixed(2)} A${r} ${r} 0 ${a1 - a0 > Math.PI ? 1 : 0} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`;
   }
-  function donut(folders) {
+  function donut(folders, sto = {}) {
+    // สัดส่วนพื้นที่ทั้ง Drive: โฟลเดอร์ของ RMB (สีตามลำดับ) + ไฟล์อื่นใน Drive + พื้นที่ว่าง (สีเทา) ตรงกลาง = ขนาด Drive ทั้งหมด
     const R = 78, SW = 22, cap = (SW / 2) / R, gap = 0.035;
-    const total = folders.reduce((a, f) => a + f.gb, 0);
+    const used = folders.reduce((a, f) => a + f.gb, 0);
+    const items = folders.map((f, i) => ({ label: FOLDER_LABEL[f.key] || f.key, gb: f.gb, paint: `var(${SLOT[i % SLOT.length]})`, detail: f.detail }));
+    const tot = Number(sto.total_gb) || 0, free = Number(sto.free_gb);
+    if (tot && Number.isFinite(free) && used > 0) {
+      const other = Math.max(0, tot - free - used);
+      if (other > 0.05) items.push({ label: "ไฟล์อื่นใน Drive", gb: other, paint: "var(--muted)", dim: 0.45 });
+      items.push({ label: "พื้นที่ว่าง", gb: Math.max(0, free), paint: "var(--muted)", dim: 0.18 });
+    }
+    const total = items.reduce((a, f) => a + f.gb, 0);
+    const whole = tot && items.length > folders.length;
     T("#donutTotal", total ? (total >= 100 ? total.toFixed(0) : total.toFixed(1)) : "0");
+    T("#donutSub", whole ? `GB ทั้ง Drive\nRMB ใช้ ${used >= 100 ? used.toFixed(0) : used.toFixed(1)}` : "GB ที่ RMB ใช้");
     let html = `<circle cx="100" cy="100" r="${R}" fill="none" style="stroke:var(--gridl)" stroke-width="${SW}"/>`;
     let a = 0;
-    folders.forEach((f, i) => {
+    items.forEach((f) => {
       if (!total || f.gb <= 0) return;
       const span = (f.gb / total) * Math.PI * 2;
       const a0 = a + cap + gap / 2, a1 = a + span - cap - gap / 2;
-      const title = `<title>${esc(FOLDER_LABEL[f.key] || f.key)}: ${f.gb.toFixed(2)} GB (${((100 * f.gb) / total).toFixed(1)}%)</title>`;
-      if (a1 > a0) html += `<path d="${arc(100, 100, R, a0, a1)}" fill="none" style="stroke:var(${SLOT[i % SLOT.length]})" stroke-width="${SW}" stroke-linecap="round">${title}</path>`;
-      else { const m = a + span / 2; html += `<circle cx="${(100 + R * Math.sin(m)).toFixed(2)}" cy="${(100 - R * Math.cos(m)).toFixed(2)}" r="${Math.max(2, SW / 2 - 4)}" style="fill:var(${SLOT[i % SLOT.length]})">${title}</circle>`; }
+      const op = f.dim ? `;opacity:${f.dim}` : "";
+      const title = `<title>${esc(f.label)}: ${f.gb.toFixed(2)} GB (${((100 * f.gb) / total).toFixed(1)}%)</title>`;
+      if (a1 > a0) html += `<path d="${arc(100, 100, R, a0, a1)}" fill="none" style="stroke:${f.paint}${op}" stroke-width="${SW}" stroke-linecap="round">${title}</path>`;
+      else { const m = a + span / 2; html += `<circle cx="${(100 + R * Math.sin(m)).toFixed(2)}" cy="${(100 - R * Math.cos(m)).toFixed(2)}" r="${Math.max(2, SW / 2 - 4)}" style="fill:${f.paint}${op}">${title}</circle>`; }
       a += span;
     });
     $("#donut").innerHTML = html;
-    $("#donutLegend").innerHTML = folders.length ? folders.map((f, i) => {
+    $("#donutLegend").innerHTML = folders.length ? items.map((f) => {
       const extra = f.detail && Object.keys(f.detail).length ? ` title="${esc(Object.entries(f.detail).map(([k, v]) => `${k}: ${v} GB`).join(" · "))}"` : "";
-      return `<tr${extra}><td><i style="background:var(${SLOT[i % SLOT.length]})"></i>${esc(FOLDER_LABEL[f.key] || f.key)}</td><td class="n">${f.gb.toFixed(2)} GB</td><td class="n muted">${total ? ((100 * f.gb) / total).toFixed(0) : 0}%</td></tr>`;
+      return `<tr${extra}><td><i style="background:${f.paint}${f.dim ? `;opacity:${f.dim + 0.2}` : ""}"></i>${esc(f.label)}</td><td class="n">${f.gb.toFixed(2)} GB</td><td class="n muted">${total ? ((100 * f.gb) / total).toFixed(0) : 0}%</td></tr>`;
     }).join("") : '<tr><td class="muted">กำลังคำนวณขนาดโฟลเดอร์ (ครั้งแรกอาจใช้ 1–2 นาที)</td></tr>';
   }
 
@@ -380,7 +395,7 @@
     try {
       const d = await RMB.api("api/dashboard");
       services(d.services);
-      donut(d.storage.folders || []);
+      donut(d.storage.folders || [], d.storage);
       if (d.storage.sizes_at) T("#dAt", `อัปเดต ${new Date(d.storage.sizes_at * 1000).toLocaleTimeString([], { timeStyle: "short" })}`);
       const groups = d.stats.groups.filter((g, i) => i < 5 || g.jobs || g.errors).slice(0, 8);
       bars($("#barJobs"), groups, "jobs", "var(--s1)", (v) => String(v));
