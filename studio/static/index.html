@@ -20,19 +20,41 @@
       <small id="brandSub" class="muted">กำลังโหลด...</small>
     </div>
   </div>
+  <nav class="viewtabs" id="viewTabs">
+    <button data-view="studio" class="on">Studio</button>
+    <button data-view="dashboard">Dashboard</button>
+  </nav>
   <nav class="modes" id="modes">
     <button data-mode="ref2va" class="on">✨ Ref2VA</button>
     <button data-mode="fl2va">🎞️ FL2VA / T2V</button>
     <button data-mode="image">🖼️ Image</button>
   </nav>
   <div class="hdr-right">
-    <span class="pill" id="pillGpu"><i class="led"></i><span>GPU</span></span>
-    <span class="pill" id="pillComfy"><i class="led"></i><span>ComfyUI</span></span>
-    <span class="pill" id="pillDrive"><i class="led"></i><span>Drive</span></span>
+    <div class="sdots" aria-label="สถานะระบบ">
+      <span class="sdot" id="pillDrive" data-tip="Google Drive"><i class="led"></i><span>Drive</span></span>
+      <span class="sdot" id="pillComfy" data-tip="ComfyUI"><i class="led"></i><span>ComfyUI</span></span>
+      <span class="sdot" id="pillGemini" data-tip="Gemini API"><i class="led"></i><span>Gemini</span></span>
+      <span class="sdot" id="pillGpu" data-tip="GPU"><i class="led"></i><span>GPU</span></span>
+    </div>
+    <span class="ticker idle" id="ticker" data-tip="อัตราประมวลผล / รับส่งข้อมูลจริงของเครื่อง Colab">
+      <i class="arr up">▲</i><i class="arr down">▼</i><b id="tkVal">0.0</b><small id="tkUnit">KB/s</small><span id="tkExtra"></span>
+    </span>
+    <div class="cu-wrap">
+      <button class="cu-badge" id="cuBadge" data-tip="ยอด Compute Units คงเหลือ (บัญชีกลางบน Drive) คลิกเพื่อปรับยอด">⚡ <b id="cuVal">---.--</b> <small>CU</small></button>
+      <div class="cu-pop glass" id="cuPop" hidden>
+        <div class="row"><b>บัญชี CU กลาง</b><span class="sp"></span><button class="x" data-close-pop>✕</button></div>
+        <div class="kv2 small"><span>เรตตอนนี้</span><b class="mono" id="cpRate">–</b></div>
+        <div class="kv2 small"><span>ใช้ไปเซสชันนี้</span><b class="mono" id="cpSession">–</b></div>
+        <label class="small muted">ตั้งยอดให้ตรงกับหน้า Colab Resources</label>
+        <div class="row"><input id="cpSet" type="number" step="0.01" min="0" placeholder="เช่น 387.08"><button id="cpSetBtn" class="sm primary-sm">ตั้งยอด</button></div>
+        <div class="row"><button id="cpAdd" class="sm">＋200 CU รอบบิลใหม่</button><span class="sp"></span>
+          <a class="small" target="_blank" rel="noopener" href="https://colab.research.google.com/github/rambles26-mizo/rmb-video-colab/blob/main/rmb_video_studio.ipynb" title="ใน Colab: Runtime → View resources">↗ Colab Resources</a></div>
+        <div class="tiny muted mono" id="cpPath"></div>
+      </div>
+    </div>
     <button class="pill btn" id="gitPull" title="ดึงโค้ดล่าสุดจาก GitHub แล้วโหลด registry / workflow ใหม่">⟳ Sync</button>
-    <label class="pill btn" title="โหลดค่าที่ตั้งไว้จากไฟล์ .json (Export ได้จากเมนูตั้งค่า)">📂 <span class="hide-md">โหลดค่าจากไฟล์</span><input type="file" id="importFile" accept=".json,application/json" hidden></label>
-    <button class="pill btn" id="themeBtn" title="สลับธีม สว่าง / มืด">🌙</button>
-    <button class="pill btn" id="dashBtn" title="Dashboard สถานะเครื่อง">📊</button>
+    <label class="pill btn icon" title="โหลดค่าที่ตั้งไว้จากไฟล์ .json (Export ได้จากเมนูตั้งค่า)">📂<input type="file" id="importFile" accept=".json,application/json" hidden></label>
+    <button class="pill btn icon" id="themeBtn" title="สลับธีม สว่าง / มืด">🌙</button>
     <button class="pill btn icon" id="settingsBtn" title="ตั้งค่า">⚙</button>
   </div>
 </header>
@@ -299,38 +321,64 @@
 
 <!-- ======================= Dashboard (overlay view) ======================= -->
 <main id="dashboard" class="dash" hidden>
-  <!-- ---------- แถว 1: KPI & Telemetry ---------- -->
-  <div class="kpis">
-    <section class="card kpi">
-      <div class="kpi-h"><span class="kicon">🟢</span><div><h3>GPU &amp; VRAM</h3><small id="gName" class="muted">กำลังตรวจ...</small></div>
-        <span class="sp"></span><div class="kbig"><b id="gLoad">–</b><small>GPU Load</small></div></div>
-      <div class="kv2"><span>VRAM</span><b class="mono" id="gVram">– / – GB</b></div>
-      <div class="segauge" id="gGauge" role="meter" aria-label="VRAM ที่ใช้"></div>
-      <svg class="sparkline" id="sparkGpu" viewBox="0 0 120 32" preserveAspectRatio="none" aria-label="กราฟ GPU 60 วินาที"></svg>
-      <div class="legend"><i class="l1"></i>GPU Load % <i class="l2"></i>VRAM % · อัปเดตทุก 3 วิ <span class="sp"></span><span id="gTemp" class="mono">–</span></div>
+  <!-- ---------- Hero: CU คงเหลือ + Runway + Flow ---------- -->
+  <section class="card hero">
+    <div class="hero-main">
+      <small class="eyebrow">REMAINING COMPUTE UNITS</small>
+      <div class="hero-num"><b id="heroCu">—</b><span>CU</span></div>
+      <div class="muted small" id="heroSub">กำลังอ่านบัญชีกลางบน Drive...</div>
+      <div class="runway" id="runway"></div>
+      <div class="hero-actions"><button class="sm" id="heroAdjust">✎ ปรับยอด / ＋200</button>
+        <a class="btnlink inline" target="_blank" rel="noopener" href="https://colab.research.google.com/github/rambles26-mizo/rmb-video-colab/blob/main/rmb_video_studio.ipynb" title="ใน Colab: Runtime → View resources">↗ เปิด Colab Resources</a></div>
+    </div>
+    <div class="hero-flow">
+      <small class="eyebrow">SHARED QUOTA FLOW</small>
+      <svg id="flow" viewBox="0 0 380 210" role="img" aria-label="การดึงโควตา CU ของสองโปรเจกต์จากกองกลาง"></svg>
+    </div>
+  </section>
+
+  <!-- ---------- Matrix: สุขภาพระบบ + Session Burn ---------- -->
+  <div class="matrix">
+    <section class="card">
+      <small class="eyebrow">SYSTEM HEALTH</small>
+      <div class="hgrid">
+        <ul class="svc" id="svcList"><li class="muted">กำลังตรวจ...</li></ul>
+        <div class="mini-meters">
+          <div class="mm"><div class="kv2"><span>VRAM <small class="muted" id="gName">–</small></span><b class="mono" id="gVram">– / – GB</b></div><div class="segauge" id="gGauge"></div></div>
+          <div class="mm"><div class="kv2"><span>RAM</span><b class="mono" id="rRam">–</b></div><div class="meter"><div id="rRamBar"></div></div></div>
+          <div class="mm"><div class="kv2"><span>Colab Disk</span><b class="mono" id="rDisk">–</b></div><div class="meter"><div id="rDiskBar"></div></div></div>
+          <div class="mm"><div class="kv2"><span>GPU Load</span><b class="mono" id="gLoad">–</b></div>
+            <svg class="sparkline" id="sparkGpu" viewBox="0 0 120 32" preserveAspectRatio="none"></svg></div>
+        </div>
+      </div>
     </section>
-    <section class="card kpi">
-      <div class="kpi-h"><span class="kicon">🧠</span><div><h3>System RAM &amp; Colab Disk</h3><small class="muted">เครื่อง Colab (ไม่ใช่ Drive)</small></div></div>
-      <div class="kv2"><span>RAM</span><b class="mono" id="rRam">–</b></div>
-      <div class="meter big"><div id="rRamBar"></div></div>
-      <div class="kv2"><span>ดิสก์ชั่วคราว /content</span><b class="mono" id="rDisk">–</b></div>
-      <div class="meter big"><div id="rDiskBar"></div></div>
-      <svg class="sparkline" id="sparkRam" viewBox="0 0 120 32" preserveAspectRatio="none" aria-label="กราฟ RAM 60 วินาที"></svg>
-      <div class="legend"><i class="l1"></i>RAM % · 60 วินาที</div>
-    </section>
-    <section class="card kpi">
-      <div class="kpi-h"><span class="kicon">⏱</span><div><h3>Session &amp; Compute Units</h3><small class="muted">ประมาณการจากเวลาเปิดเครื่อง</small></div></div>
-      <div class="kbig left"><b class="mono" id="qUptime">--:--:--</b><small>เปิดเซสชันมาแล้ว</small></div>
-      <div class="kv2"><span>เรต CU/ชม. (แก้ได้)</span><input id="cuRate" type="number" step="0.01" min="0" class="w80"></div>
-      <div class="kv2"><span>CU ที่ใช้ไปรอบนี้</span><b class="mono accent" id="qCu">–</b></div>
-      <a class="btnlink" id="cuLink" target="_blank" rel="noopener" href="https://colab.research.google.com/github/rambles26-mizo/rmb-video-colab/blob/main/rmb_video_studio.ipynb"
-         title="ยอดจริงดูได้ที่เมนู Runtime → View resources ใน Colab">↗ เปิด Colab Resources</a>
-    </section>
-    <section class="card kpi">
-      <div class="kpi-h"><span class="kicon">🩺</span><div><h3>Service Health</h3><small class="muted">เขียว = พร้อม · เหลือง = ทำงาน/โหลด · แดง = หลุด</small></div></div>
-      <ul class="svc" id="svcList"><li class="muted">กำลังตรวจ...</li></ul>
+    <section class="card burn">
+      <small class="eyebrow">SESSION BURN</small>
+      <div class="hero-num sm"><b id="burnCu">–</b><span>CU</span></div>
+      <div class="kv2 small"><span>เรต (<span id="burnGpu">–</span>)</span><b class="mono" id="burnRate">–</b></div>
+      <div class="kv2 small"><span>เปิดเครื่องมาแล้ว</span><b class="mono" id="qUptime">--:--:--</b></div>
+      <div class="kv2 small"><span>ใช้ต่อได้อีก (เรตนี้)</span><b class="mono" id="burnLeft">–</b></div>
+      <div class="tiny muted" id="gTemp"></div>
     </section>
   </div>
+
+  <!-- ---------- กราฟ CU ---------- -->
+  <div class="charts cu-charts">
+    <section class="card">
+      <small class="eyebrow">CU BY PROJECT (สะสม)</small>
+      <div class="donut-wrap">
+        <div class="donut-box sm"><svg id="cuDonut" viewBox="0 0 200 200" role="img" aria-label="สัดส่วน CU ต่อโปรเจกต์"></svg>
+          <div class="donut-c"><b id="cuDonutTotal">0</b><small>CU ใช้ไปทั้งหมด</small></div></div>
+        <table class="dlegend" id="cuDonutLegend"></table>
+      </div>
+    </section>
+    <section class="card">
+      <div class="row"><small class="eyebrow">DAILY CU · 7 วันล่าสุด</small><span class="sp"></span><span class="legend" id="cuBarLegend"></span></div>
+      <svg id="cuBars" class="cubars" viewBox="0 0 560 200" role="img" aria-label="CU ที่ใช้รายวัน 7 วัน"></svg>
+    </section>
+  </div>
+
+  <div class="divider"><span>รายละเอียดเครื่องและงานเรนเดอร์</span></div>
 
   <!-- ---------- แถว 2: กราฟ ---------- -->
   <div class="charts">

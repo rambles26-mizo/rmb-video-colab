@@ -38,7 +38,7 @@
 
 ธีมเริ่มต้น Dark + Glassmorphism + ไฟสถานะเรืองแสง สลับ Light/Dark ได้ที่ปุ่ม 🌙 มุมขวาบน (จำค่าไว้ในเบราว์เซอร์)
 
-**Header**: โลโก้ + โหมด/โมเดลที่ใช้อยู่ · แท็บโหมด `Ref2VA` / `FL2VA / T2V` / `Image` · ไฟ GPU / ComfyUI / Drive · ⟳ Sync · 📂 โหลดค่าจากไฟล์ .json · 🌙 ธีม · 📊 Dashboard · ⚙ ตั้งค่า (Export ค่าเป็น .json, ลิงก์ tunnel, รีสตาร์ท Studio, คีย์ลัด)
+**Header HUD (บรรทัดเดียว)**: โลโก้ · แท็บ `Studio` / `Dashboard` (คีย์ลัด Alt+D) · แท็บโหมด `Ref2VA` / `FL2VA / T2V` / `Image` · จุดสถานะกะพริบ Drive / ComfyUI / Gemini / GPU (ชี้เมาส์ดูรายละเอียด เช่น path `/content/drive/MyDrive`, latency, รุ่น GPU) · ตัวเลขวิ่งแบบ monospace อัปเดตทุก 150 ms (ว่าง: `0.0 KB/s` สีจาง, รับส่งข้อมูล: `⇅ 24.6 MB/s` ลูกศรกะพริบ, เรนเดอร์: `⚡ 1.85 it/s · 00:14.2`) · ป้าย `⚡ 387.08 CU` คลิกเพื่อตั้งยอดหรือ `＋200 CU` · ⟳ Sync · 📂 โหลดค่าจากไฟล์ .json · 🌙 ธีม · ⚙ ตั้งค่า
 
 **คอลัมน์ซ้าย**
 - ⭐ Preset ค่าที่ชอบ: ตั้งชื่อแล้วเซฟ / เลือกเพื่อโหลด / ลบ (เก็บใน `WORK_DIR/studio_favorites.json` บน Drive)
@@ -70,7 +70,7 @@
 **Footer Telemetry**: CPU %, RAM, VRAM (ใช้/ทั้งหมด), GPU %, อุณหภูมิ, เวอร์ชัน UI + git commit, uptime
 
 **📊 Dashboard** (ข้อมูลจริงทั้งหมด ไม่มีค่าจำลอง)
-1. KPI 4 การ์ด: GPU & VRAM (Load %, เกจ VRAM แบบแบ่งช่องเขียว-เหลือง-แดง, sparkline อัปเดตทุก 3 วิ), RAM & ดิสก์ Colab, Session & Compute Units (เวลาเปิดเครื่อง, เรต CU/ชม. แก้ได้, CU ที่ใช้ไป, ลิงก์ไป Colab), Service Health (ComfyUI, Google Drive, Gemini API, Model Registry)
+1. Infographic บัญชี CU กลาง: ตัวเลขคงเหลือ, runway L4/T4, แผนภาพการไหลของโควตา, สุขภาพ 4 บริการ + มิเตอร์ VRAM/RAM/Disk, Session Burn, โดนัท CU แยกโปรเจกต์ และกราฟแท่ง CU 7 วัน (รายละเอียดในหัวข้อ "บัญชี Compute Units กลาง")
 2. กราฟโดนัทพื้นที่ Drive แยกโฟลเดอร์ (diffusion_models, text_encoders, checkpoints, models อื่น ๆ, outputs, refmods) และกราฟแท่ง จำนวนงาน + เวลาเรนเดอร์เฉลี่ยต่อกลุ่มโมเดล สะสมข้ามเซสชันใน `WORK_DIR/studio_stats.json`
 3. ผลงานล่าสุด 6 ชิ้น พร้อมป้ายโหมด ความยาวคลิป เวลาเรนเดอร์จริง ปุ่มเล่นและดาวน์โหลด
 4. Active Render & Queue, Models & RefMods และ ComfyUI Log (พับได้)
@@ -80,6 +80,28 @@
 ความลื่นไหล: ข้อมูลสดมาทาง WebSocket ทุก 1 วินาที (สำรองเป็น polling), รวมการวาดใน `requestAnimationFrame`, แก้ DOM เฉพาะค่าที่เปลี่ยน, ไม่วาดการ์ด Dashboard ที่ซ่อนอยู่, หยุดดึงพรีวิวเมื่อแท็บถูกซ่อน, ภาพ lazy-load, บันทึกร่างอัตโนมัติใน localStorage
 
 หน้า ComfyUI เต็มเปิดได้ที่ `<ลิงก์ Studio>/comfy/` (ลิงก์ tunnel เดียว)
+
+## บัญชี Compute Units กลาง (ใช้ร่วมกับ Ace Music Flash)
+
+ไฟล์ `/content/drive/MyDrive/ComfyUI/colab_cu_ledger.json` สร้างให้อัตโนมัติครั้งแรก ยอดเริ่มต้น **387.08 CU** (เปลี่ยนที่อยู่ได้ด้วย env `RMB_CU_LEDGER`)
+
+- ตรวจ GPU จาก `nvidia-smi` แล้วหักยอดทุก 1 นาที: T4 = 1.2, L4 = 1.8, A100 = 6.0 CU/ชม. (แก้เรตได้ในคีย์ `rates` ของไฟล์)
+- นับเป็นรายเซสชันตาม `boot_id` ของเครื่อง: รีสตาร์ท Studio ไม่หักซ้ำ และถ้า 2 โปรเจกต์รันบนเครื่องเดียวกันจะหักครั้งเดียว เริ่มนับตั้งแต่เปิดเครื่อง (ย้อนหลังไม่เกิน 6 ชม.)
+- เขียนแบบ atomic (ไฟล์ชั่วคราว + fsync + `os.replace`) และมีไฟล์ล็อก `.lock` กันสองโปรเจกต์เขียนชนกัน
+- แยกยอดสะสมตามโปรเจกต์ `ComfyUI` และ `Ace Music Flash` และยอดรายวัน (ตัดวันตามเวลา `Asia/Bangkok`, เปลี่ยนได้ด้วย `RMB_TZ`)
+- ถ้ายังไม่ได้ mount Drive จะไม่สร้างไฟล์ และ Studio ทำงานต่อได้ตามปกติ
+- API: `GET /api/cu` (สรุปทั้งหมด) · `POST /api/cu` `{"action":"set","balance":387.08}` หรือ `{"action":"add","amount":200}`
+
+ให้ rmb-music-colab ส่งยอดเข้าไฟล์เดียวกัน: คัดลอก `studio/cu_ledger.py` (ไฟล์เดียว ไม่มี dependency เพิ่ม) ไปไว้ในโปรเจกต์นั้นแล้วเรียก
+
+```python
+from cu_ledger import CULedger
+cu = CULedger(project="Ace Music Flash")   # path เดียวกันโดยอัตโนมัติ
+cu.start()                                 # เธรดหักยอดทุกนาที
+print(cu.summary()["balance"])
+```
+
+**Dashboard (Full-Page Infographic)**: ตัวเลข CU คงเหลือขนาดใหญ่ + แถบ runway ว่าใช้ L4 / T4 ได้อีกกี่วัน · แผนภาพการไหลของโควตาจาก ComfyUI (Video) และ Ace Music Flash (Music) เข้า CU Pool · ตารางสุขภาพ 4 บริการ + มิเตอร์ VRAM / RAM / Disk · Session Burn · โดนัท CU สะสมแยกโปรเจกต์ · กราฟแท่ง CU รายวัน 7 วัน · ตามด้วยพื้นที่ Drive, สถิติงานเรนเดอร์ และผลงานล่าสุดเหมือนเดิม
 
 ## โครงสร้าง
 
@@ -100,6 +122,7 @@ rmb-video-colab/
 │   ├── server.py                 ← aiohttp (port 7860): API, /ws/live, proxy /comfy/
 │   ├── comfy_client.py           ← ต่อ ComfyUI API + WebSocket ตัวเดียว คำนวณ s/it และ ETA
 │   ├── monitor.py                ← GPU (NVML), RAM/ดิสก์ (psutil), Drive (heartbeat + statvfs + ขนาดโฟลเดอร์)
+│   ├── cu_ledger.py              ← บัญชี Compute Units กลางบน Drive (ใช้ร่วมกับ Ace Music Flash)
 │   ├── jobs.py                   ← คิว Multi-Shot, เชื่อมเฟรม, Upscale, _FULL.mp4, ประวัติงาน
 │   ├── workflow_builder.py       ← แปลงค่าจากหน้าเว็บเป็น ComfyUI prompt
 │   ├── gemini.py                 ← Gemini (แปล/แตกช็อต/Vision/Diagnose)
@@ -208,4 +231,5 @@ pip install -r requirements.txt
 python tests/test_workflows.py                                   # ตรวจโครงสร้างทุก Preset
 COMFY_URL=http://127.0.0.1:8188 python tests/test_workflows.py   # ให้ ComfyUI จริง validate ด้วย
 python tests/test_server.py                                      # Studio server ครบวงจรกับ ComfyUI จำลอง
+python tests/test_cu_ledger.py                                   # บัญชี CU กลาง (หักยอด, ล็อก, หลายโปรเจกต์)
 ```

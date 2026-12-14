@@ -44,6 +44,8 @@ class Monitor:
         self.system = {"cpu_percent": 0, "ram_percent": 0, "ram_used_gb": 0, "ram_total_gb": 0,
                        "disk_percent": 0, "disk_free_gb": 0, "disk_total_gb": 0}
         self.ram_history = collections.deque(maxlen=60)
+        # อัตรารับ-ส่งข้อมูลรวม (ดิสก์ + เครือข่าย ซึ่งรวมการอ่าน/เขียน Google Drive ผ่าน FUSE) ไบต์/วินาที
+        self.io = {"read_bps": 0.0, "write_bps": 0.0, "net_rx_bps": 0.0, "net_tx_bps": 0.0, "at": None}
         self.drive = {"mounted": False, "ok": False, "latency_ms": None, "free_gb": None, "total_gb": None,
                       "models_gb": None, "outputs_gb": None, "folders": [], "sizes_at": None, "checked_at": None}
         self._nvml = None
@@ -51,7 +53,7 @@ class Monitor:
         self._size_request = threading.Event()
 
     def start(self):
-        for target in (self._gpu_loop, self._sys_loop, self._drive_loop, self._size_loop):
+        for target in (self._gpu_loop, self._sys_loop, self._drive_loop, self._size_loop, self._io_loop):
             threading.Thread(target=target, daemon=True).start()
         self._size_request.set()
 
@@ -112,6 +114,26 @@ class Monitor:
                 pass
             time.sleep(2)
 
+    # ------------------------------------------------------------ I/O throughput
+    def _io_loop(self):
+        if not psutil:
+            return
+        prev = None
+        while True:
+            try:
+                d, n, t = psutil.disk_io_counters(), psutil.net_io_counters(), time.time()
+                if prev:
+                    pd, pn, pt = prev
+                    dt = max(1e-3, t - pt)
+                    self.io.update(read_bps=max(0.0, (d.read_bytes - pd.read_bytes) / dt) if d and pd else 0.0,
+                                   write_bps=max(0.0, (d.write_bytes - pd.write_bytes) / dt) if d and pd else 0.0,
+                                   net_rx_bps=max(0.0, (n.bytes_recv - pn.bytes_recv) / dt),
+                                   net_tx_bps=max(0.0, (n.bytes_sent - pn.bytes_sent) / dt), at=round(t, 2))
+                prev = (d, n, t)
+            except Exception:
+                pass
+            time.sleep(1)
+
     # ------------------------------------------------------------ Google Drive
     def _drive_loop(self):
         last_space = 0
@@ -171,4 +193,5 @@ class Monitor:
         except OSError:
             uptime = None
         return {"gpu": dict(self.gpu), "gpu_history": list(self.gpu_history), "system": dict(self.system),
-                "ram_history": list(self.ram_history), "drive": dict(self.drive), "uptime_s": uptime}
+                "ram_history": list(self.ram_history), "drive": dict(self.drive), "uptime_s": uptime,
+                "io": {k: (round(v) if isinstance(v, float) and k != "at" else v) for k, v in self.io.items()}}

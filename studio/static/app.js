@@ -798,10 +798,11 @@ function tickRender(st) {
 function setTheme(t) { document.documentElement.dataset.theme = t; localStorage.rmbTheme = t; setText("#themeBtn", t === "dark" ? "🌙" : "☀️"); $("meta[name=theme-color]").content = t === "dark" ? "#0b0d14" : "#eef1f7"; }
 $("#themeBtn").onclick = () => setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
 setTheme(document.documentElement.dataset.theme || "dark");
-$("#dashBtn").onclick = () => setView($("#dashboard").hidden ? "dashboard" : "studio");
+$$("#viewTabs button").forEach((b) => b.onclick = () => setView(b.dataset.view));
 function setView(v) {
   $("#dashboard").hidden = v !== "dashboard"; $("#workstation").hidden = v === "dashboard";
-  $("#dashBtn").classList.toggle("restart", v === "dashboard"); localStorage.rmbView = v;
+  $$("#viewTabs button").forEach((b) => b.classList.toggle("on", b.dataset.view === v));
+  document.body.classList.toggle("view-dashboard", v === "dashboard"); localStorage.rmbView = v;
   if (v === "dashboard") window.RMBDash?.dashShown();
 }
 $("#settingsBtn").onclick = () => {
@@ -817,6 +818,7 @@ document.addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); render(); }
   else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); $("#favSave").click(); }
   else if (e.altKey && ["1", "2", "3"].includes(e.key)) { e.preventDefault(); setMode(["ref2va", "fl2va", "image"][+e.key - 1]); }
+  else if (e.altKey && e.key.toLowerCase() === "d") { e.preventDefault(); setView($("#dashboard").hidden ? "dashboard" : "studio"); }
   else if (e.key === "Escape") $$(".modal").forEach((m) => (m.hidden = true));
 });
 

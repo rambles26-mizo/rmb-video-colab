@@ -15,7 +15,7 @@
   const pct = (a, b) => (b ? Math.min(100, (100 * a) / b) : 0);
   const ledCls = (v) => (v >= 92 ? "bad" : v >= 75 ? "warn" : "ok");
   function setLed(el, cls) { if (typeof el === "string") el = $(el); const c = "led " + cls; if (el && el.className !== c) el.className = c; }
-  function pill(id, cls, title) { const p = $(id); setLed(p.querySelector(".led"), cls); if (title && p.title !== title) p.title = title; }
+  function pill(id, cls, tip) { const p = $(id); setLed(p.querySelector(".led"), cls); if (tip && p.dataset.tip !== tip) p.dataset.tip = tip; }
   function meter(id, v) { const el = $(id); const w = v.toFixed(1) + "%"; if (el.style.width !== w) el.style.width = w; el.classList.toggle("hot", v >= 90); }
   const dashVisible = () => !$("#dashboard").hidden;
 
@@ -31,19 +31,12 @@
     }).join("");
     svg.innerHTML = paths || `<line x1="0" y1="31" x2="120" y2="31" stroke="#8b93a8" stroke-dasharray="2 3" opacity=".5" vector-effect="non-scaling-stroke"/>`;
   }
-  function defaultRate(gpuName) {
-    const q = RMB.state?.quota?.cu_per_hour || {};
-    const n = (gpuName || "").toUpperCase();
-    if (n.includes("A100") && n.includes("80")) return q["A100-80GB"];
-    for (const k of ["L4", "T4", "A100"]) if (n.includes(k) && q[k] != null) return q[k];
-    return q.default ?? 1.71;
-  }
-  $("#cuRate").onchange = () => { localStorage.rmbCuRate = $("#cuRate").value; };
+  const fmtHours = (h) => h >= 48 ? `${(h / 24).toFixed(1)} วัน` : h >= 1 ? `${Math.floor(h)} ชม. ${Math.round((h % 1) * 60)} น.` : `${Math.round(h * 60)} นาที`;
 
   let lastOk = 0, lastSpark = 0, lastSizesAt = 0, wasBusy = false;
   function tick(st) {
     if (!st) {
-      if (Date.now() - lastOk > 5000) ["#pillGpu", "#pillComfy", "#pillDrive"].forEach((id) => pill(id, "bad", "Studio server ไม่ตอบ"));
+      if (Date.now() - lastOk > 5000) ["#pillGpu", "#pillComfy", "#pillDrive", "#pillGemini"].forEach((id) => pill(id, "bad", "Studio server ไม่ตอบ"));
       return;
     }
     lastOk = Date.now();
@@ -51,9 +44,12 @@
 
     // ---- header pills
     pill("#pillGpu", g.available ? ledCls(pct(g.vram_used_gb, g.vram_total_gb)) : "bad", g.available ? `${g.name} · VRAM ${g.vram_used_gb}/${g.vram_total_gb} GB` : "ไม่พบ GPU (เลือก L4 ใน Runtime → Change runtime type)");
-    T($("#pillGpu span"), g.available ? (g.name || "GPU").replace(/^NVIDIA\s+/, "").split(" ")[0] + " GPU" : "No GPU");
+    T($("#pillGpu span"), g.available ? (st.cu?.gpu_key && st.cu.gpu_key !== "default" ? st.cu.gpu_key : (g.name || "GPU").replace(/^(NVIDIA|Tesla)\s+/, "").split(" ")[0]) : "No GPU");
+    const gm = st.gemini || {};
+    pill("#pillGemini", { ok: "ok", warn: "warn", off: "bad", bad: "bad" }[gm.state] || "warn", `Gemini API · ${gm.text || "–"}`);
     pill("#pillComfy", c.online ? (c.ws ? (r.prompt_id ? "run" : "ok") : "warn") : "bad", c.online ? (c.ws ? "ComfyUI API ออนไลน์" : "ComfyUI ออนไลน์ แต่ WebSocket ยังไม่ต่อ") : "ComfyUI API ไม่ตอบ (รันขั้นที่ 4 ใหม่)");
-    pill("#pillDrive", d.ok ? "ok" : d.mounted ? "warn" : "bad", d.ok ? `Drive ตอบใน ${d.latency_ms} ms` : d.mounted ? "Drive ตอบช้าหรือเขียนไม่ได้" : "ยังไม่ได้ mount Google Drive");
+    pill("#pillDrive", d.ok ? "ok" : d.mounted ? "warn" : "bad", d.ok ? `Google Drive · /content/drive/MyDrive\nตอบใน ${d.latency_ms} ms · ว่าง ${d.free_gb ?? "?"} GB` : d.mounted ? "Drive ตอบช้าหรือเขียนไม่ได้" : "ยังไม่ได้ mount Google Drive");
+    hud.status = st; hud.at = performance.now();
     let rs = $("#restartBtn");
     if (st.needs_restart && !rs) {
       rs = document.createElement("button");
@@ -81,24 +77,25 @@
     }
     if (!dashVisible()) return;   // ไม่วาดการ์ด Dashboard ที่มองไม่เห็น
 
-    T("#gName", g.available ? g.name : "ไม่พบ GPU");
+    T("#gName", g.available ? g.name.replace(/^NVIDIA\s+/, "") : "ไม่พบ GPU");
     T("#gLoad", g.available ? `${g.load}%` : "–");
     T("#gVram", g.available ? `${g.vram_used_gb} / ${g.vram_total_gb} GB` : "– / – GB");
-    T("#gTemp", g.temp_c != null ? `${g.temp_c}°C` : "–");
+    T("#gTemp", g.temp_c != null ? `GPU ${g.temp_c}°C` : "");
     gauge(vram);
-    T("#rRam", `${sys.ram_used_gb} / ${sys.ram_total_gb} GB (${Math.round(ram)}%)`); meter("#rRamBar", ram);
+    T("#rRam", `${sys.ram_used_gb} / ${sys.ram_total_gb} GB`); meter("#rRamBar", ram);
     T("#rDisk", `ว่าง ${sys.disk_free_gb} / ${sys.disk_total_gb} GB`); meter("#rDiskBar", sys.disk_percent || 0);
     if (Date.now() - lastSpark >= 3000) {      // sparkline อัปเดตทุก 3 วินาที
       lastSpark = Date.now();
       const gh = st.gpu_history || [];
       spark($("#sparkGpu"), [{ data: gh.map((x) => x[1]), color: "var(--accent2)" }, { data: gh.map((x) => x[2]), color: "var(--accent)" }]);
-      spark($("#sparkRam"), [{ data: (st.ram_history || []).map((x) => x[1]), color: "var(--accent2)" }]);
     }
     T("#dFree", d.free_gb != null ? String(d.free_gb) : "–"); T("#dTotal", d.total_gb != null ? String(d.total_gb) : "–");
     meter("#dBar", d.total_gb ? pct(d.total_gb - d.free_gb, d.total_gb) : 0);
     T("#qUptime", fmtDur(st.uptime_s));
-    if (!$("#cuRate").value) $("#cuRate").value = localStorage.rmbCuRate || defaultRate(g.name);
-    T("#qCu", st.uptime_s != null ? `≈ ${((st.uptime_s / 3600) * (Number($("#cuRate").value) || 0)).toFixed(2)} CU` : "–");
+    const cu = st.cu || {};
+    T("#burnCu", cu.session_cu != null ? cu.session_cu.toFixed(2) : "–");
+    T("#burnRate", cu.rate != null ? `${cu.rate} CU/ชม.` : "–"); T("#burnGpu", cu.gpu_key || "–");
+    T("#burnLeft", cu.rate ? fmtHours(Math.max(0, cu.balance) / cu.rate) : "–");
     if (d.sizes_at && d.sizes_at !== lastSizesAt) { lastSizesAt = d.sizes_at; loadDash(); }
     const busyNow = !!(r.prompt_id || r.job_id);
     if (wasBusy && !busyNow) setTimeout(loadDash, 1500);   // งานเพิ่งจบ: อัปเดตสถิติ + ผลงานล่าสุด
@@ -154,6 +151,135 @@
   $("#restartBtn2").onclick = restart;
 
 
+
+  // ================================================================ HUD: ตัวเลขวิ่ง (150ms) + ป้าย CU
+  const hud = { status: null, at: 0, shown: 0, target: 0, cuShown: null };
+  const fmtBytes = (bps) => bps >= 1024 ** 3 ? [bps / 1024 ** 3, "GB/s"] : bps >= 1024 ** 2 ? [bps / 1024 ** 2, "MB/s"] : [bps / 1024, "KB/s"];
+  function hudFrame() {
+    const st = hud.status;
+    if (!st || document.hidden) return;
+    const el = $("#ticker"), io = st.io || {}, r = st.render || {}, busy = st.busy || {};
+    const sinceTick = (performance.now() - hud.at) / 1000;            // เวลาจริงตั้งแต่ข้อมูลล่าสุด
+    const rendering = busy.rendering && r.s_per_it;
+    let cls, val, unit, extra = "";
+    if (rendering) {
+      hud.target = r.s_per_it >= 1 ? r.s_per_it : 1 / r.s_per_it;
+      unit = r.s_per_it >= 1 ? "s/it" : "it/s";
+      const el0 = busy.started_at ? st.time - busy.started_at + sinceTick : 0;
+      const m = Math.floor(el0 / 60), sec = el0 - m * 60;
+      extra = `· ${String(m).padStart(2, "0")}:${sec.toFixed(1).padStart(4, "0")}`;
+      cls = "render both";
+    } else {
+      const down = (io.read_bps || 0) + (io.net_rx_bps || 0), up = (io.write_bps || 0) + (io.net_tx_bps || 0);
+      hud.target = down + up;
+      const active = hud.target > 50 * 1024;
+      cls = !active ? "idle" : down > up * 3 ? "down" : up > down * 3 ? "up" : "both";
+      if (busy.rendering) extra = "· เรนเดอร์";
+    }
+    hud.shown += (hud.target - hud.shown) * 0.35;                        // ไล่ค่าลื่น ๆ ไปหาค่าจริง
+    if (Math.abs(hud.target - hud.shown) < 1e-3) hud.shown = hud.target;
+    if (rendering) val = hud.shown.toFixed(2);
+    else { const [v, u] = fmtBytes(hud.shown); val = v.toFixed(1); unit = u; }
+    if (el.className !== "ticker " + cls) el.className = "ticker " + cls;
+    T("#tkVal", val); T("#tkUnit", unit); T("#tkExtra", extra);
+    // CU นับถอยหลังสดตามเรต
+    const cu = st.cu;
+    if (cu && cu.balance != null) {
+      const live = cu.balance - (cu.rate || 0) * sinceTick / 3600;
+      T("#cuVal", live.toFixed(2));
+      $("#cuBadge").classList.toggle("low", live < 20);
+      if (dashVisible()) T("#heroCu", live.toFixed(2));
+    }
+  }
+  setInterval(hudFrame, 150);
+
+  const pop = $("#cuPop");
+  function openPop() { pop.hidden = false; const c = hud.status?.cu; if (c) $("#cpSet").value = Number(c.balance).toFixed(2); loadCu(); }
+  $("#cuBadge").onclick = (e) => { e.stopPropagation(); pop.hidden ? openPop() : (pop.hidden = true); };
+  $("#heroAdjust").onclick = (e) => { e.stopPropagation(); openPop(); };
+  pop.onclick = (e) => { e.stopPropagation(); if (e.target.closest("[data-close-pop]")) pop.hidden = true; };
+  document.addEventListener("click", () => { pop.hidden = true; });
+  async function cuAction(body, msg) {
+    try { const r = await RMB.api("api/cu", body); applyCu(r); if (hud.status?.cu) Object.assign(hud.status.cu, { balance: r.balance }); hud.at = performance.now(); RMB.toast(msg(r)); }
+    catch (e) { RMB.toast(e.message, 6000); }
+  }
+  $("#cpSetBtn").onclick = () => cuAction({ action: "set", balance: Number($("#cpSet").value) }, (r) => `ตั้งยอดเป็น ${r.balance.toFixed(2)} CU แล้ว`);
+  $("#cpAdd").onclick = () => cuAction({ action: "add", amount: 200 }, (r) => `เติม +200 CU แล้ว คงเหลือ ${r.balance.toFixed(2)} CU`);
+
+  // ================================================================ Infographic: hero / flow / CU charts
+  const PROJ = [{ key: "ComfyUI", label: "ComfyUI", sub: "Video", color: "var(--s1)" }, { key: "Ace Music Flash", label: "Ace Music Flash", sub: "Music", color: "var(--s3)" }];
+  function runway(cu) {
+    const rows = ["L4", "T4"].filter((k) => cu.runway_h[k] != null);
+    const max = Math.max(...rows.map((k) => cu.runway_h[k]), 1);
+    $("#runway").innerHTML = rows.map((k) => `<div class="rw" title="${k} ${cu.rates[k]} CU/ชม."><b>${k}</b><span class="track"><i style="width:${(100 * cu.runway_h[k] / max).toFixed(1)}%;background:${k === "L4" ? "var(--s1)" : "var(--s3)"}"></i></span><span class="mono">${fmtHours(cu.runway_h[k])}</span></div>`).join("");
+  }
+  function flow(cu) {
+    const tot = PROJ.map((p) => cu.projects[p.key]?.total_cu || 0), max = Math.max(...tot, 0.001);
+    const ys = [58, 152], pool = [322, 105];
+    let h = "";
+    PROJ.forEach((p, i) => {
+      const live = cu.projects[p.key]?.active, w = 2 + 8 * (tot[i] / max);
+      const d = `M156 ${ys[i]} C226 ${ys[i]} 236 ${pool[1]} ${pool[0] - 40} ${pool[1]}`;
+      h += `<path d="${d}" class="flowline" style="stroke:${p.color};opacity:.22" stroke-width="${w.toFixed(1)}"/>`;
+      if (live) h += `<path d="${d}" class="flowline live" style="stroke:${p.color}" stroke-width="2.5"/>`;
+      h += `<rect x="8" y="${ys[i] - 26}" width="148" height="52" rx="12" style="fill:var(--field);stroke:${live ? p.color : "var(--line2)"}"/>
+        <circle cx="24" cy="${ys[i] - 8}" r="4" style="fill:${live ? "var(--ok)" : "#555c70"}"><title>${live ? "กำลังใช้งาน" : "ไม่ได้ใช้งาน"}</title></circle>
+        <text x="34" y="${ys[i] - 4}">${esc(p.label)}</text><text class="m" x="20" y="${ys[i] + 14}">${p.sub} · ${tot[i].toFixed(2)} CU</text>`;
+    });
+    h += `<circle cx="${pool[0]}" cy="${pool[1]}" r="40" style="fill:var(--field);stroke:var(--warm);stroke-width:1.5"/>
+      <text x="${pool[0]}" y="${pool[1] - 4}" text-anchor="middle" style="font-size:16px;font-weight:600">${cu.balance.toFixed(0)}</text>
+      <text class="m" x="${pool[0]}" y="${pool[1] + 13}" text-anchor="middle">CU Pool</text>`;
+    $("#flow").innerHTML = h;
+  }
+  function cuDonut(cu) {
+    const items = PROJ.map((p, i) => ({ ...p, v: cu.projects[p.key]?.total_cu || 0, slot: i === 0 ? "--s1" : "--s3" }));
+    const total = items.reduce((a, x) => a + x.v, 0);
+    T("#cuDonutTotal", total.toFixed(total >= 100 ? 0 : 2));
+    const R = 74, SW = 20, cap = (SW / 2) / R, gap = 0.06;
+    let h = `<circle cx="100" cy="100" r="${R}" fill="none" style="stroke:var(--gridl)" stroke-width="${SW}"/>`, a = 0;
+    const shown = items.filter((x) => x.v > 0);
+    shown.forEach((x) => {
+      const span = (x.v / total) * Math.PI * 2;
+      if (shown.length === 1) { h += `<circle cx="100" cy="100" r="${R}" fill="none" style="stroke:var(${x.slot})" stroke-width="${SW}"><title>${esc(x.label)} ${x.v.toFixed(2)} CU</title></circle>`; return; }
+      const a0 = a + cap + gap / 2, a1 = a + span - cap - gap / 2;
+      if (a1 > a0) h += `<path d="${arc(100, 100, R, a0, a1)}" fill="none" style="stroke:var(${x.slot})" stroke-width="${SW}" stroke-linecap="round"><title>${esc(x.label)} ${x.v.toFixed(2)} CU</title></path>`;
+      a += span;
+    });
+    $("#cuDonut").innerHTML = h;
+    $("#cuDonutLegend").innerHTML = items.map((x) => `<tr><td><i style="background:var(${x.slot})"></i>${esc(x.label)} <span class="muted">(${x.sub})</span></td><td class="n">${x.v.toFixed(2)} CU</td><td class="n muted">${total ? Math.round((100 * x.v) / total) : 0}%</td></tr>`).join("")
+      + `<tr><td class="muted">ชั่วโมงรวม</td><td class="n" colspan="2">${PROJ.map((p) => `${(cu.projects[p.key]?.hours || 0).toFixed(1)} ชม.`).join(" / ")}</td></tr>`;
+  }
+  function cuBars(cu) {
+    const W = 560, H = 200, L = 8, B = 30, TOP = 22, days = cu.daily;
+    const tot = days.map((d) => PROJ.reduce((a, p) => a + (d[p.key] || 0), 0));
+    const max = Math.max(...tot, 0.5), h0 = H - B, step = (W - L) / days.length, bw = Math.min(40, step * 0.5);
+    let h = "";
+    for (let k = 1; k <= 3; k++) { const y = h0 - ((h0 - TOP) * k) / 3; h += `<line x1="${L}" x2="${W}" y1="${y}" y2="${y}" style="stroke:var(--gridl)"/>`; }
+    days.forEach((d, i) => {
+      const x = L + step * i + (step - bw) / 2;
+      let y = h0;
+      const segs = PROJ.map((p, k) => ({ v: d[p.key] || 0, c: k === 0 ? "var(--s1)" : "var(--s3)", label: p.label })).filter((s) => s.v > 0);
+      segs.forEach((sg, k) => {
+        const hh = Math.max(3, ((h0 - TOP) * sg.v) / max), top = k === segs.length - 1;
+        const yTop = y - hh + (k > 0 ? 2 : 0), r = top ? Math.min(5, bw / 2, hh) : 0;
+        h += `<path d="M${x} ${y} V${yTop + r} Q${x} ${yTop} ${x + r} ${yTop} H${x + bw - r} Q${x + bw} ${yTop} ${x + bw} ${yTop + r} V${y} Z" style="fill:${sg.c}"><title>${d.date} · ${esc(sg.label)} ${sg.v.toFixed(2)} CU</title></path>`;
+        y = yTop;
+      });
+      h += `<text class="v" x="${x + bw / 2}" y="${y - 6}" text-anchor="middle">${tot[i] ? tot[i].toFixed(1) : ""}</text>`;
+      const dt = new Date(d.date + "T00:00:00");
+      h += `<text x="${x + bw / 2}" y="${h0 + 18}" text-anchor="middle">${i === days.length - 1 ? "วันนี้" : dt.toLocaleDateString("th-TH", { weekday: "short", day: "numeric" })}</text>`;
+    });
+    h += `<line x1="${L}" x2="${W}" y1="${h0}" y2="${h0}" style="stroke:var(--line2)"/>`;
+    $("#cuBars").innerHTML = h;
+    $("#cuBarLegend").innerHTML = PROJ.map((p, k) => `<i class="sw" style="background:${k === 0 ? "var(--s1)" : "var(--s3)"}"></i>${esc(p.label)}`).join("");
+  }
+  function applyCu(cu) {
+    T("#cpRate", `${cu.rate} CU/ชม. (${cu.gpu_key})`); T("#cpSession", `${cu.session.cu.toFixed(2)} CU`);
+    T("#cpPath", cu.path + (cu.error ? `\n⚠ ${cu.error}` : ""));
+    T("#heroSub", cu.error ? `⚠ ${cu.error}` : `บัญชีกลาง ${cu.path.split("/").slice(-2).join("/")} · อัปเดต ${cu.updated_at ? new Date(cu.updated_at * 1000).toLocaleTimeString([], { timeStyle: "short" }) : "–"} · ค่าประมาณ`);
+    runway(cu); flow(cu); cuDonut(cu); cuBars(cu);
+  }
+  async function loadCu() { try { applyCu(await RMB.api("api/cu")); } catch (_) { /* ลองใหม่รอบหน้า */ } }
   // ================================================================ Dashboard v2: gauge / donut / bars / gallery
   const SEGS = 24;
   $("#gGauge").innerHTML = Array.from({ length: SEGS }, (_, i) => `<i class="${i < SEGS * 0.6 ? "g" : i < SEGS * 0.85 ? "y" : "r"}"></i>`).join("");
@@ -264,7 +390,7 @@
     } catch (e) { T("#statTotals", "โหลดข้อมูลไม่สำเร็จ: " + e.message); }
     dashBusy = false;
   }
-  function dashShown() { loadDash(); clearInterval(dashTimer); dashTimer = setInterval(loadDash, 15000); }
+  function dashShown() { loadDash(); loadCu(); clearInterval(dashTimer); dashTimer = setInterval(() => { loadDash(); loadCu(); }, 15000); }
   $("#dRefresh").onclick = () => RMB.api("api/models-check?refresh=1").then(() => RMB.toast("กำลังคำนวณขนาดโฟลเดอร์ใหม่ (สักครู่)"));
   $("#recentRefresh").onclick = () => { $("#recentStrip").dataset.key = ""; loadDash(); };
   $$("details.fold").forEach((d) => d.addEventListener("toggle", () => { if (d.open && d.querySelector("#modelList") && !$("#modelList").children.length) loadModels(); if (d.open) renderLog(); }));

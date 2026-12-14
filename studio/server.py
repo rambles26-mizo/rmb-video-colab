@@ -32,12 +32,13 @@ from gemini import Gemini, GeminiUnavailable  # noqa: E402
 from jobs import JobManager  # noqa: E402
 from monitor import Monitor  # noqa: E402
 from stats import Stats  # noqa: E402
+from cu_ledger import CULedger  # noqa: E402
 
 STATIC = os.path.join(HERE, "static")
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".webp")
 VIDEO_EXT = (".mp4", ".mov", ".webm", ".mkv")
 AUDIO_EXT = (".wav", ".mp3", ".flac", ".m4a", ".ogg", ".aac")
-UI_VERSION = "2.1.0"
+UI_VERSION = "2.2.0"
 DEFAULT_WORK_DIR = "/content/drive/MyDrive/ComfyUI/RMB_Video_Source"
 
 
@@ -101,6 +102,9 @@ class Ctx:
         self.comfy = ComfyClient(args.comfy_url)
         self.monitor = Monitor(self.work_dir)
         self.stats = Stats(self.work_dir)
+        self.cu = CULedger("ComfyUI", path=os.environ.get("RMB_CU_LEDGER") or
+                           os.path.join(os.path.dirname(os.path.abspath(self.work_dir)), "colab_cu_ledger.json"))
+        self._cu_read_at = 0.0
         self.log = LogTail(args.comfy_log)
         self._registry = None
         self._registry_at = 0
@@ -291,7 +295,23 @@ def system_status(ctx: Ctx) -> dict:
             "render": render, **snap, "git": ctx.git, "needs_restart": ctx.needs_restart,
             "tunnel_url": ctx.tunnel_url, "log_seq": ctx.log.seq, "studio_uptime_s": time.time() - ctx.started_at,
             "preview": {"seq": c.preview["seq"], "at": c.preview["at"], "prompt_id": c.preview["prompt_id"]},
-            "ui_version": UI_VERSION}
+            "ui_version": UI_VERSION, "cu": cu_brief(ctx), "gemini": gemini_brief(ctx),
+            "busy": {"rendering": bool(c.render.get("prompt_id") or (ctx.jobs and ctx.jobs.current)),
+                     "node": c.render.get("node_title"), "started_at": (job or {}).get("started_at")}}
+
+
+def cu_brief(ctx: Ctx) -> dict:
+    s = ctx.cu.summary()
+    return {"balance": s["balance"], "rate": s["rate"], "gpu_key": s["gpu_key"], "session_cu": s["session"]["cu"],
+            "updated_at": s["updated_at"], "error": s["error"]}
+
+
+def gemini_brief(ctx: Ctx) -> dict:
+    g = ctx.gemini
+    if not g.enabled:
+        return {"state": "off", "text": "ไม่มี GEMINI_API_KEY ใน Colab Secrets"}
+    cached = getattr(g, "_health", None)
+    return cached[1] if cached else {"state": "warn", "text": f"มีคีย์แล้ว กำลังตรวจ ({g.model})"}
 
 
 # ======================================================================= routes
@@ -612,6 +632,13 @@ def dashboard_data(ctx: Ctx) -> dict:
     c = ctx.comfy
     gem = ctx.gemini.health()
     drive = ctx.monitor.drive
+    g = ctx.monitor.gpu
+    gk = ctx.cu.summary()["gpu_key"]
+    vram_pct = 100 * g["vram_used_gb"] / g["vram_total_gb"] if g.get("vram_total_gb") else 0
+    gpu_svc = {"key": "gpu", "name": f"GPU {gk if gk not in ('default', 'CPU') else ''}".strip(),
+               "state": "bad" if not g.get("available") else "run" if g.get("load", 0) >= 30 else "warn" if vram_pct >= 92 else "ok",
+               "text": (f"{g.get('name')} · โหลด {g.get('load')}% · {g.get('temp_c')}°C" if g.get("available")
+                        else "ไม่พบ GPU (Runtime → Change runtime type → L4)")}
     services = [
         {"key": "comfy", "name": "ComfyUI Backend",
          "state": "bad" if not c.online else "run" if (c.render.get("prompt_id") or ctx.jobs.current) else "ok" if c.ws_connected else "warn",
@@ -620,10 +647,13 @@ def dashboard_data(ctx: Ctx) -> dict:
          "state": "ok" if drive.get("ok") else "warn" if drive.get("mounted") else "bad",
          "text": f"ตอบใน {drive.get('latency_ms')} ms" if drive.get("ok") else "ช้า / เขียนไม่ได้" if drive.get("mounted") else "ยังไม่ได้ mount"},
         {"key": "gemini", "name": "Gemini API", "state": {"off": "warn"}.get(gem["state"], gem["state"]), "text": gem["text"]},
+        gpu_svc,
         {"key": "registry", "name": "Model Registry",
          "state": "ok" if ready == len(mc["bundles"]) else "warn" if ready else "bad",
          "text": f"พร้อม {ready}/{len(mc['bundles'])} ชุด", "ready": ready, "total": len(mc["bundles"])},
     ]
+    order = {"drive": 0, "comfy": 1, "gemini": 2, "gpu": 3, "registry": 4}
+    services.sort(key=lambda x: order.get(x["key"], 9))
     return {"stats": st, "storage": {"folders": drive.get("folders") or [], "free_gb": drive.get("free_gb"),
                                      "total_gb": drive.get("total_gb"), "sizes_at": drive.get("sizes_at")},
             "recent": recent, "services": services}
@@ -632,6 +662,33 @@ def dashboard_data(ctx: Ctx) -> dict:
 @routes.get("/api/dashboard")
 async def api_dashboard(request):
     return J(await asyncio.to_thread(dashboard_data, request.app["ctx"]))
+
+
+@routes.get("/api/cu")
+async def api_cu(request):
+    ctx = request.app["ctx"]
+    if time.time() - ctx._cu_read_at > 10:      # อ่านไฟล์กลางใหม่ (อีกโปรเจกต์อาจหักยอด/ปรับยอด)
+        await asyncio.to_thread(ctx.cu.refresh)
+        ctx._cu_read_at = time.time()
+    return J(ctx.cu.summary())
+
+
+@routes.post("/api/cu")
+async def api_cu_update(request):
+    ctx = request.app["ctx"]
+    b = await request.json()
+    try:
+        if b.get("action") == "set":
+            res = await asyncio.to_thread(ctx.cu.set_balance, b.get("balance"))
+        elif b.get("action") == "add":
+            res = await asyncio.to_thread(ctx.cu.add, b.get("amount"))
+        else:
+            return J({"error": "action ต้องเป็น set หรือ add"}, 400)
+    except (TypeError, ValueError) as e:
+        return J({"error": str(e) or "ตัวเลขไม่ถูกต้อง"}, 400)
+    except (OSError, TimeoutError) as e:
+        return J({"error": f"เขียนไฟล์บัญชีไม่ได้: {e}"}, 503)
+    return J(res)
 
 
 @routes.post("/api/free")
@@ -974,13 +1031,24 @@ async def comfy_proxy(request):
 async def on_startup(app):
     ctx: Ctx = app["ctx"]
     ctx.monitor.start()
+    ctx.cu.start()
+    app["gemini_health"] = asyncio.create_task(_gemini_health_loop(ctx))
     await ctx.comfy.start()
     ctx.jobs = JobManager(ctx)
     app["worker"] = asyncio.create_task(ctx.jobs.worker())
     app["proxy_session"] = ClientSession(timeout=ClientTimeout(total=None, sock_connect=10), auto_decompress=False)
 
 
+async def _gemini_health_loop(ctx):
+    while True:
+        if ctx.gemini.enabled:
+            await asyncio.to_thread(ctx.gemini.health, 0)
+        await asyncio.sleep(600)
+
+
 async def on_cleanup(app):
+    app["gemini_health"].cancel()
+    app["ctx"].cu.stop()
     app["worker"].cancel()
     await app["proxy_session"].close()
     await app["ctx"].comfy.close()

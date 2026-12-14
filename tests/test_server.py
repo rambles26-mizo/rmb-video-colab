@@ -334,8 +334,25 @@ async def main():
             ok(os.path.exists(os.path.join(work, "studio_stats.json")), "สถิติเก็บใน WORK_DIR/studio_stats.json (ข้ามเซสชัน)")
             ok(len(db["recent"]) == 6 and db["recent"][0]["kind"] == "video" and db["recent"][0]["render_s"]
                and db["recent"][0]["duration_s"], "ผลงานล่าสุด 6 ชิ้น พร้อมความยาวคลิปและเวลาเรนเดอร์")
-            ok([x["key"] for x in db["services"]] == ["comfy", "drive", "gemini", "registry"]
-               and db["services"][2]["state"] == "warn", "Service Health 4 ส่วน (Gemini ไม่มีคีย์ = เหลือง)")
+            ok([x["key"] for x in db["services"]] == ["drive", "comfy", "gemini", "gpu", "registry"]
+               and db["services"][2]["state"] == "warn", "Service Health: Drive / ComfyUI / Gemini / GPU / Registry (Gemini ไม่มีคีย์ = เหลือง)")
+
+            # ---------------- บัญชี CU กลาง
+            ledger = os.path.join(tmp, "colab_cu_ledger.json")
+            async with s.get(f"{base}/api/cu") as r:
+                cu = await r.json()
+            ok(os.path.exists(ledger) and cu["path"] == ledger and cu["projects"]["ComfyUI"]["total_cu"] >= 0,
+               "สร้างบัญชี CU กลางข้าง WORK_DIR อัตโนมัติ (โปรเจกต์ ComfyUI)")
+            async with s.post(f"{base}/api/cu", json={"action": "set", "balance": 387.08}) as r:
+                ok(abs((await r.json())["balance_saved"] - 387.08) < 1e-6, "ตั้งยอด CU ผ่าน API")
+            async with s.post(f"{base}/api/cu", json={"action": "add", "amount": 200}) as r:
+                ok(abs((await r.json())["balance_saved"] - 587.08) < 1e-6, "เติม +200 CU ผ่าน API")
+            async with s.post(f"{base}/api/cu", json={"action": "set", "balance": "abc"}) as r:
+                ok(r.status == 400, "ยอด CU ผิดรูปแบบ ตอบ 400")
+            async with s.get(f"{base}/api/system-status") as r:
+                ss2 = await r.json()
+            ok(abs(ss2["cu"]["balance"] - 587.08) < 0.1 and "io" in ss2 and ss2["gemini"]["state"] == "off" and "busy" in ss2,
+               "system-status: ยอด CU, อัตรารับส่งข้อมูล, Gemini, สถานะงาน สำหรับ HUD")
             st2 = server.Stats(work)
             ok(st2.summary()["total_jobs"] == 4, "โหลดสถิติเดิมกลับมาได้หลังรีสตาร์ท")
 
