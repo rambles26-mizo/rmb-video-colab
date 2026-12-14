@@ -562,6 +562,7 @@ upscalers:
   "off":
     label: "ปิด"
   seedvr2:
+    tag: SeedVR2            # ใช้ตั้งชื่อไฟล์ เช่น _UP-1080p_SeedVR2
     label: "SeedVR2 (×2, คุณภาพสูง, ช้า)"
     workflow: upscale_video.json
     branch: seedvr2
@@ -571,6 +572,7 @@ upscalers:
       vae: seedvr2_ema_vae_fp16.safetensors
     scale: 2.0
   ultrasharp:
+    tag: UltraSharp            # ใช้ตั้งชื่อไฟล์ เช่น _UP-1080p_UltraSharp
     label: "4x-UltraSharp (×2 ผลลัพธ์, เร็ว)"
     workflow: upscale_video.json
     branch: ultrasharp
@@ -579,6 +581,7 @@ upscalers:
       upscale_model: 4x-UltraSharp.safetensors
     scale: 2.0   # ขยาย ×4 ด้วยโมเดลแล้วย่อเหลือ ×2 เทียบกับต้นฉบับ (ประหยัด RAM/ไฟล์ไม่ใหญ่เกิน)
   relayvsr:
+    tag: RelayVSR            # ใช้ตั้งชื่อไฟล์ เช่น _UP-1080p_RelayVSR
     label: "RelayVSR ×2 (LightX2V, เร็ว)"
     workflow: upscale_video.json
     branch: relayvsr
@@ -588,6 +591,7 @@ upscalers:
       vae: relayvsr_flash_vae_x2_fp32.safetensors
     scale: 2.0   # ×2 ตายตัวตามไฟล์โมเดล
   flashvsr:
+    tag: FlashVSR1.1            # ใช้ตั้งชื่อไฟล์ เช่น _UP-1080p_FlashVSR1.1
     label: "FlashVSR 1.1 (×2, คมชัดเร็ว)"
     workflow: upscale_video.json
     branch: flashvsr

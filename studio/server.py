@@ -34,12 +34,13 @@ from monitor import Monitor  # noqa: E402
 from stats import Stats  # noqa: E402
 from cu_ledger import CULedger  # noqa: E402
 from elevenlabs import ElevenLabs, ElevenLabsError  # noqa: E402
+import naming  # noqa: E402
 
 STATIC = os.path.join(HERE, "static")
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".webp")
 VIDEO_EXT = (".mp4", ".mov", ".webm", ".mkv")
 AUDIO_EXT = (".wav", ".mp3", ".flac", ".m4a", ".ogg", ".aac")
-UI_VERSION = "2.3.0"
+UI_VERSION = "2.4.0"
 DEFAULT_WORK_DIR = "/content/drive/MyDrive/ComfyUI/RMB_Video_Source"
 
 
@@ -256,6 +257,19 @@ def wf_info(ctx: Ctx, name: str | None) -> dict:
         return {}
 
 
+def upscaler_info(reg: dict, key: str) -> dict:
+    """ตัวคูณรวม + ชื่อเครื่องมือ (ใช้แสดงความละเอียดปลายทางโดยประมาณ และตั้งชื่อไฟล์)"""
+    ups = reg.get("upscalers", {})
+    up = ups.get(key) or {}
+    steps = up.get("chain") or ([{"use": key}] if up.get("workflow") else [])
+    factor, tools = 1.0, []
+    for st in steps:
+        base = ups.get(st["use"]) or {}
+        factor *= float(st.get("scale", base.get("scale", 2.0)))
+        tools.append(str(base.get("tag") or st["use"]))
+    return {"factor": factor, "tools": tools, "fixed_level": "4x" if tools == ["UltraSharp"] else None}
+
+
 def ui_state(ctx: Ctx) -> dict:
     reg = ctx.registry()
     mc = models_check(ctx)
@@ -273,8 +287,8 @@ def ui_state(ctx: Ctx) -> dict:
                         "bundles": p.get("bundles", []),
                         "missing": mc["missing"](p.get("bundles")),
                         "chain_missing": mc["missing"](p.get("variant_i2v", {}).get("bundles"))})
-    upscalers = [{"key": k, "label": u["label"], "missing": mc["missing"](u.get("bundles"))}
-                 for k, u in reg.get("upscalers", {}).items()]
+    upscalers = [{"key": k, "label": u["label"], "missing": mc["missing"](u.get("bundles")),
+                  **upscaler_info(reg, k)} for k, u in reg.get("upscalers", {}).items()]
     loras = sorted(ctx.model_files().get("loras", set()))
     return {"presets": presets, "upscalers": upscalers, "aspect_ratios": reg.get("aspect_ratios", {}),
             "video": reg.get("video", {}), "loras": loras, "refmods": ctx.refmods(), "media": ctx.ref_media(),
@@ -815,6 +829,92 @@ async def api_jobs_create(request):
     return J(request.app["ctx"].jobs.public(job["id"]))
 
 
+# ----------------------------------------------------------------------- ✨ Upscale Video Only
+UPLOAD_SUB = "uploads"
+
+
+@routes.post("/api/upscale")
+async def api_upscale(request):
+    try:
+        job = request.app["ctx"].jobs.submit_upscale(await request.json())
+    except ValueError as e:
+        return J({"error": str(e)}, 400)
+    return J(request.app["ctx"].jobs.public(job["id"]))
+
+
+@routes.get("/api/upscale/sources")
+async def api_upscale_sources(request):
+    """วิดีโอใน outputs/ (ใหม่สุดก่อน) ให้เลือกมาอัพสเกล"""
+    ctx = request.app["ctx"]
+
+    def scan():
+        out = []
+        for root, dirs, files in os.walk(ctx.output_dir):
+            dirs[:] = [d for d in dirs if not d.startswith((".", "_"))]
+            for f in files:
+                if f.lower().endswith((".mp4", ".mov", ".webm", ".mkv")) and not f.startswith("."):
+                    p = os.path.join(root, f)
+                    out.append({"file": os.path.relpath(p, ctx.output_dir).replace(os.sep, "/"),
+                                "mtime": os.path.getmtime(p), "size_mb": round(os.path.getsize(p) / 1024**2, 1)})
+        return sorted(out, key=lambda x: -x["mtime"])[:300]
+    return J({"files": await asyncio.to_thread(scan)})
+
+
+@routes.get("/api/upscale/probe")
+async def api_upscale_probe(request):
+    """ขนาดจริง (ffprobe) + ความละเอียดปลายทางโดยประมาณ และชื่อไฟล์ที่จะได้ ของทุกสูตรอัพสเกล"""
+    ctx = request.app["ctx"]
+    p = _safe(ctx.output_dir, request.query.get("file", ""))
+    if not p:
+        return J({"error": "ไม่พบไฟล์"}, 404)
+    size = await asyncio.to_thread(naming.probe, p)
+    if not size:
+        return J({"error": "อ่านขนาดวิดีโอไม่ได้ (ไฟล์เสีย?)"}, 400)
+    reg = ctx.registry()
+    targets = {}
+    for k in reg.get("upscalers", {}):
+        info = upscaler_info(reg, k)
+        if not info["tools"]:
+            continue
+        w, h = (int(round(size[0] * info["factor"] / 2) * 2), int(round(size[1] * info["factor"] / 2) * 2))
+        targets[k] = {"size": [w, h], "level": info["fixed_level"] or naming.level(w, h),
+                      "name": naming.upscaled_name(os.path.basename(p), (w, h), info["tools"], ".mp4", info["fixed_level"])}
+    return J({"file": request.query.get("file"), "size": list(size), "seconds": _media_duration(p),
+              "level": naming.level(*size), "targets": targets})
+
+
+@routes.post("/api/upscale/upload")
+async def api_upscale_upload(request):
+    """อัปโหลด .mp4 จากเครื่องลง outputs/uploads/ (ไม่แปลงไฟล์ ไม่ตัดความยาว) เพื่ออัพสเกล"""
+    ctx = request.app["ctx"]
+    reader = await request.multipart()
+    part = await reader.next()
+    while part is not None and part.name != "file":
+        part = await reader.next()
+    if part is None or not part.filename:
+        return J({"error": "ไม่พบไฟล์"}, 400)
+    name = _clean_name(urllib.parse.unquote(part.filename))
+    if os.path.splitext(name)[1] not in (".mp4", ".mov", ".webm", ".mkv"):
+        return J({"error": "รองรับเฉพาะวิดีโอ .mp4 .mov .webm .mkv"}, 400)
+    d = os.path.join(ctx.output_dir, UPLOAD_SUB)
+    os.makedirs(d, exist_ok=True)
+    dst = naming.unique(os.path.join(d, name))
+    tmp = os.path.join(d, "." + os.path.basename(dst) + ".part")
+    try:
+        with open(tmp, "wb") as fh:
+            while chunk := await part.read_chunk(1 << 20):
+                fh.write(chunk)
+        os.replace(tmp, dst)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+    size = await asyncio.to_thread(naming.probe, dst)
+    if not size:
+        os.remove(dst)
+        return J({"error": "ไฟล์นี้ไม่ใช่วิดีโอที่อ่านได้"}, 400)
+    return J({"file": f"{UPLOAD_SUB}/{os.path.basename(dst)}", "size": list(size)})
+
+
 @routes.get("/api/jobs/{jid}")
 async def api_job(request):
     jm = request.app["ctx"].jobs
@@ -1138,7 +1238,8 @@ def janitor_once(ctx, max_age_s: float = 6 * 3600) -> dict:
     now, removed, freed = time.time(), 0, 0
     targets = [(os.path.join(os.path.dirname(os.path.abspath(ctx.local_models_dir)), "temp"), None),
                (os.path.join(tempfile.gettempdir(), "rmb_concat"), None),
-               (os.path.join(ctx.output_dir, TTS_DIR), ".part"), (os.path.join(ctx.input_dir, TTS_DIR), ".part")]
+               (os.path.join(ctx.output_dir, TTS_DIR), ".part"), (os.path.join(ctx.input_dir, TTS_DIR), ".part"),
+               (os.path.join(ctx.output_dir, UPLOAD_SUB), ".part")]
     busy = bool(getattr(getattr(ctx, "jobs", None), "current", None))
     for d, only in targets:
         if not d or not os.path.isdir(d):

@@ -128,8 +128,9 @@ rmb-video-colab/
 │   ├── workflow_builder.py       ← แปลงค่าจากหน้าเว็บเป็น ComfyUI prompt
 │   ├── gemini.py                 ← Gemini (แปล/แตกช็อต/Vision/Diagnose)
 │   ├── elevenlabs.py             ← ElevenLabs TTS (สถานะโควตา, รายชื่อเสียง, สร้างเสียง)
+│   ├── naming.py                 ← ตั้งชื่อไฟล์ผลลัพธ์ตามขนาดจริง (ffprobe) และเครื่องมืออัพสเกล
 │   ├── notify.py                 ← Webhook
-│   └── static/                   ← index.html, style.css, app.js, dashboard.js, eleven.js (ไม่มี dependency)
+│   └── static/                   ← index.html, style.css, app.js, dashboard.js, eleven.js, upscale.js (ไม่มี dependency)
 ├── tests/                        ← test_workflows.py, test_server.py, make_dummy_models.py
 └── requirements.txt
 ```
@@ -216,6 +217,35 @@ RMB_Video_Source/
 - Smart Guard เตือนเมื่อเลือกอัพสเกล 2 ต่อกับความละเอียดสูงกว่า 864×480
 - ถ้ามี `workflows/upscale_video.json` รุ่นเก่าบน Drive (ยังไม่มีทางเลือกใหม่) Studio ใช้ไฟล์ใน repo แทนให้อัตโนมัติ
 
+## ชื่อไฟล์ผลลัพธ์ (Smart Output Naming)
+
+ทุกไฟล์ใน `outputs/` ตั้งชื่อจากขนาดภาพจริง (อ่านด้วย `ffprobe` หลังบันทึก) และไม่เขียนทับไฟล์เดิม (ชื่อชนจะต่อท้าย `_v2`, `_v3`)
+
+| กรณี | รูปแบบ | ตัวอย่าง |
+|---|---|---|
+| เรนเดอร์ครั้งแรก | `{ชื่องาน}_{เวลา}[_sNN]_{W}x{H}.mp4` | `H3_Ref2VA_20261214_150002_864x480.mp4` |
+| SeedVR2 | `{ชื่อเดิม}_UP-{ระดับ}_SeedVR2.mp4` | `..._864x480_UP-1080p_SeedVR2.mp4` |
+| FlashVSR 1.1 | `{ชื่อเดิม}_UP-{ระดับ}_FlashVSR1.1.mp4` | `..._864x480_UP-1080p_FlashVSR1.1.mp4` |
+| อัพสเกล 2 ต่อ | `{ชื่อเดิม}_UP-{ระดับ}_SeedVR2-FlashVSR1.1.mp4` | `..._864x480_UP-2K_SeedVR2-FlashVSR1.1.mp4` |
+| 4x-UltraSharp | `{ชื่อเดิม}_UP-4x_UltraSharp.mp4` | `..._864x480_UP-4x_UltraSharp.mp4` |
+| RelayVSR | `{ชื่อเดิม}_UP-{ระดับ}_RelayVSR.mp4` | |
+| ไฟล์รวม | `{ชื่องาน}_FULL_{W}x{H}.mp4` หรือ `{ชื่องาน}_FULL_UP-2K_...mp4` | |
+
+- ระดับ (`480p` / `720p` / `1080p` / `2K` / `4K`) เลือกจากระดับมาตรฐานที่ใกล้ขนาดจริงที่สุด เช่น 1728×960 = 1080p, 2592×1440 = 2K
+- อัพสเกลซ้ำจากไฟล์ที่มี tag แล้ว: ต่อ tag ใหม่ท้ายชื่อ (สูตรเดิมซ้ำจะไม่ต่อ tag ซ้ำ แต่ได้ `_v2`)
+- อัพสเกล 2 ต่อ เก็บไฟล์รอบแรก (`_UP-1080p_SeedVR2.mp4`) ไว้ด้วย
+- ชื่อเครื่องมือตั้งได้ที่ `tag:` ของแต่ละตัวใน `upscalers:` ของ registry
+
+## ✨ อัพสเกลไฟล์วิดีโอที่มีอยู่ (Upscale Video Only)
+
+อัพสเกลไฟล์ .mp4 ที่เรนเดอร์ไว้แล้วโดยไม่เจนใหม่ (เช่น คลิป 6 วินาทีหลายช็อต)
+
+- **ทางเข้า 1:** ปุ่ม ✨ บนการ์ดในแถบ Recent Takes ใต้จอผลลัพธ์
+- **ทางเข้า 2:** ปุ่ม **✨ Upscale Video Only** ใต้จอผลลัพธ์ → ลากไฟล์ .mp4 จากเครื่อง (อัปโหลดลง `outputs/uploads/` ไม่แปลงไฟล์) หรือเลือกหลายไฟล์จาก `outputs/`
+- เลือกสูตร SeedVR2, FlashVSR 1.1, SeedVR2 → FlashVSR 1.1 (2K), 4x-UltraSharp หรือ RelayVSR แล้วดูความละเอียดต้นฉบับ → ปลายทาง และชื่อไฟล์ที่จะได้ก่อนกดเริ่ม
+- ทำทีละขั้นกับทุกไฟล์ และล้าง VRAM ทั้งก่อนและหลังทุกขั้น (SeedVR2 ทุกไฟล์ → free → FlashVSR ทุกไฟล์ → free) งานเข้าคิวเดียวกับงานเรนเดอร์ ดูความคืบหน้าที่แถบเรนเดอร์ได้ตามปกติ
+- API: `GET /api/upscale/sources`, `GET /api/upscale/probe?file=`, `POST /api/upscale/upload`, `POST /api/upscale {files, upscale}`
+
 ## ElevenLabs สร้างเสียงพากย์ → Audio 1 (Lip-Sync)
 
 การ์ด **🎙️ ElevenLabs สร้างเสียงพากย์** อยู่ในการ์ดไฟล์อ้างอิง (คอลัมน์ซ้าย)
@@ -263,5 +293,6 @@ pip install -r requirements.txt
 python tests/test_workflows.py                                   # ตรวจโครงสร้างทุก Preset
 COMFY_URL=http://127.0.0.1:8188 python tests/test_workflows.py   # ให้ ComfyUI จริง validate ด้วย
 python tests/test_server.py                                      # Studio server ครบวงจรกับ ComfyUI จำลอง
+python tests/test_naming.py                                      # ชื่อไฟล์ผลลัพธ์ (ffprobe + tag อัพสเกล)
 python tests/test_cu_ledger.py                                   # บัญชี CU กลาง (หักยอด, ล็อก, หลายโปรเจกต์)
 ```

@@ -18,6 +18,7 @@ import subprocess
 import sys
 import tempfile
 import types
+import re
 import uuid
 
 from aiohttp import ClientSession, WSMsgType, web
@@ -445,10 +446,65 @@ async def main():
             fv = next(n for n in new[-1].values() if n["class_type"] == "AILab_FlashVSR")
             src = next(n for n in new[-1].values() if n["class_type"] == "LoadVideo")["inputs"]["file"]
             rs = next(n for n in new[-1].values() if n["class_type"] == "ResizeImageMaskNode")
-            ok("seedvr2" in src and abs(rs["inputs"]["resize_type.multiplier"] * 2 - 1.5) < 1e-6 and fv["inputs"]["unload_model"] is True,
+            ok("_UP-" in src and "SeedVR2" in src and abs(rs["inputs"]["resize_type.multiplier"] * 2 - 1.5) < 1e-6 and fv["inputs"]["unload_model"] is True,
                "FlashVSR รับไฟล์จาก SeedVR2 และขยายรวม ×1.5 (1728×960 → 2592×1440 = 2K)")
-            ok(all(r["stages"] == ["seedvr2", "flashvsr"] and "flashvsr" in r["upscaled"]["filename"] for r in j["results"])
-               and j["full"], "ผลลัพธ์สุดท้ายเป็นไฟล์ FlashVSR และต่อ _FULL ได้")
+            ok(all(r["stages"] == ["seedvr2", "flashvsr"] and r["upscaled"]["filename"].endswith("_SeedVR2-FlashVSR1.1.mp4")
+                   and r["upscaled"]["filename"].startswith(r["file"]["filename"][:-4] + "_UP-") for r in j["results"])
+               and j["full"] and "_FULL_UP-" in j["full"]["filename"] and j["full"]["filename"].endswith("_SeedVR2-FlashVSR1.1.mp4"),
+               "ผลลัพธ์สุดท้าย: {ชื่อเดิม}_UP-{ระดับ}_SeedVR2-FlashVSR1.1.mp4 และไฟล์รวม _FULL_UP-...")
+            ok(all(os.path.exists(os.path.join(out, x["filename"])) for r in j["results"] for x in [r["file"], *r["stage_files"]])
+               and all(re.search(r"_s0\d_160x96\.mp4$", r["file"]["filename"]) for r in j["results"])
+               and all(r["stage_files"][0]["filename"].endswith("_SeedVR2.mp4") for r in j["results"]),
+               "ไฟล์เรนเดอร์ครั้งแรกมีขนาดจริงต่อท้าย (_s01_160x96.mp4) และเก็บไฟล์ SeedVR2 รอบแรกไว้ครบ")
+
+            # ---------------- ✨ Upscale Video Only
+            src_rel = j["results"][0]["file"]["filename"]
+            async with s.get(f"{base}/api/upscale/sources") as r:
+                ok(any(x["file"] == src_rel for x in (await r.json())["files"]), "รายการวิดีโอใน outputs/ ให้เลือกอัพสเกล")
+            async with s.get(f"{base}/api/upscale/probe", params={"file": src_rel}) as r:
+                pr = await r.json()
+            ok(pr["size"] == [160, 96] and pr["targets"]["seedvr2_flashvsr"]["size"] == [480, 288]
+               and pr["targets"]["ultrasharp"]["name"].endswith("_UP-4x_UltraSharp.mp4")
+               and pr["targets"]["flashvsr"]["name"].endswith("_FlashVSR1.1.mp4"),
+               "probe: ขนาดจริง → ขนาดปลายทางโดยประมาณ + ชื่อไฟล์ที่จะได้ ทุกสูตร")
+            async with s.post(f"{base}/api/upscale", json={"files": ["../../etc/passwd"], "upscale": "seedvr2"}) as r:
+                ok(r.status == 400, "Upscale Only กัน path traversal")
+            async with s.post(f"{base}/api/upscale", json={"files": [src_rel], "upscale": "off"}) as r:
+                ok(r.status == 400, "Upscale Only ต้องเลือกสูตรอัพสเกล")
+            fd = __import__("aiohttp").FormData()
+            fd.add_field("file", open(sample, "rb"), filename="my clip.mp4", content_type="video/mp4")
+            async with s.post(f"{base}/api/upscale/upload", data=fd) as r:
+                upl = await r.json()
+            ok(r.status == 200 and upl["file"] == "uploads/my_clip.mp4" and upl["size"] == [160, 96],
+               "อัปโหลด .mp4 จากเครื่องลง outputs/uploads/ (ไม่แปลงไฟล์)")
+            fake.freed, n0 = 0, len(fake.prompts)
+            async with s.post(f"{base}/api/upscale", json={"files": [src_rel, upl["file"]], "upscale": "seedvr2_flashvsr"}) as r:
+                uj = await r.json()
+            ok(uj["mode"] == "upscale" and uj["shots"] == 2, "ส่งงาน Upscale Only 2 ไฟล์")
+            uj = await wait_job(s, base, uj["id"])
+            new = list(fake.prompts.values())[n0:]
+            ok(uj["status"] == "done" and [kind(p) for p in new] == ["seedvr2", "seedvr2", "flashvsr", "flashvsr"],
+               f"Upscale Only ไม่เจนวิดีโอใหม่ อัพสเกลทีละขั้นทุกไฟล์ ({uj.get('error')})")
+            ok(fake.freed >= 4, f"ล้าง VRAM ก่อนและหลังทุกขั้น ({fake.freed} ครั้ง)")
+            names = [r["upscaled"]["filename"] for r in uj["results"]]
+            # ไฟล์นี้เคยอัพสเกลสูตรเดียวกันตอนเรนเดอร์แล้ว จึงได้ _v2 (ไม่ทับของเดิม)
+            ok(names[0] == src_rel[:-4] + "_UP-480p_SeedVR2-FlashVSR1.1_v2.mp4" and uj["results"][1]["upscaled"]["subfolder"] == ""
+               and names[1] == "my_clip_UP-480p_SeedVR2-FlashVSR1.1.mp4",
+               "ชื่อไฟล์ Upscale Only: {ชื่อเดิม}_UP-{ระดับ}_SeedVR2-FlashVSR1.1.mp4")
+            ok(os.path.exists(os.path.join(out, src_rel)) and os.path.exists(os.path.join(out, "uploads", "my_clip.mp4")),
+               "ไม่เขียนทับไฟล์ต้นฉบับ")
+            async with s.post(f"{base}/api/upscale", json={"files": [src_rel], "upscale": "seedvr2_flashvsr"}) as r:
+                uj2 = await wait_job(s, base, (await r.json())["id"])
+            ok(uj2["results"][0]["upscaled"]["filename"] == src_rel[:-4] + "_UP-480p_SeedVR2-FlashVSR1.1_v3.mp4",
+               "อัพสเกลซ้ำสูตรเดิม: ไม่ทับไฟล์เดิม (ต่อท้าย _v3)")
+            async with s.post(f"{base}/api/upscale", json={"files": [names[1]], "upscale": "ultrasharp"}) as r:
+                uj3 = await wait_job(s, base, (await r.json())["id"])
+            ok(uj3["results"][0]["upscaled"]["filename"] == "my_clip_UP-480p_SeedVR2-FlashVSR1.1_UP-4x_UltraSharp.mp4",
+               "อัพสเกลต่อจากไฟล์ที่มี tag แล้ว: ต่อ tag ใหม่ท้ายชื่อ")
+            async with s.get(f"{base}/api/state") as r:
+                us = {u["key"]: u for u in (await r.json())["upscalers"]}
+            ok(us["seedvr2_flashvsr"]["factor"] == 3.0 and us["seedvr2_flashvsr"]["tools"] == ["SeedVR2", "FlashVSR1.1"],
+               "api/state: ตัวคูณรวมและชื่อเครื่องมือของแต่ละสูตร")
 
             # ---------------- ComfyUI ยังไม่มีโหนด FlashVSR: ข้ามอย่างนุ่มนวล ใช้ไฟล์เดิม
             fake.missing_nodes = {"AILab_FlashVSR"}

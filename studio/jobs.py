@@ -17,6 +17,7 @@ import time
 import uuid
 from datetime import datetime
 
+import naming
 import notify
 import workflow_builder as wb
 from comfy_client import ComfyError
@@ -117,6 +118,39 @@ class JobManager:
         self.jobs[jid] = job
         self.order.append(jid)
         self._log(job, f"รับงานแล้ว ({job['shots']} {'ภาพ' if job['mode'] == 'image' else 'ช็อต'}) รอคิว")
+        self.queue.put_nowait(jid)
+        self.save()
+        return job
+
+    def submit_upscale(self, request: dict) -> dict:
+        """✨ Upscale Video Only: อัพสเกลไฟล์ .mp4 ที่มีอยู่ใน outputs/ โดยไม่เจนใหม่
+        request = {"files": ["clip.mp4", "uploads/x.mp4"], "upscale": "seedvr2_flashvsr", "name": "..."}"""
+        reg = self.ctx.registry()
+        key = request.get("upscale") or ""
+        up = reg.get("upscalers", {}).get(key)
+        if not up or not (up.get("workflow") or up.get("chain")):
+            raise ValueError("เลือกสูตรอัพสเกลก่อน")
+        files = []
+        root = os.path.realpath(self.ctx.output_dir)
+        for f in request.get("files") or []:
+            p = os.path.realpath(os.path.join(root, str(f)))
+            if not p.startswith(root + os.sep) or not os.path.isfile(p) or not p.lower().endswith((".mp4", ".mov", ".webm", ".mkv")):
+                raise ValueError(f"ไม่พบไฟล์วิดีโอ outputs/{f}")
+            files.append(os.path.relpath(p, root).replace(os.sep, "/"))
+        if not files:
+            raise ValueError("ยังไม่ได้เลือกไฟล์วิดีโอ")
+        files = list(dict.fromkeys(files))[:50]
+        jid = uuid.uuid4().hex[:8]
+        name = re.sub(r"[^\w\-]+", "_", request.get("name") or "upscale").strip("_") or "upscale"
+        req = {"kind": "upscale", "files": files, "upscale": key, "name": name,
+               "seed": request.get("seed") or random.randint(1, 2**31), "preset": f"upscale:{key}"}
+        job = {"id": jid, "name": f"{name}_{datetime.now().strftime('%Y%m%d_%H%M%S')}", "request": req,
+               "mode": "upscale", "preset_label": f"Upscale · {up['label']}", "status": "queued", "progress": 0.0,
+               "shot": 0, "shots": len(files), "detail": "", "log": [], "results": [], "full": None, "error": None,
+               "created_at": time.time(), "finished_at": None}
+        self.jobs[jid] = job
+        self.order.append(jid)
+        self._log(job, f"รับงานอัพสเกล {len(files)} ไฟล์ ({up['label']}) รอคิว")
         self.queue.put_nowait(jid)
         self.save()
         return job
@@ -224,6 +258,8 @@ class JobManager:
         return f"{sub + '/' if sub else ''}{item['filename']} [{item.get('type', 'output')}]"
 
     async def _run(self, job: dict):
+        if job.get("mode") == "upscale":
+            return await self._run_upscale_only(job)
         req = job["request"]
         reg = self.ctx.registry()
         preset = reg["presets"][req["preset"]]
@@ -297,7 +333,8 @@ class JobManager:
             if not saved:
                 job["shot_states"][i] = "error"
                 raise ComfyError(f"{label}: ComfyUI ไม่ได้ส่งไฟล์ผลลัพธ์กลับมา")
-            self._log(job, f"{label}: 💾 บันทึกแล้ว outputs/{saved['filename']}")
+            saved = await self._name_render(job, saved, n, len(shots))
+            self._log(job, f"{label}: 💾 บันทึกแล้ว outputs/{self._rel(saved)}")
             lf = self._first(outputs, wb.find(prompt, "RMB:last_frame", False))
             prev_last = self._annotated(lf) if lf else None
             result = {"shot": n, "file": saved, "upscaled": None, "last_frame": prev_last, "seed": seed}
@@ -321,7 +358,69 @@ class JobManager:
             finals = [r["file"] for r, *_ in results]
 
         if mode != "image" and len(finals) > 1 and req.get("concat", True):
-            await self._concat(job, finals, f"{job['name']}_FULL.mp4")
+            tools = self._tools_of(results, stages) if finals[0] is not results[0][0]["file"] else None
+            await self._concat(job, finals, f"{job['name']}_FULL.mp4", tools)
+
+    async def _run_upscale_only(self, job: dict):
+        req = job["request"]
+        stages = self._upscale_stages(self.ctx.registry(), req["upscale"])
+        files = req["files"]
+        job["shot_states"] = ["upscale"] * len(files)
+        results = []
+        for i, rel in enumerate(files):
+            sub, fn = os.path.split(rel)
+            item = {"filename": fn, "subfolder": sub, "type": "output"}
+            size = await asyncio.to_thread(naming.probe, self._path(item))
+            result = {"shot": i + 1, "file": item, "upscaled": None, "last_frame": None, "seed": int(req["seed"]),
+                      "source_size": list(size) if size else None}
+            job["results"].append(result)
+            results.append((result, f"ไฟล์ {i + 1}/{len(files)} ({fn})", "", int(req["seed"])))
+            self._log(job, f"ไฟล์ {i + 1}: outputs/{rel}" + (f" · {size[0]}×{size[1]}" if size else ""))
+        total = len(files) * len(stages)
+        await self._upscale(job, stages, results, 0, total)
+        ok = [r for r, *_ in results if r["upscaled"]]
+        if not ok:
+            raise ComfyError("อัพสเกลไม่สำเร็จสักไฟล์ ดูสาเหตุใน log")
+        if len(ok) < len(results):
+            self._log(job, f"⚠️ อัพสเกลสำเร็จ {len(ok)}/{len(results)} ไฟล์")
+
+    # ------------------------------------------------------------ Smart Output Naming
+    @staticmethod
+    def _rel(item: dict) -> str:
+        return "/".join(x for x in (item.get("subfolder"), item["filename"]) if x)
+
+    def _path(self, item: dict) -> str:
+        return os.path.join(self.ctx.output_dir, item.get("subfolder") or "", item["filename"])
+
+    async def _name_render(self, job: dict, item: dict, shot: int, n_shots: int) -> dict:
+        """ไฟล์เรนเดอร์ครั้งแรก: {ชื่องาน}_{เวลา}[_sNN]_{W}x{H}.ext (ขนาดจริงจาก ffprobe)"""
+        if item.get("type", "output") != "output":
+            return item
+        size = await asyncio.to_thread(naming.probe, self._path(item))
+        ext = os.path.splitext(item["filename"])[1] or ".mp4"
+        return await asyncio.to_thread(naming.rename_output, self.ctx.output_dir, item,
+                                       naming.render_name(job["name"], shot, n_shots, size, ext))
+
+    @staticmethod
+    def _stage_tag(st: dict) -> str:
+        return str(st["cfg"].get("tag") or st["key"])
+
+    @staticmethod
+    def _fixed_level(tools: list[str] | None) -> str | None:
+        # 4x-UltraSharp ตั้งชื่อตามตัวคูณของโมเดล (UP-4x) ตามที่ใช้กันทั่วไป
+        return "4x" if tools == ["UltraSharp"] else None
+
+    def _tools_of(self, results: list, stages: list[dict]) -> list[str] | None:
+        done = results[0][0].get("stages") or []
+        tags = [self._stage_tag(st) for st in stages if st["key"] in done]
+        return tags or None
+
+    async def _name_upscaled(self, source: dict, item: dict, stages_so_far: list[dict]) -> dict:
+        """ไฟล์อัพสเกล: {ชื่อไฟล์ต้นฉบับ}_UP-{ระดับจริง}_{เครื่องมือ[-เครื่องมือ]}.mp4 ไม่เขียนทับไฟล์เดิม"""
+        tools = [self._stage_tag(st) for st in stages_so_far]
+        size = await asyncio.to_thread(naming.probe, self._path(item))
+        name = naming.upscaled_name(source["filename"], size, tools, ".mp4", self._fixed_level(tools))
+        return await asyncio.to_thread(naming.rename_output, self.ctx.output_dir, item, name)
 
     def _upscale_stages(self, reg: dict, key: str) -> list[dict]:
         """แปลงตัวเลือก Post-Upscale เป็นรายการรอบ [{key, cfg, wf}] (ตัวเดียว = 1 รอบ, chain = หลายรอบ)"""
@@ -369,7 +468,7 @@ class JobManager:
                 src = result["upscaled"] or result["file"]
                 ulabel = f"{label} · อัพสเกล {tag}{key}"
                 up = wb.build_upscale(st["wf"], cfg, video_file=self._annotated(src), seed=seed,
-                                      filename_prefix=f"{prefix}_{key}")
+                                      filename_prefix=f"{prefix or 'RMB_up_' + job['id']}_{key}")
                 try:
                     up_out = await self._run_prompt(job, up, done - 1, total, ulabel)
                 except ComfyError as e:
@@ -381,17 +480,23 @@ class JobManager:
                     continue
                 up_saved = self._first(up_out, wb.find(up, "RMB:save"))
                 if up_saved:
-                    result["upscaled"] = up_saved
                     result.setdefault("stages", []).append(key)
-                    self._log(job, f"{ulabel}: 💾 บันทึกแล้ว outputs/{up_saved['filename']}")
+                    up_saved = await self._name_upscaled(result["file"], up_saved,
+                                                         [x for x in stages if x["key"] in result["stages"]])
+                    result["upscaled"] = up_saved
+                    if len(stages) > 1:
+                        result.setdefault("stage_files", []).append(up_saved)
+                    self._log(job, f"{ulabel}: 💾 บันทึกแล้ว outputs/{self._rel(up_saved)}")
                 job["progress"] = round(100 * done / total, 1)
                 self.save()
+            # ล้าง VRAM หลังจบแต่ละรอบด้วย (รันหลายไฟล์ต่อเนื่อง/งานถัดไปไม่ค้างโมเดลอัพสเกลไว้)
+            await self.ctx.comfy.free()
         for result, *_ in results:
             result.pop("_up_failed", None)
             job["shot_states"][result["shot"] - 1] = "done"
         self.save()
 
-    async def _concat(self, job: dict, items: list[dict], name: str):
+    async def _concat(self, job: dict, items: list[dict], name: str, tools: list[str] | None = None):
         """ต่อทุกช็อตเป็นไฟล์เดียว: เขียนลงดิสก์ Colab ก่อนแล้วค่อยย้ายเข้า Drive (ไม่ทิ้งไฟล์ครึ่ง ๆ ไว้บน Drive ถ้าล้ม)
         และลบไฟล์ชั่วคราวทุกครั้ง"""
         paths = [os.path.join(self.ctx.output_dir, it.get("subfolder") or "", it["filename"]) for it in items]
@@ -412,7 +517,14 @@ class JobManager:
             if proc.returncode != 0:
                 self._log(job, f"⚠️ ต่อไฟล์ไม่สำเร็จ (แต่ละช็อตยังอยู่ครบ): {err.decode()[-300:]}")
                 return
+            size = await asyncio.to_thread(naming.probe, part)
+            stem = os.path.splitext(name)[0]
+            if size:
+                name = (stem + naming.up_tag(*size, tools, self._fixed_level(tools)) if tools
+                        else f"{stem}_{size[0]}x{size[1]}") + ".mp4"
+            dst = await asyncio.to_thread(naming.unique, os.path.join(self.ctx.output_dir, name))
             await asyncio.to_thread(shutil.move, part, dst)
+            name = os.path.basename(dst)
             job["full"] = {"filename": name, "subfolder": "", "type": "output"}
             self._log(job, f"💾 บันทึกแล้ว outputs/{name}")
         finally:

@@ -923,11 +923,12 @@ async function loadHistoryStrip() {
     const url = outUrl(f), img = /\.(png|jpe?g|webp)$/i.test(f.filename);
     const media = img ? `<img loading="lazy" src="${url}" alt="">` : `<video preload="metadata" muted src="${url}#t=0.4"></video>`;
     return `<div class="hcard" data-id="${j.id}" data-url="${url}" data-f="${esc(JSON.stringify(f))}" title="${esc(j.name)} · ${esc(j.preset_label)}">${media}
-      <div class="hb"><span class="${j.status === "done" ? "" : "st-err"}">${esc(j.name.replace(/_\d{8}_\d{6}$/, ""))}</span><button class="reuse" title="ดึง Prompt, Seed, Aspect และภาพอ้างอิงของงานนี้กลับมา">♻ ดึงค่าเดิม</button></div></div>`;
+      <div class="hb"><span class="${j.status === "done" ? "" : "st-err"}">${esc(j.name.replace(/_\d{8}_\d{6}$/, ""))}</span>${img ? "" : `<button class="upx" title="✨ อัพสเกลวิดีโอนี้ (เลือกสูตรได้ ไม่ต้องเจนใหม่)">✨</button>`}${j.mode === "upscale" ? "" : `<button class="reuse" title="♻ ดึง Prompt, Seed, Aspect และภาพอ้างอิงของงานนี้กลับมา">${img ? "♻ ดึงค่าเดิม" : "♻"}</button>`}</div></div>`;
   }).join("");
   $$("#histStrip .hcard").forEach((c) => {
     c.onclick = (e) => {
       if (e.target.closest(".reuse")) return reuseJob(c.dataset.id);
+      if (e.target.closest(".upx")) { const f = JSON.parse(c.dataset.f); return RMB.openUpscale?.([[f.subfolder, f.filename].filter(Boolean).join("/")]); }
       showResult(JSON.parse(c.dataset.f));
     };
   });
