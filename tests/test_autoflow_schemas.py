@@ -1,0 +1,204 @@
+"""ทดสอบ Schema ของ RMB AutoFlow เฟส 1 (docs/autoflow/)
+
+    python tests/test_autoflow_schemas.py
+
+ตรวจว่า: schema ทุกไฟล์ถูกต้องตาม Draft 2020-12, ไฟล์ตัวอย่างผ่านทั้งหมด,
+และไฟล์ที่ผิดกติกาสำคัญถูกจับได้ (ทั้งระดับ schema และกติกาข้ามไฟล์)
+"""
+import copy
+import glob
+import json
+import os
+import shutil
+import sys
+import tempfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+AF = os.path.join(ROOT, "docs", "autoflow")
+sys.path.insert(0, os.path.join(AF, "tools"))
+import validate_autoflow as va  # noqa: E402
+from jsonschema import Draft202012Validator  # noqa: E402
+
+N = 0
+EX = os.path.join(AF, "examples")
+MV = os.path.join(EX, "Projects", "20261215_RainyBangkok")
+DR = os.path.join(EX, "Projects", "20261216_LastTrainHome")
+
+
+def ok(cond, msg):
+    global N
+    assert cond, msg
+    N += 1
+    print("✓", msg)
+
+
+def load(p):
+    with open(p, encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def errors_of(doc, where="test"):
+    return va.validate_document(doc, where).errors
+
+
+def expect_error(doc, needle, msg):
+    errs = errors_of(doc)
+    ok(any(needle in e for e in errs), f"{msg} (คาดว่าเจอ '{needle}')" + ("" if errs else " -> ไม่มี error"))
+
+
+def main():
+    # ---------- schema ถูกต้อง
+    for p in sorted(glob.glob(os.path.join(AF, "schemas", "*.schema.json"))):
+        Draft202012Validator.check_schema(load(p))
+        ok(True, f"schema ถูกต้อง: {os.path.basename(p)}")
+
+    # ---------- ตัวอย่างผ่านทั้งหมด
+    rep = va.validate_path(EX)
+    for e in rep.errors:
+        print("  ", e)
+    ok(not rep.errors, "ไฟล์ตัวอย่างทั้งหมดผ่าน (ERROR 0)")
+    ok(not rep.warnings, "ไฟล์ตัวอย่างไม่มี WARN")
+    ok(len(load(os.path.join(MV, "02_Storyboard", "storyboard.json"))["shots"]) == 20, "MV ตัวอย่างมี 20 ช็อต (2 นาที)")
+    ok(len(load(os.path.join(DR, "02_Storyboard", "storyboard.json"))["shots"]) == 20, "ละครตัวอย่างมี 20 ช็อต")
+
+    sb = load(os.path.join(MV, "02_Storyboard", "storyboard.json"))
+    m = load(os.path.join(MV, "manifest.json"))
+    am = load(os.path.join(MV, "02_Storyboard", "audio_map.json"))
+    q = load(os.path.join(EX, "_System", "active_queue.json"))
+    tk = load(glob.glob(os.path.join(EX, "00_Inbox", "*rmb_music_button*.ticket.json"))[0])
+
+    # ---------- storyboard: กติกา VOCAL / B-ROLL / แท็ก
+    x = copy.deepcopy(sb)
+    x["shots"][0]["prompt_en"] += " Sound: <Audio 1>."
+    expect_error(x, "[schema] shots/0", "B-ROLL ห้ามมี <Audio 1> ใน prompt")
+    x = copy.deepcopy(sb)
+    x["shots"][2]["audio_ref"] = None
+    expect_error(x, "[schema] shots/2", "VOCAL ต้องมี audio_ref = <Audio 1>")
+    x = copy.deepcopy(sb)
+    x["shots"][2]["refs"]["picture_2"] = "obj_red_umbrella"
+    expect_error(x, "prompt_en ไม่มี <Picture 2>", "ใส่ ref แต่ไม่ใส่แท็กใน prompt")
+    x = copy.deepcopy(sb)
+    x["shots"][0]["refs"]["picture_1"] = "obj_red_umbrella"
+    expect_error(x, "[schema] shots/0/refs/picture_1", "ช่อง Picture 1 ต้องเป็นตัวละคร (char_)")
+    x = copy.deepcopy(sb)
+    x["shots"][5]["start_s"] += 0.5
+    expect_error(x, "start_s ต้องเท่ากับ end_s ของช็อตก่อนหน้า", "ช็อตต้องต่อกันพอดี")
+    x = copy.deepcopy(sb)
+    x["shots"][3]["render_seconds"] = 8
+    expect_error(x, "render_seconds", "ตัวร่างต้อง 6 วินาทีเท่านั้น")
+    x = copy.deepcopy(sb)
+    x["shots"][3]["end_s"] += 1.0
+    x["shots"][3]["duration_s"] += 1.0
+    expect_error(x, "duration_s", "ช็อตยาวเกิน 6.5 วินาทีไม่ได้")
+    x = copy.deepcopy(sb)
+    x["references"][0]["tag"] = "<Picture 3>"
+    expect_error(x, "[schema] references/0", "Character ต้องเป็น <Picture 1>")
+    x = copy.deepcopy(sb)
+    x["continuity_report"] = None
+    expect_error(x, "continuity_report", "ส่ง Gate 1 ต้องมีรายงานความต่อเนื่อง")
+    x = copy.deepcopy(sb)
+    x["mode"] = "drama"
+    expect_error(x, "[schema] audio/source", "drama ต้องใช้ voiceover_tts")
+
+    # ---------- audio_map
+    x = copy.deepcopy(am)
+    x["chunks"][3]["end_s"] += 0.3
+    x["chunks"][3]["duration_s"] = round(x["chunks"][3]["duration_s"] + 0.3, 2)
+    expect_error(x, "ต้องต่อจาก chunk ก่อนหน้าพอดี", "chunk ห้ามมีช่องว่าง/ซ้อน")
+    x = copy.deepcopy(am)
+    x["chunks"][1]["path"] = "04_Chunks/audio_6s/S09.wav"
+    expect_error(x, "path ต้องเป็น", "ชื่อไฟล์ chunk ต้องตรง shot_id")
+
+    # ---------- manifest
+    x = copy.deepcopy(m)
+    x["settings"]["draft"]["width"], x["settings"]["draft"]["height"] = 1280, 720
+    expect_error(x, "[schema] settings/draft", "ตัวร่างต้อง 864x480 หรือ 480x864")
+    x = copy.deepcopy(m)
+    x["settings"]["draft"]["free_vram_after_each_shot"] = False
+    expect_error(x, "free_vram_after_each_shot", "ต้องบังคับล้าง VRAM ทุกช็อต")
+    x = copy.deepcopy(m)
+    x["settings"]["upscale"]["tool_tag"] = "SeedVR2"
+    expect_error(x, "[schema] settings/upscale", "recipe flashvsr ต้องใช้ tag FlashVSR1.1")
+    x = copy.deepcopy(m)
+    x["shots"][0]["draft"]["vram_freed"] = False
+    expect_error(x, "[schema] shots/0", "ช็อตที่ review แล้วต้อง vram_freed = true")
+    x = copy.deepcopy(m)
+    x["shots"][5]["status"] = "done"
+    expect_error(x, "done ต้องมีไฟล์อัพสเกล", "done ต้องมีไฟล์อัพสเกล")
+    x = copy.deepcopy(m)
+    s = x["shots"][6]
+    s["status"] = "done"
+    s["upscale"].update({"path": "06_Final/upscaled_6s/S07_a1_864x480_UP-1080p_SeedVR2.mp4", "source_draft_attempt": 1,
+                         "probe": dict(s["draft"]["probe"], width=1728, height=960), "vram_freed": True})
+    x["stats"]["by_status"]["review"] -= 1
+    x["stats"]["by_status"]["done"] += 1
+    expect_error(x, "Smart Output Naming", "ชื่อไฟล์อัพสเกลต้องตรงเครื่องมือจริง")
+    x = copy.deepcopy(m)
+    x["stats"]["by_status"]["review"] += 1
+    expect_error(x, "stats.by_status", "ตัวเลขสรุปต้องตรงกับ shots")
+    x = copy.deepcopy(m)
+    x["shots"][3]["draft"]["seed"] = x["shots"][3]["draft"]["seed_history"][0]
+    expect_error(x, "seed_history", "retry ห้ามใช้ seed เดิม")
+    x = copy.deepcopy(m)
+    x["shots"][10]["review"]["grid_cell"] = 5
+    expect_error(x, "ตาราง 3x3", "ตำแหน่งในตาราง 3x3 ต้องตรงเลขช็อต")
+    x = copy.deepcopy(m)
+    x["grids"][0]["bytes"] = 600000
+    expect_error(x, "[schema] grids/0/bytes", "ภาพตาราง LINE ต้องไม่เกิน 500KB")
+    x = copy.deepcopy(m)
+    x["stage"] = "upscaling"
+    expect_error(x, "stage_history", "stage ต้องตรงกับประวัติล่าสุด")
+
+    # ---------- กติกาข้ามไฟล์: แก้ storyboard หลังอนุมัติ
+    tmp = tempfile.mkdtemp(prefix="rmb_af_")
+    try:
+        dst = os.path.join(tmp, os.path.basename(MV))
+        shutil.copytree(MV, dst)
+        p = os.path.join(dst, "02_Storyboard", "storyboard.json")
+        d = load(p)
+        d["shots"][0]["summary_th"] = "แก้หลังอนุมัติ"
+        with open(p, "w", encoding="utf-8") as fh:
+            json.dump(d, fh, ensure_ascii=False, indent=2)
+        errs = va.validate_path(dst).errors
+        ok(any("ถูกแก้หลังผ่าน Gate" in e for e in errs), "จับได้เมื่อ storyboard ถูกแก้หลังผ่าน Gate 1")
+        os.rename(dst, os.path.join(tmp, "20261215_Wrong"))
+        errs = va.validate_path(os.path.join(tmp, "20261215_Wrong")).errors
+        ok(any("ชื่อโฟลเดอร์" in e for e in errs), "project_id ต้องตรงชื่อโฟลเดอร์")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+    # ---------- queue
+    x = copy.deepcopy(q)
+    x["jobs"][0]["lease"] = None
+    expect_error(x, "[schema] jobs/0", "งาน running ต้องมี lease")
+    x = copy.deepcopy(q)
+    x["workers"][0]["current_job_id"] = "J20261215-0008"
+    expect_error(x, "ที่ตัวเองไม่ได้จอง", "worker ทำงานที่ไม่ได้จองไม่ได้")
+    x = copy.deepcopy(q)
+    x["jobs"][1]["kind"] = "upscale"
+    expect_error(x, "[schema] jobs/1", "งาน upscale ต้องระบุ upscale_recipe")
+    x = copy.deepcopy(q)
+    x["history"].append(copy.deepcopy(x["jobs"][1]))
+    expect_error(x, "job_id ซ้ำ", "job_id ห้ามซ้ำ")
+
+    # ---------- ticket
+    x = copy.deepcopy(tk)
+    x["request"]["mode"] = "short"
+    expect_error(x, "[schema] request/mode", "ปุ่ม RMB Music ต้องเป็นโหมด mv")
+    x = copy.deepcopy(tk)
+    x["action"] = "storyboard_ready"
+    expect_error(x, "[schema]", "storyboard_ready ต้องมี project_id และมาจาก claude_desktop")
+
+    # ---------- config ของ Claude Desktop เป็น JSON ถูกต้อง
+    for p in glob.glob(os.path.join(AF, "claude_desktop", "*.json")):
+        cfg = load(p)
+        srv = cfg["mcpServers"]["rmb-autoflow-drive"]
+        ok("@modelcontextprotocol/server-filesystem@2.4.3" in srv["args"], f"{os.path.basename(p)} ใช้ filesystem MCP ที่ปักเวอร์ชัน")
+        ok(any(a.endswith("RMB_AutoFlow") for a in srv["args"]), f"{os.path.basename(p)} ชี้โฟลเดอร์ RMB_AutoFlow")
+        ok(any("_System" in a for a in srv["args"]), f"{os.path.basename(p)} กัน _System เป็น read-only")
+
+    print(f"ALL OK ({N})")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,19 @@
+{
+  "mcpServers": {
+    "rmb-autoflow-drive": {
+      "command": "cmd",
+      "args": [
+        "/c",
+        "npx",
+        "-y",
+        "@modelcontextprotocol/server-filesystem@2.4.3",
+        "--read-only-dir",
+        "G:\\My Drive\\RMB_AutoFlow\\_System",
+        "G:\\My Drive\\RMB_AutoFlow"
+      ],
+      "env": {
+        "NODE_NO_WARNINGS": "1"
+      }
+    }
+  }
+}

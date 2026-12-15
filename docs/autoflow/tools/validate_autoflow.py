@@ -1,0 +1,527 @@
+"""ตรวจไฟล์ JSON ของ RMB AutoFlow ทั้งตาม JSON Schema และกติกาข้ามไฟล์ที่ Schema ตรวจเองไม่ได้
+
+ใช้ได้ทั้งบน Intel NUC (Windows), Colab และเครื่องพัฒนา ต้องมี Python 3.9+ และ jsonschema 4.x
+
+    python validate_autoflow.py <ไฟล์ .json | โฟลเดอร์โปรเจกต์ | โฟลเดอร์ RMB_AutoFlow> [...]
+
+ตัวอย่าง
+    python validate_autoflow.py "G:\\My Drive\\RMB_AutoFlow"
+    python validate_autoflow.py "G:\\My Drive\\RMB_AutoFlow\\Projects\\20261215_RainyBangkok"
+    python validate_autoflow.py storyboard.json
+
+ผลลัพธ์: บรรทัด ERROR (ผิดกติกา ต้องแก้) และ WARN (ควรตรวจ) จบด้วยสรุป
+exit code 0 = ไม่มี ERROR, 1 = มี ERROR, 2 = ใช้งานผิด
+
+ฟังก์ชัน validate_path() / validate_document() import ไปใช้ในโค้ดอื่นได้ (เช่น nuc_worker.py ตรวจไฟล์ก่อนรับงาน)
+"""
+from __future__ import annotations
+
+import glob
+import hashlib
+import json
+import math
+import os
+import re
+import sys
+
+try:
+    from jsonschema import Draft202012Validator, FormatChecker
+except ImportError:  # pragma: no cover
+    sys.stderr.write("ต้องติดตั้ง jsonschema ก่อน: pip install \"jsonschema>=4.18\"\n")
+    sys.exit(2)
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SCHEMA_DIR = os.path.join(os.path.dirname(HERE), "schemas")
+SCHEMA_FILES = {
+    "rmb-autoflow/manifest@1": "manifest.schema.json",
+    "rmb-autoflow/active_queue@1": "active_queue.schema.json",
+    "rmb-autoflow/storyboard@1": "storyboard.schema.json",
+    "rmb-autoflow/audio_map@1": "audio_map.schema.json",
+    "rmb-autoflow/inbox_ticket@1": "inbox_ticket.schema.json",
+}
+TOL = 0.011          # วินาที: ความคลาดเคลื่อนที่ยอมรับของเวลา (ปัดทศนิยม 2 ตำแหน่ง)
+DRAFT_MAX_S = 158 / 24  # 6.583 วินาที = ความยาวตัวร่าง 158 เฟรมที่ 24 fps
+SHOT_STATUSES = ["pending_draft", "rendering_draft", "review", "pending_upscale", "upscaling", "done", "failed"]
+TAG_RE = re.compile(r"<Picture ([1-9])>")
+_validators: dict[str, Draft202012Validator] = {}
+
+
+class Report:
+    def __init__(self) -> None:
+        self.errors: list[str] = []
+        self.warnings: list[str] = []
+
+    def err(self, where: str, msg: str) -> None:
+        self.errors.append(f"{where}: {msg}")
+
+    def warn(self, where: str, msg: str) -> None:
+        self.warnings.append(f"{where}: {msg}")
+
+    def extend(self, other: "Report") -> None:
+        self.errors += other.errors
+        self.warnings += other.warnings
+
+
+# ----------------------------------------------------------------- helpers
+def load_json(path: str):
+    with open(path, "r", encoding="utf-8-sig") as fh:
+        return json.load(fh)
+
+
+def sha256_file(path: str) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for block in iter(lambda: fh.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def validator_for(schema_id: str) -> Draft202012Validator:
+    if schema_id not in _validators:
+        schema = load_json(os.path.join(SCHEMA_DIR, SCHEMA_FILES[schema_id]))
+        Draft202012Validator.check_schema(schema)
+        _validators[schema_id] = Draft202012Validator(schema, format_checker=FormatChecker())
+    return _validators[schema_id]
+
+
+def shot_num(shot_id: str) -> int:
+    return int(shot_id[1:])
+
+
+def near(a: float, b: float, tol: float = TOL) -> bool:
+    return abs(a - b) <= tol
+
+
+# ----------------------------------------------------------------- schema check
+def validate_document(doc, where: str) -> Report:
+    """ตรวจตาม JSON Schema (เลือก schema จากช่อง "schema") แล้วตรวจกติกาภายในไฟล์"""
+    rep = Report()
+    if not isinstance(doc, dict) or doc.get("schema") not in SCHEMA_FILES:
+        rep.err(where, f"ไม่รู้จักชนิดไฟล์ (ช่อง schema = {doc.get('schema') if isinstance(doc, dict) else None!r})")
+        return rep
+    sid = doc["schema"]
+    for e in sorted(validator_for(sid).iter_errors(doc), key=lambda e: list(e.absolute_path)):
+        loc = "/".join(str(p) for p in e.absolute_path) or "(root)"
+        rep.err(where, f"[schema] {loc}: {e.message[:300]}")
+    if rep.errors:
+        return rep  # กติกาข้ามช่องต้องการโครงสร้างที่ถูกต้องก่อน
+    {"rmb-autoflow/manifest@1": check_manifest,
+     "rmb-autoflow/active_queue@1": check_queue,
+     "rmb-autoflow/storyboard@1": check_storyboard,
+     "rmb-autoflow/audio_map@1": check_audio_map,
+     "rmb-autoflow/inbox_ticket@1": check_ticket}[sid](doc, where, rep)
+    return rep
+
+
+# ----------------------------------------------------------------- storyboard
+def check_storyboard(sb: dict, where: str, rep: Report) -> None:
+    shots = sb["shots"]
+    ids = [s["shot_id"] for s in shots]
+    if len(set(ids)) != len(ids):
+        rep.err(where, "shot_id ซ้ำกัน")
+    for n, s in enumerate(shots, start=1):
+        w = f"{where} {s['shot_id']}"
+        if s["index"] != n or shot_num(s["shot_id"]) != n:
+            rep.err(w, f"index/shot_id ต้องเรียงต่อกันเริ่มที่ 1 (คาดว่า S{n:02d})")
+        if not near(s["end_s"] - s["start_s"], s["duration_s"]):
+            rep.err(w, f"duration_s ({s['duration_s']}) != end_s - start_s ({s['end_s'] - s['start_s']:.3f})")
+        if s["duration_s"] > DRAFT_MAX_S:
+            rep.err(w, f"ยาวเกินตัวร่าง 158 เฟรม ({DRAFT_MAX_S:.3f} วินาที)")
+        if n > 1 and not near(shots[n - 2]["end_s"], s["start_s"]):
+            rep.err(w, f"start_s ต้องเท่ากับ end_s ของช็อตก่อนหน้า ({shots[n - 2]['end_s']})")
+        if n == 1 and not near(s["start_s"], 0):
+            rep.err(w, "ช็อตแรกต้องเริ่มที่ 0")
+        # แท็กใน prompt ต้องตรงกับ refs
+        used = set(TAG_RE.findall(s["prompt_en"]))
+        for slot in ("1", "2", "3"):
+            has_ref = s["refs"][f"picture_{slot}"] is not None
+            if has_ref and slot not in used:
+                rep.err(w, f"refs.picture_{slot} มีค่า แต่ prompt_en ไม่มี <Picture {slot}>")
+            if not has_ref and slot in used:
+                rep.err(w, f"prompt_en ใช้ <Picture {slot}> แต่ refs.picture_{slot} เป็น null")
+        extra = used - {"1", "2", "3"}
+        if extra:
+            rep.err(w, f"AutoFlow ใช้ได้แค่ <Picture 1-3> (เจอ {sorted(extra)})")
+        words = len(s["prompt_en"].split())
+        if words > 120:
+            rep.warn(w, f"prompt_en ยาว {words} คำ (แนะนำไม่เกิน 120)")
+        if s["dialogue"]:
+            d = s["dialogue"]
+            if d["speaker_ref"] != s["refs"]["picture_1"]:
+                rep.err(w, "dialogue.speaker_ref ต้องเป็นตัวละครเดียวกับ refs.picture_1 (ลิปซิงก์ทำได้ทีละคน)")
+            if d["est_seconds"] > s["duration_s"] - 0.3:
+                rep.warn(w, "บทพูดอาจยาวเกินช็อต (ควรเหลือเวลาอย่างน้อย 0.3 วินาที)")
+        carry = s["continuity"]["carry_over_from"]
+        if carry and (carry not in ids or shot_num(carry) >= n):
+            rep.err(w, f"continuity.carry_over_from ({carry}) ต้องเป็นช็อตก่อนหน้า")
+    # references / characters
+    refs = {r["ref_id"]: r for r in sb["references"]}
+    if len(refs) != len(sb["references"]):
+        rep.err(where, "references มี ref_id ซ้ำ")
+    for c in sb["characters"]:
+        if c["ref_id"] not in refs:
+            rep.err(where, f"ตัวละคร {c['ref_id']} ไม่มีใน references")
+        if sb["mode"] == "drama" and c["voice"] is None:
+            rep.warn(where, f"โหมด drama แต่ตัวละคร {c['ref_id']} ไม่มี voice")
+    char_ids = {c["ref_id"] for c in sb["characters"]}
+    used_refs = set()
+    for s in shots:
+        for slot, rid in s["refs"].items():
+            if rid is None:
+                continue
+            used_refs.add(rid)
+            if rid not in refs:
+                rep.err(f"{where} {s['shot_id']}", f"refs.{slot} = {rid} ไม่มีใน references")
+        if s["dialogue"] and s["dialogue"]["speaker_ref"] not in char_ids:
+            rep.err(f"{where} {s['shot_id']}", "dialogue.speaker_ref ไม่มีใน characters")
+    for rid in refs:
+        if rid not in used_refs:
+            rep.warn(where, f"reference {rid} ไม่ได้ถูกใช้ในช็อตใดเลย")
+    # sections
+    sec_ids = [x["section_id"] for x in sb["sections"]]
+    covered = []
+    for sec in sb["sections"]:
+        covered += sec["shot_ids"]
+    if sorted(covered) != sorted(ids):
+        rep.err(where, "sections[].shot_ids ต้องครอบคลุมทุกช็อตพอดี ไม่ขาดไม่ซ้ำ")
+    for s in shots:
+        if s["section_id"] not in sec_ids:
+            rep.err(f"{where} {s['shot_id']}", f"section_id {s['section_id']} ไม่มีใน sections")
+        else:
+            sec = sb["sections"][sec_ids.index(s["section_id"])]
+            if s["shot_id"] not in sec["shot_ids"]:
+                rep.err(f"{where} {s['shot_id']}", f"ไม่อยู่ใน sections[{s['section_id']}].shot_ids")
+    # ความยาวรวม
+    total = shots[-1]["end_s"] if shots else 0
+    if sb["audio"]["master_duration_s"] is not None and not near(total, sb["audio"]["master_duration_s"], 0.05):
+        rep.err(where, f"ช็อตรวม {total:.2f} วินาที ไม่เท่าความยาวเสียงมาสเตอร์ {sb['audio']['master_duration_s']}")
+    if not 120 - 6 <= total <= 300 + 6:
+        rep.warn(where, f"ความยาวรวม {total:.1f} วินาที อยู่นอกเป้าหมาย 2-5 นาที")
+    # รายงานและ change log
+    cr = sb["continuity_report"]
+    if cr:
+        if cr["storyboard_revision"] != sb["revision"]:
+            rep.warn(where, "continuity_report ตรวจ revision เก่า ควรตรวจใหม่")
+        blockers = [i for i in cr["issues"] if i["severity"] == "blocker" and not i["resolved"]]
+        if blockers and sb["status"] in ("ready_for_review", "approved"):
+            rep.err(where, f"มีปัญหาระดับ blocker ที่ยังไม่แก้ {len(blockers)} ข้อ")
+        for issue in cr["issues"]:
+            for x in issue["shot_ids"]:
+                if x not in ids:
+                    rep.err(where, f"continuity_report อ้างถึงช็อต {x} ที่ไม่มี")
+    revs = [c["revision"] for c in sb["change_log"]]
+    if revs != sorted(revs) or revs[-1] != sb["revision"]:
+        rep.err(where, "change_log ต้องเรียง revision และรายการสุดท้ายต้องเท่ากับ revision ปัจจุบัน")
+
+
+# ----------------------------------------------------------------- audio map
+def check_audio_map(am: dict, where: str, rep: Report) -> None:
+    ch = am["chunks"]
+    dur = am["source"]["duration_s"]
+    for n, c in enumerate(ch, start=1):
+        w = f"{where} chunk {c['shot_id']}"
+        if c["index"] != n or shot_num(c["shot_id"]) != n:
+            rep.err(w, f"index/shot_id ต้องเรียงต่อกันเริ่มที่ 1 (คาดว่า S{n:02d})")
+        if c["path"] != f"04_Chunks/audio_6s/{c['shot_id']}.wav":
+            rep.err(w, "path ต้องเป็น 04_Chunks/audio_6s/{shot_id}.wav")
+        if not near(c["end_s"] - c["start_s"], c["duration_s"]):
+            rep.err(w, "duration_s != end_s - start_s")
+        if n > 1 and not near(ch[n - 2]["end_s"], c["start_s"]):
+            rep.err(w, "ต้องต่อจาก chunk ก่อนหน้าพอดี (ห้ามมีช่องว่าง/ซ้อน)")
+        if am["slicing"] and n < len(ch):
+            if c["duration_s"] < am["slicing"]["min_s"] - TOL:
+                rep.warn(w, f"สั้นกว่า min_s ({am['slicing']['min_s']})")
+            if c["duration_s"] > am["slicing"]["max_s"] + TOL:
+                rep.err(w, f"ยาวกว่า max_s ({am['slicing']['max_s']})")
+    if ch:
+        if not near(ch[0]["start_s"], 0):
+            rep.err(where, "chunk แรกต้องเริ่มที่ 0")
+        if not near(ch[-1]["end_s"], dur, 0.05):
+            rep.err(where, f"chunk สุดท้ายต้องจบที่ความยาวเสียง ({dur})")
+        if ch[-1]["cut_reason"] != "end_of_audio":
+            rep.warn(where, "chunk สุดท้ายควรมี cut_reason = end_of_audio")
+    a = am["analysis"]
+    if a:
+        secs = a["sections"]
+        for i, s in enumerate(secs):
+            if i and not near(secs[i - 1]["end_s"], s["start_s"]):
+                rep.err(where, f"analysis.sections {s['section_id']} ไม่ต่อจากท่อนก่อนหน้า")
+        if secs and not near(secs[-1]["end_s"], dur, 0.05):
+            rep.err(where, "analysis.sections ต้องจบที่ความยาวเสียง")
+        sec_ids = {s["section_id"] for s in secs}
+        line_nos = {l["line_no"] for l in a["lyrics_lines"]}
+        for l in a["lyrics_lines"]:
+            if l["section_id"] not in sec_ids:
+                rep.err(where, f"lyrics_lines {l['line_no']} อ้าง section {l['section_id']} ที่ไม่มี")
+            if l["end_s"] <= l["start_s"]:
+                rep.err(where, f"lyrics_lines {l['line_no']} เวลาจบต้องมากกว่าเวลาเริ่ม")
+        for c in ch:
+            if c["section_id"] is not None and c["section_id"] not in sec_ids:
+                rep.err(where, f"chunk {c['shot_id']} อ้าง section {c['section_id']} ที่ไม่มี")
+            for no in c["lyrics_line_nos"]:
+                if no not in line_nos:
+                    rep.err(where, f"chunk {c['shot_id']} อ้างเนื้อเพลงบรรทัด {no} ที่ไม่มี")
+
+
+# ----------------------------------------------------------------- manifest
+def check_manifest(m: dict, where: str, rep: Report) -> None:
+    if m["stage_history"][-1]["stage"] != m["stage"]:
+        rep.err(where, "stage_history รายการสุดท้ายต้องตรงกับ stage")
+    d = m["settings"]["draft"]
+    if (m["settings"]["aspect"] == "16:9") != (d["width"] == 864):
+        rep.err(where, "aspect 16:9 ต้องเป็น 864x480 และ 9:16 ต้องเป็น 480x864")
+    size = f"{d['width']}x{d['height']}"
+    up = m["settings"]["upscale"]
+    shots = m["shots"]
+    counts = {k: 0 for k in SHOT_STATUSES}
+    attempts = 0
+    for n, s in enumerate(shots, start=1):
+        w = f"{where} {s['shot_id']}"
+        counts[s["status"]] += 1
+        attempts += s["draft"]["attempt"]
+        if s["index"] != n or shot_num(s["shot_id"]) != n:
+            rep.err(w, f"index/shot_id ต้องเรียงต่อกันเริ่มที่ 1 (คาดว่า S{n:02d})")
+        c = s["chunk"]
+        if not near(c["end_s"] - c["start_s"], c["duration_s"]):
+            rep.err(w, "chunk.duration_s != end_s - start_s")
+        if n > 1 and not near(shots[n - 2]["chunk"]["end_s"], c["start_s"]):
+            rep.err(w, "chunk ต้องต่อจากช็อตก่อนหน้าพอดี")
+        dr = s["draft"]
+        if dr["path"]:
+            exp = f"04_Chunks/drafts_480p/{s['shot_id']}_a{dr['attempt']}_{size}.mp4"
+            if dr["path"] != exp:
+                rep.err(w, f"draft.path ควรเป็น {exp}")
+        if dr["probe"] and (dr["probe"]["width"], dr["probe"]["height"]) != (d["width"], d["height"]):
+            rep.err(w, f"ขนาดตัวร่างจริง {dr['probe']['width']}x{dr['probe']['height']} ไม่ตรง {size}")
+        if dr["seed"] is not None and dr["seed"] in dr["seed_history"]:
+            rep.err(w, "seed ปัจจุบันซ้ำกับ seed_history (retry ต้องใช้ seed ใหม่)")
+        if s["status"] == "rendering_draft" and not dr["worker_id"]:
+            rep.err(w, "rendering_draft ต้องมี draft.worker_id")
+        if s["status"] == "review" and not dr["vram_freed"]:
+            rep.err(w, "ตัวร่างเสร็จแล้วต้องล้าง VRAM (draft.vram_freed = true)")
+        u = s["upscale"]
+        if u["recipe"] != up["recipe"]:
+            rep.warn(w, "upscale.recipe ไม่ตรงกับ settings.upscale.recipe")
+        if s["status"] == "done" and up["recipe"] != "none":
+            if not u["path"] or not u["probe"]:
+                rep.err(w, "done ต้องมีไฟล์อัพสเกล (upscale.path + probe)")
+            elif not u["vram_freed"]:
+                rep.err(w, "อัพสเกลเสร็จแล้วต้องล้าง VRAM (upscale.vram_freed = true)")
+            else:
+                exp = (f"06_Final/upscaled_6s/{s['shot_id']}_a{u['source_draft_attempt']}_{size}"
+                       f"_UP-{up['target_label']}_{up['tool_tag']}.mp4")
+                if u["path"] != exp:
+                    rep.err(w, f"upscale.path ควรเป็น {exp} (Smart Output Naming)")
+        if s["status"] in ("pending_upscale", "upscaling", "done") and up["recipe"] != "none":
+            if s["status"] != "pending_upscale" and u["source_draft_attempt"] != dr["attempt"]:
+                rep.err(w, "upscale.source_draft_attempt ต้องเท่ากับ draft.attempt ที่ผ่าน Gate 3")
+        rv = s["review"]
+        if rv["grid_page"] is not None and (rv["grid_page"], rv["grid_cell"]) != (math.ceil(n / 9), (n - 1) % 9 + 1):
+            rep.err(w, f"ตำแหน่งในตาราง 3x3 ต้องเป็นหน้า {math.ceil(n / 9)} ช่อง {(n - 1) % 9 + 1}")
+    st = m["stats"]
+    if st["shot_count"] != len(shots):
+        rep.err(where, "stats.shot_count ไม่ตรงกับจำนวน shots")
+    if st["by_status"] != counts:
+        rep.err(where, f"stats.by_status ไม่ตรงกับ shots (ที่ถูก: {counts})")
+    if st["draft_attempts_total"] != attempts:
+        rep.err(where, f"stats.draft_attempts_total ควรเป็น {attempts}")
+    for g in m["grids"]:
+        exp = [s["shot_id"] for s in shots if s["review"]["grid_page"] == g["page"]]
+        if g["shot_ids"] != [x for x in exp if x in g["shot_ids"]] or any(shot_num(x) > len(shots) for x in g["shot_ids"]):
+            rep.err(where, f"grids หน้า {g['page']} มีช็อตไม่ตรงกับตำแหน่งในตาราง")
+    ref_ids = [r["ref_id"] for r in m["references"]]
+    if len(set(ref_ids)) != len(ref_ids):
+        rep.err(where, "references มี ref_id ซ้ำ")
+    order = ["drafting", "gate3_drafts", "upscaling", "assembling", "gate4_final", "cleanup", "done"]
+    if m["stage"] in order and not shots:
+        rep.err(where, f"stage {m['stage']} ต้องมี shots แล้ว")
+    if m["stage"] in order[1:] and any(r["status"] != "ready" for r in m["references"]):
+        rep.warn(where, "ผ่าน Gate 2 แล้วแต่ยังมีภาพอ้างอิงที่ไม่ ready")
+    if m["mode"] == "drama" and m["settings"]["voice"] is None:
+        rep.err(where, "โหมด drama ต้องตั้งค่า settings.voice")
+    if m["final"]["status"] == "delivered" and not m["final"]["share_url"]:
+        rep.err(where, "ส่งมอบแล้วต้องมี final.share_url")
+
+
+def check_manifest_project(m: dict, proj_dir: str, rep: Report) -> None:
+    """กติกาที่ต้องอ่านไฟล์อื่นในโฟลเดอร์โปรเจกต์"""
+    where = os.path.join(proj_dir, "manifest.json")
+    if os.path.basename(os.path.normpath(proj_dir)) != m["project_id"]:
+        rep.err(where, "project_id ต้องเท่ากับชื่อโฟลเดอร์โปรเจกต์")
+    sb = am = None
+    for key in ("storyboard", "audio_map"):
+        tf = m["files"][key]
+        if not tf:
+            continue
+        p = os.path.join(proj_dir, *tf["path"].split("/"))
+        if not os.path.isfile(p):
+            rep.err(where, f"files.{key}.path ไม่พบไฟล์ {tf['path']}")
+            continue
+        doc = load_json(p)
+        if key == "storyboard":
+            sb = doc
+        else:
+            am = doc
+        if doc.get("revision") != tf["revision"]:
+            rep.warn(where, f"files.{key}.revision ({tf['revision']}) ไม่ตรงกับไฟล์ ({doc.get('revision')})")
+        real = sha256_file(p)
+        if real != tf["sha256"]:
+            rep.warn(where, f"files.{key}.sha256 ไม่ตรงกับไฟล์จริง (ไฟล์ถูกแก้หลังบันทึก manifest)")
+        if tf["approved_sha256"] and real != tf["approved_sha256"] and m["stage"] not in (
+                "storyboard_writing", "gate1_storyboard"):
+            rep.err(where, f"{key} ถูกแก้หลังผ่าน Gate แล้ว (sha256 ไม่ตรง approved_sha256)")
+    if sb:
+        if sb["project_id"] != m["project_id"]:
+            rep.err(where, "storyboard.project_id ไม่ตรง")
+        if sb["mode"] != m["mode"] or sb["aspect"] != m["settings"]["aspect"]:
+            rep.err(where, "mode/aspect ของ storyboard ไม่ตรงกับ manifest")
+        if m["shots"]:
+            if [s["shot_id"] for s in m["shots"]] != [s["shot_id"] for s in sb["shots"]]:
+                rep.err(where, "รายการช็อตใน manifest ไม่ตรงกับ storyboard")
+            else:
+                for ms, ss in zip(m["shots"], sb["shots"]):
+                    if ms["label"] != ss["label"]:
+                        rep.err(where, f"{ms['shot_id']} label ไม่ตรงกับ storyboard")
+                    if not (near(ms["chunk"]["start_s"], ss["start_s"]) and near(ms["chunk"]["end_s"], ss["end_s"])):
+                        rep.err(where, f"{ms['shot_id']} เวลาไม่ตรงกับ storyboard")
+        if m["references"]:
+            if sorted(r["ref_id"] for r in m["references"]) != sorted(r["ref_id"] for r in sb["references"]):
+                rep.err(where, "references ใน manifest ไม่ตรงกับ storyboard.references")
+            files = {r["ref_id"]: r["file"] for r in sb["references"]}
+            for r in m["references"]:
+                if files.get(r["ref_id"]) not in (None, r["path"]):
+                    rep.err(where, f"{r['ref_id']} path ไม่ตรงกับ storyboard")
+    if sb and am:
+        if sb["audio"]["audio_map_revision"] not in (None, am["revision"]):
+            rep.warn(where, "storyboard เขียนจาก audio_map คนละ revision ควรตรวจเวลาช็อตใหม่")
+        if [c["shot_id"] for c in am["chunks"]] != [s["shot_id"] for s in sb["shots"]]:
+            rep.err(where, "จำนวน chunk ใน audio_map ไม่เท่ากับจำนวนช็อตใน storyboard")
+        else:
+            explained = set()
+            for issue in (sb["continuity_report"] or {}).get("issues", []):
+                if issue["category"] == "lip_sync":
+                    explained.update(issue["shot_ids"])
+            for c, s in zip(am["chunks"], sb["shots"]):
+                if not (near(c["start_s"], s["start_s"]) and near(c["end_s"], s["end_s"])):
+                    rep.err(where, f"{s['shot_id']} เวลาใน storyboard ไม่ตรงกับ audio_map")
+                if s["label"] != c["suggested_label"] and s["shot_id"] not in explained:
+                    rep.warn(where, f"{s['shot_id']} ใช้ป้าย {s['label']} ต่างจากที่ audio_map แนะนำ ({c['suggested_label']})")
+    if am and m["inputs"]["master_audio"] and am["source"]["sha256"] != m["inputs"]["master_audio"]["sha256"]:
+        rep.err(where, "audio_map สร้างจากไฟล์เสียงคนละไฟล์กับ inputs.master_audio")
+
+
+# ----------------------------------------------------------------- queue
+def check_queue(q: dict, where: str, rep: Report) -> None:
+    all_jobs = q["jobs"] + q["history"]
+    ids = [j["job_id"] for j in all_jobs]
+    if len(set(ids)) != len(ids):
+        rep.err(where, "job_id ซ้ำกัน")
+    for j in q["jobs"]:
+        if j["status"] in ("done", "failed", "cancelled"):
+            rep.err(where, f"{j['job_id']} จบแล้วต้องย้ายไป history")
+    for j in q["history"]:
+        if j["status"] not in ("done", "failed", "cancelled"):
+            rep.err(where, f"{j['job_id']} ใน history ต้องจบแล้ว")
+    if len(q["history"]) > q["settings"]["max_history"]:
+        rep.warn(where, "history ยาวเกิน max_history")
+    workers = {w["worker_id"]: w for w in q["workers"]}
+    for j in q["jobs"]:
+        if j["lease"] and j["lease"]["worker_id"] not in workers:
+            rep.warn(where, f"{j['job_id']} ถูกจองโดย worker ที่ไม่ได้ลงทะเบียน (อาจปิดเครื่องไปแล้ว)")
+        if j["lease"] and j["lease"]["expires_at"] < j["lease"]["heartbeat_at"]:
+            rep.err(where, f"{j['job_id']} lease.expires_at ต้องหลัง heartbeat_at")
+    for w in q["workers"]:
+        if w["status"] == "busy":
+            job = next((j for j in q["jobs"] if j["job_id"] == w["current_job_id"]), None)
+            if not job:
+                rep.err(where, f"{w['worker_id']} busy แต่ current_job_id ไม่อยู่ใน jobs")
+            elif not job["lease"] or job["lease"]["worker_id"] != w["worker_id"]:
+                rep.err(where, f"{w['worker_id']} ทำงาน {job['job_id']} ที่ตัวเองไม่ได้จอง")
+            if w["idle_since"] is not None:
+                rep.err(where, f"{w['worker_id']} busy ต้องมี idle_since = null")
+        elif w["status"] == "idle" and w["idle_since"] is None:
+            rep.err(where, f"{w['worker_id']} idle ต้องมี idle_since")
+        for j in q["jobs"]:
+            if j["lease"] and j["lease"]["worker_id"] == w["worker_id"] and j["kind"] not in w["accepts"]:
+                rep.err(where, f"{w['worker_id']} จองงานชนิด {j['kind']} ที่ตัวเองไม่รับ")
+
+
+# ----------------------------------------------------------------- ticket
+def check_ticket(t: dict, where: str, rep: Report) -> None:
+    if f"_{t['channel']}_" not in t["ticket_id"]:
+        rep.err(where, "ticket_id ต้องมีชื่อ channel")
+    base = os.path.basename(where)
+    if base.endswith(".ticket.json") and base[: -len(".ticket.json")] != t["ticket_id"]:
+        rep.err(where, "ชื่อไฟล์ต้องเป็น {ticket_id}.ticket.json")
+    for f in t["files"]:
+        if not f["name"].startswith(t["ticket_id"]):
+            rep.warn(where, f"ไฟล์แนบ {f['name']} ควรขึ้นต้นด้วย ticket_id กันชื่อชน")
+
+
+# ----------------------------------------------------------------- walk
+def validate_file(path: str) -> Report:
+    rep = Report()
+    try:
+        doc = load_json(path)
+    except (OSError, ValueError) as e:
+        rep.err(path, f"อ่าน JSON ไม่ได้: {e}")
+        return rep
+    rep.extend(validate_document(doc, path))
+    return rep
+
+
+def validate_project(proj_dir: str) -> Report:
+    rep = Report()
+    mpath = os.path.join(proj_dir, "manifest.json")
+    files = [mpath] + sorted(glob.glob(os.path.join(proj_dir, "02_Storyboard", "*.json")))
+    ok = {}
+    for p in files:
+        if os.path.isfile(p):
+            r = validate_file(p)
+            rep.extend(r)
+            ok[p] = not r.errors
+    if ok.get(mpath):
+        check_manifest_project(load_json(mpath), proj_dir, rep)
+    elif not os.path.isfile(mpath):
+        rep.err(proj_dir, "ไม่มี manifest.json")
+    return rep
+
+
+def validate_path(path: str) -> Report:
+    """รับไฟล์ .json, โฟลเดอร์โปรเจกต์ หรือโฟลเดอร์ RMB_AutoFlow"""
+    rep = Report()
+    if os.path.isfile(path):
+        return validate_file(path)
+    if os.path.isfile(os.path.join(path, "manifest.json")):
+        return validate_project(path)
+    if not os.path.isdir(path):
+        rep.err(path, "ไม่พบไฟล์หรือโฟลเดอร์")
+        return rep
+    q = os.path.join(path, "_System", "active_queue.json")
+    if os.path.isfile(q):
+        rep.extend(validate_file(q))
+    for t in sorted(glob.glob(os.path.join(path, "00_Inbox", "*.ticket.json"))):
+        rep.extend(validate_file(t))
+    for proj in sorted(glob.glob(os.path.join(path, "Projects", "*"))):
+        if os.path.isdir(proj):
+            rep.extend(validate_project(proj))
+    return rep
+
+
+def main(argv: list[str]) -> int:
+    if not argv or argv[0] in ("-h", "--help"):
+        print(__doc__)
+        return 2
+    total = Report()
+    for p in argv:
+        total.extend(validate_path(p))
+    for e in total.errors:
+        print("ERROR", e)
+    for w in total.warnings:
+        print("WARN ", w)
+    print(f"สรุป: ERROR {len(total.errors)} · WARN {len(total.warnings)}")
+    return 1 if total.errors else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

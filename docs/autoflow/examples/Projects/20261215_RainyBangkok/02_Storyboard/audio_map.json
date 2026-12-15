@@ -1,0 +1,693 @@
+{
+  "schema": "rmb-autoflow/audio_map@1",
+  "project_id": "20261215_RainyBangkok",
+  "revision": 2,
+  "updated_at": "2026-12-15T10:21:40+07:00",
+  "updated_by": "nuc_worker",
+  "source": {
+    "kind": "master_song",
+    "path": "01_Input/RainyBangkok_master.wav",
+    "sha256": "f2839157065af127d6b983f030f69fce507b59160cc0af471e06778c7d91d7ad",
+    "duration_s": 121.6,
+    "sample_rate": 48000,
+    "channels": 2,
+    "codec": "pcm_s16le"
+  },
+  "analysis": {
+    "by": "gemini",
+    "model": "gemini-3.8-flash",
+    "analyzed_at": "2026-12-15T10:18:05+07:00",
+    "bpm": 92,
+    "time_signature": "4/4",
+    "key": "F#m",
+    "language": "th",
+    "genre": "Thai city-pop ballad",
+    "mood_th": "เหงาแต่มีความหวัง อบอุ่นตอนจบ",
+    "sections": [
+      {
+        "section_id": "intro",
+        "type": "intro",
+        "start_s": 0.0,
+        "end_s": 12.4,
+        "energy": 0.25,
+        "has_vocal": false
+      },
+      {
+        "section_id": "verse1",
+        "type": "verse",
+        "start_s": 12.4,
+        "end_s": 36.8,
+        "energy": 0.4,
+        "has_vocal": true
+      },
+      {
+        "section_id": "pre1",
+        "type": "pre_chorus",
+        "start_s": 36.8,
+        "end_s": 48.6,
+        "energy": 0.55,
+        "has_vocal": true
+      },
+      {
+        "section_id": "chorus1",
+        "type": "chorus",
+        "start_s": 48.6,
+        "end_s": 73.0,
+        "energy": 0.85,
+        "has_vocal": true
+      },
+      {
+        "section_id": "bridge",
+        "type": "instrumental",
+        "start_s": 73.0,
+        "end_s": 85.2,
+        "energy": 0.5,
+        "has_vocal": false
+      },
+      {
+        "section_id": "chorus2",
+        "type": "chorus",
+        "start_s": 85.2,
+        "end_s": 109.6,
+        "energy": 0.95,
+        "has_vocal": true
+      },
+      {
+        "section_id": "outro",
+        "type": "outro",
+        "start_s": 109.6,
+        "end_s": 121.6,
+        "energy": 0.3,
+        "has_vocal": false
+      }
+    ],
+    "lyrics_lines": [
+      {
+        "line_no": 1,
+        "start_s": 12.75,
+        "end_s": 18.05,
+        "text": "ฝนโปรยลงมาที่บางกอกคืนนี้",
+        "section_id": "verse1"
+      },
+      {
+        "line_no": 2,
+        "start_s": 18.85,
+        "end_s": 24.15,
+        "text": "ไฟนีออนพร่าเลือนเหมือนวันที่เธอไป",
+        "section_id": "verse1"
+      },
+      {
+        "line_no": 3,
+        "start_s": 24.95,
+        "end_s": 30.25,
+        "text": "ร่มคันแดงยังรออยู่ตรงนั้น",
+        "section_id": "verse1"
+      },
+      {
+        "line_no": 4,
+        "start_s": 31.05,
+        "end_s": 36.35,
+        "text": "ในซอยเดิมที่เราเคยหลบฝนด้วยกัน",
+        "section_id": "verse1"
+      },
+      {
+        "line_no": 5,
+        "start_s": 37.15,
+        "end_s": 42.25,
+        "text": "หากฉันเดินกลับไปอีกครั้ง",
+        "section_id": "pre1"
+      },
+      {
+        "line_no": 6,
+        "start_s": 43.05,
+        "end_s": 48.15,
+        "text": "จะเจอเธอไหม",
+        "section_id": "pre1"
+      },
+      {
+        "line_no": 7,
+        "start_s": 48.95,
+        "end_s": 54.25,
+        "text": "ให้ฝนพาฉันไปหาเธอ",
+        "section_id": "chorus1"
+      },
+      {
+        "line_no": 8,
+        "start_s": 55.05,
+        "end_s": 60.35,
+        "text": "ทุกหยดคือคำที่ยังไม่เคยพูด",
+        "section_id": "chorus1"
+      },
+      {
+        "line_no": 9,
+        "start_s": 61.15,
+        "end_s": 66.45,
+        "text": "ฝนตกที่บางกอก",
+        "section_id": "chorus1"
+      },
+      {
+        "line_no": 10,
+        "start_s": 67.25,
+        "end_s": 72.55,
+        "text": "หัวใจฉันยังเปียกปอนเพราะเธอ",
+        "section_id": "chorus1"
+      },
+      {
+        "line_no": 11,
+        "start_s": 85.55,
+        "end_s": 90.85,
+        "text": "ให้ฝนพาฉันไปหาเธอ",
+        "section_id": "chorus2"
+      },
+      {
+        "line_no": 12,
+        "start_s": 91.65,
+        "end_s": 96.95,
+        "text": "ทุกหยดคือคำที่ยังไม่เคยพูด",
+        "section_id": "chorus2"
+      },
+      {
+        "line_no": 13,
+        "start_s": 97.75,
+        "end_s": 103.05,
+        "text": "ฝนตกที่บางกอก",
+        "section_id": "chorus2"
+      },
+      {
+        "line_no": 14,
+        "start_s": 103.85,
+        "end_s": 109.15,
+        "text": "หัวใจฉันยังเปียกปอนเพราะเธอ",
+        "section_id": "chorus2"
+      }
+    ],
+    "vocal_segments": [
+      {
+        "start_s": 12.75,
+        "end_s": 18.05
+      },
+      {
+        "start_s": 18.85,
+        "end_s": 24.15
+      },
+      {
+        "start_s": 24.95,
+        "end_s": 30.25
+      },
+      {
+        "start_s": 31.05,
+        "end_s": 36.35
+      },
+      {
+        "start_s": 37.15,
+        "end_s": 42.25
+      },
+      {
+        "start_s": 43.05,
+        "end_s": 48.15
+      },
+      {
+        "start_s": 48.95,
+        "end_s": 54.25
+      },
+      {
+        "start_s": 55.05,
+        "end_s": 60.35
+      },
+      {
+        "start_s": 61.15,
+        "end_s": 66.45
+      },
+      {
+        "start_s": 67.25,
+        "end_s": 72.55
+      },
+      {
+        "start_s": 85.55,
+        "end_s": 90.85
+      },
+      {
+        "start_s": 91.65,
+        "end_s": 96.95
+      },
+      {
+        "start_s": 97.75,
+        "end_s": 103.05
+      },
+      {
+        "start_s": 103.85,
+        "end_s": 109.15
+      }
+    ],
+    "beats_downbeat_s": [
+      0.0,
+      2.609,
+      5.217,
+      7.826,
+      10.435,
+      13.043,
+      15.652,
+      18.261,
+      20.87,
+      23.478,
+      26.087,
+      28.696,
+      31.304,
+      33.913,
+      36.522,
+      39.13,
+      41.739,
+      44.348,
+      46.957,
+      49.565,
+      52.174,
+      54.783,
+      57.391,
+      60.0,
+      62.609,
+      65.217,
+      67.826,
+      70.435,
+      73.043,
+      75.652,
+      78.261,
+      80.87,
+      83.478,
+      86.087,
+      88.696,
+      91.304,
+      93.913,
+      96.522,
+      99.13,
+      101.739,
+      104.348,
+      106.957,
+      109.565,
+      112.174,
+      114.783,
+      117.391,
+      120.0
+    ],
+    "confidence": 0.86
+  },
+  "slicing": {
+    "by": "nuc_worker",
+    "sliced_at": "2026-12-15T10:21:38+07:00",
+    "method": "silencedetect_breath",
+    "target_s": 6.0,
+    "min_s": 4.0,
+    "max_s": 6.5,
+    "search_window_s": 0.6,
+    "silence_db": -35,
+    "min_silence_s": 0.18,
+    "output_format": "wav_pcm_s16le_48000_stereo",
+    "breath_points": [
+      {
+        "start_s": 6.17,
+        "end_s": 6.42
+      },
+      {
+        "start_s": 12.19,
+        "end_s": 12.44
+      },
+      {
+        "start_s": 18.5,
+        "end_s": 18.75
+      },
+      {
+        "start_s": 24.24,
+        "end_s": 24.49
+      },
+      {
+        "start_s": 30.58,
+        "end_s": 30.83
+      },
+      {
+        "start_s": 36.59,
+        "end_s": 36.84
+      },
+      {
+        "start_s": 42.63,
+        "end_s": 42.88
+      },
+      {
+        "start_s": 48.39,
+        "end_s": 48.64
+      },
+      {
+        "start_s": 54.67,
+        "end_s": 54.92
+      },
+      {
+        "start_s": 60.47,
+        "end_s": 60.72
+      },
+      {
+        "start_s": 66.9,
+        "end_s": 67.15
+      },
+      {
+        "start_s": 72.79,
+        "end_s": 73.04
+      },
+      {
+        "start_s": 78.98,
+        "end_s": 79.23
+      },
+      {
+        "start_s": 84.99,
+        "end_s": 85.24
+      },
+      {
+        "start_s": 91.23,
+        "end_s": 91.48
+      },
+      {
+        "start_s": 97.19,
+        "end_s": 97.44
+      },
+      {
+        "start_s": 103.47,
+        "end_s": 103.72
+      },
+      {
+        "start_s": 109.39,
+        "end_s": 109.64
+      },
+      {
+        "start_s": 115.6,
+        "end_s": 115.85
+      }
+    ]
+  },
+  "chunks": [
+    {
+      "shot_id": "S01",
+      "index": 1,
+      "start_s": 0.0,
+      "end_s": 6.38,
+      "duration_s": 6.38,
+      "path": "04_Chunks/audio_6s/S01.wav",
+      "cut_reason": "breath",
+      "section_id": "intro",
+      "has_vocal": false,
+      "vocal_ratio": 0.0,
+      "lyrics_line_nos": [],
+      "suggested_label": "B-ROLL"
+    },
+    {
+      "shot_id": "S02",
+      "index": 2,
+      "start_s": 6.38,
+      "end_s": 12.4,
+      "duration_s": 6.02,
+      "path": "04_Chunks/audio_6s/S02.wav",
+      "cut_reason": "section_boundary",
+      "section_id": "intro",
+      "has_vocal": false,
+      "vocal_ratio": 0.0,
+      "lyrics_line_nos": [],
+      "suggested_label": "B-ROLL"
+    },
+    {
+      "shot_id": "S03",
+      "index": 3,
+      "start_s": 12.4,
+      "end_s": 18.71,
+      "duration_s": 6.31,
+      "path": "04_Chunks/audio_6s/S03.wav",
+      "cut_reason": "breath",
+      "section_id": "verse1",
+      "has_vocal": true,
+      "vocal_ratio": 0.84,
+      "lyrics_line_nos": [
+        1
+      ],
+      "suggested_label": "VOCAL"
+    },
+    {
+      "shot_id": "S04",
+      "index": 4,
+      "start_s": 18.71,
+      "end_s": 24.45,
+      "duration_s": 5.74,
+      "path": "04_Chunks/audio_6s/S04.wav",
+      "cut_reason": "breath",
+      "section_id": "verse1",
+      "has_vocal": true,
+      "vocal_ratio": 0.92,
+      "lyrics_line_nos": [
+        2
+      ],
+      "suggested_label": "VOCAL"
+    },
+    {
+      "shot_id": "S05",
+      "index": 5,
+      "start_s": 24.45,
+      "end_s": 30.79,
+      "duration_s": 6.34,
+      "path": "04_Chunks/audio_6s/S05.wav",
+      "cut_reason": "breath",
+      "section_id": "verse1",
+      "has_vocal": true,
+      "vocal_ratio": 0.84,
+      "lyrics_line_nos": [
+        3
+      ],
+      "suggested_label": "VOCAL"
+    },
+    {
+      "shot_id": "S06",
+      "index": 6,
+      "start_s": 30.79,
+      "end_s": 36.8,
+      "duration_s": 6.01,
+      "path": "04_Chunks/audio_6s/S06.wav",
+      "cut_reason": "section_boundary",
+      "section_id": "verse1",
+      "has_vocal": true,
+      "vocal_ratio": 0.88,
+      "lyrics_line_nos": [
+        4
+      ],
+      "suggested_label": "VOCAL"
+    },
+    {
+      "shot_id": "S07",
+      "index": 7,
+      "start_s": 36.8,
+      "end_s": 42.84,
+      "duration_s": 6.04,
+      "path": "04_Chunks/audio_6s/S07.wav",
+      "cut_reason": "breath",
+      "section_id": "pre1",
+      "has_vocal": true,
+      "vocal_ratio": 0.84,
+      "lyrics_line_nos": [
+        5
+      ],
+      "suggested_label": "VOCAL"
+    },
+    {
+      "shot_id": "S08",
+      "index": 8,
+      "start_s": 42.84,
+      "end_s": 48.6,
+      "duration_s": 5.76,
+      "path": "04_Chunks/audio_6s/S08.wav",
+      "cut_reason": "section_boundary",
+      "section_id": "pre1",
+      "has_vocal": true,
+      "vocal_ratio": 0.89,
+      "lyrics_line_nos": [
+        6
+      ],
+      "suggested_label": "VOCAL"
+    },
+    {
+      "shot_id": "S09",
+      "index": 9,
+      "start_s": 48.6,
+      "end_s": 54.88,
+      "duration_s": 6.28,
+      "path": "04_Chunks/audio_6s/S09.wav",
+      "cut_reason": "breath",
+      "section_id": "chorus1",
+      "has_vocal": true,
+      "vocal_ratio": 0.84,
+      "lyrics_line_nos": [
+        7
+      ],
+      "suggested_label": "VOCAL"
+    },
+    {
+      "shot_id": "S10",
+      "index": 10,
+      "start_s": 54.88,
+      "end_s": 60.68,
+      "duration_s": 5.8,
+      "path": "04_Chunks/audio_6s/S10.wav",
+      "cut_reason": "breath",
+      "section_id": "chorus1",
+      "has_vocal": true,
+      "vocal_ratio": 0.91,
+      "lyrics_line_nos": [
+        8
+      ],
+      "suggested_label": "VOCAL"
+    },
+    {
+      "shot_id": "S11",
+      "index": 11,
+      "start_s": 60.68,
+      "end_s": 67.11,
+      "duration_s": 6.43,
+      "path": "04_Chunks/audio_6s/S11.wav",
+      "cut_reason": "breath",
+      "section_id": "chorus1",
+      "has_vocal": true,
+      "vocal_ratio": 0.82,
+      "lyrics_line_nos": [
+        9
+      ],
+      "suggested_label": "VOCAL"
+    },
+    {
+      "shot_id": "S12",
+      "index": 12,
+      "start_s": 67.11,
+      "end_s": 73.0,
+      "duration_s": 5.89,
+      "path": "04_Chunks/audio_6s/S12.wav",
+      "cut_reason": "section_boundary",
+      "section_id": "chorus1",
+      "has_vocal": true,
+      "vocal_ratio": 0.9,
+      "lyrics_line_nos": [
+        10
+      ],
+      "suggested_label": "VOCAL"
+    },
+    {
+      "shot_id": "S13",
+      "index": 13,
+      "start_s": 73.0,
+      "end_s": 79.19,
+      "duration_s": 6.19,
+      "path": "04_Chunks/audio_6s/S13.wav",
+      "cut_reason": "breath",
+      "section_id": "bridge",
+      "has_vocal": false,
+      "vocal_ratio": 0.0,
+      "lyrics_line_nos": [],
+      "suggested_label": "B-ROLL"
+    },
+    {
+      "shot_id": "S14",
+      "index": 14,
+      "start_s": 79.19,
+      "end_s": 85.2,
+      "duration_s": 6.01,
+      "path": "04_Chunks/audio_6s/S14.wav",
+      "cut_reason": "section_boundary",
+      "section_id": "bridge",
+      "has_vocal": false,
+      "vocal_ratio": 0.0,
+      "lyrics_line_nos": [],
+      "suggested_label": "B-ROLL"
+    },
+    {
+      "shot_id": "S15",
+      "index": 15,
+      "start_s": 85.2,
+      "end_s": 91.44,
+      "duration_s": 6.24,
+      "path": "04_Chunks/audio_6s/S15.wav",
+      "cut_reason": "breath",
+      "section_id": "chorus2",
+      "has_vocal": true,
+      "vocal_ratio": 0.85,
+      "lyrics_line_nos": [
+        11
+      ],
+      "suggested_label": "VOCAL"
+    },
+    {
+      "shot_id": "S16",
+      "index": 16,
+      "start_s": 91.44,
+      "end_s": 97.4,
+      "duration_s": 5.96,
+      "path": "04_Chunks/audio_6s/S16.wav",
+      "cut_reason": "breath",
+      "section_id": "chorus2",
+      "has_vocal": true,
+      "vocal_ratio": 0.89,
+      "lyrics_line_nos": [
+        12
+      ],
+      "suggested_label": "VOCAL"
+    },
+    {
+      "shot_id": "S17",
+      "index": 17,
+      "start_s": 97.4,
+      "end_s": 103.68,
+      "duration_s": 6.28,
+      "path": "04_Chunks/audio_6s/S17.wav",
+      "cut_reason": "breath",
+      "section_id": "chorus2",
+      "has_vocal": true,
+      "vocal_ratio": 0.84,
+      "lyrics_line_nos": [
+        13
+      ],
+      "suggested_label": "VOCAL"
+    },
+    {
+      "shot_id": "S18",
+      "index": 18,
+      "start_s": 103.68,
+      "end_s": 109.6,
+      "duration_s": 5.92,
+      "path": "04_Chunks/audio_6s/S18.wav",
+      "cut_reason": "section_boundary",
+      "section_id": "chorus2",
+      "has_vocal": true,
+      "vocal_ratio": 0.9,
+      "lyrics_line_nos": [
+        14
+      ],
+      "suggested_label": "VOCAL"
+    },
+    {
+      "shot_id": "S19",
+      "index": 19,
+      "start_s": 109.6,
+      "end_s": 115.81,
+      "duration_s": 6.21,
+      "path": "04_Chunks/audio_6s/S19.wav",
+      "cut_reason": "breath",
+      "section_id": "outro",
+      "has_vocal": false,
+      "vocal_ratio": 0.0,
+      "lyrics_line_nos": [],
+      "suggested_label": "B-ROLL"
+    },
+    {
+      "shot_id": "S20",
+      "index": 20,
+      "start_s": 115.81,
+      "end_s": 121.6,
+      "duration_s": 5.79,
+      "path": "04_Chunks/audio_6s/S20.wav",
+      "cut_reason": "end_of_audio",
+      "section_id": "outro",
+      "has_vocal": false,
+      "vocal_ratio": 0.0,
+      "lyrics_line_nos": [],
+      "suggested_label": "B-ROLL"
+    }
+  ]
+}

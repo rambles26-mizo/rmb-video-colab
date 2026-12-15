@@ -1,30 +1,31 @@
 # BUILD_STATUS
 
-**สถานะ: 🟢 COMPLETED**
+**สถานะ: 🟡 IN_PROGRESS (RMB AutoFlow · เฟส 1 จาก 4 เสร็จ รอสั่งเฟส 2)**
 
-งาน: ระบบตั้งชื่อไฟล์ผลลัพธ์อัตโนมัติตามความละเอียดจริง (Smart Output Naming) + โหมด ✨ อัพสเกลไฟล์วิดีโอที่มีอยู่ (Upscale Video Only) · Studio v2.4.0
+งาน: RMB AutoFlow ระบบผลิตวิดีโอ AI 2–5 นาทีอัตโนมัติ คู่ขนานกับโหมด Manual เดิม · เฟส 1 = Schema ไฟล์กลาง + Claude Desktop (Filesystem MCP + System Prompt)
 
-Commit ล่าสุดของฟีเจอร์: `b59fcba` (ก่อนหน้า: `b63fccc` v2.3.0)
+Branch: `claude/project-thread-07zuyj` (ยังไม่เปิด Pull Request จนถึงเฟส 4) · งานก่อนหน้า: Studio v2.4.0 Smart Output Naming + Upscale Video Only (`b59fcba`) ✅ COMPLETED
 
 | # | ส่วน | ไฟล์หลัก | สถานะ |
 |---|---|---|---|
 | 0 | ไฟล์สถานะงาน | `BUILD_STATUS.md` | ✅ เสร็จ |
-| 1 | Smart Output Naming (ffprobe → `_864x480`, `_UP-1080p_SeedVR2`, `_UP-1080p_FlashVSR1.1`, `_UP-2K_SeedVR2-FlashVSR1.1`, `_UP-4x_UltraSharp`) | `studio/naming.py`, `studio/jobs.py`, `config/models_registry.yaml` | ✅ เสร็จ |
-| 2 | Backend งาน Upscale Only (ไฟล์จาก outputs/ หรืออัปโหลด) + ล้าง VRAM ก่อน/หลังทุกขั้น | `studio/jobs.py`, `studio/server.py` | ✅ เสร็จ |
-| 3 | Frontend: ปุ่ม ✨ บน Recent Takes + หน้าต่าง Upscale Video Only (ลากไฟล์/เลือกจาก outputs, ความละเอียดต้นทาง → ปลายทาง, ชื่อไฟล์ที่จะได้) | `studio/static/index.html`, `upscale.js`, `app.js`, `style.css` | ✅ เสร็จ |
-| – | ทดสอบ + README | `tests/*`, `README.md` | ✅ เสร็จ |
+| 1 | JSON Schema (Draft 2020-12): manifest, active_queue, storyboard, audio_map, inbox_ticket | `docs/autoflow/schemas/*.schema.json` | ✅ เสร็จ |
+| 2 | ไฟล์ตัวอย่างกรอกครบ: MV 20 ช็อต (Gate 3, retry 4, 12), ละครสั้น 20 ช็อต (Gate 1), คิวงาน, ใบงาน 2 แบบ | `docs/autoflow/examples/` | ✅ เสร็จ |
+| 3 | ตัวตรวจไฟล์ (schema + กติกาข้ามไฟล์) | `docs/autoflow/tools/validate_autoflow.py` | ✅ เสร็จ |
+| 4 | Claude Desktop: Filesystem MCP 2.4.3 สำหรับ Windows NUC (`_System` อ่านอย่างเดียว) + คู่มือติดตั้ง | `docs/autoflow/claude_desktop/claude_desktop_config*.json`, `SETUP_WINDOWS_NUC.md` | ✅ เสร็จ |
+| 5 | System Prompt: Showrunner / Scriptwriter / Continuity Reviewer | `docs/autoflow/claude_desktop/SYSTEM_PROMPT.md` | ✅ เสร็จ |
+| 6 | ทดสอบ + README (ownership, state machine, Gate, คิวงาน, กติกาการเขียนไฟล์) | `tests/test_autoflow_schemas.py`, `docs/autoflow/README.md` | ✅ เสร็จ |
+| 7 | เฟส 2: `nuc_worker.py` + `requirements.txt` + `.env.example` | – | ⏳ รอสั่ง |
+| 8 | เฟส 3: n8n workflows (Inbound & Kickoff, Quality Gate & LINE Control, CU Watchdog) | – | ⏳ รอสั่ง |
+| 9 | เฟส 4: Queue Worker / Upscale Only / Smart Naming / ปุ่ม AutoMV ใน 3 repo + PR | – | ⏳ รอสั่ง |
 
-## สรุป
-- ชื่อไฟล์เรนเดอร์: `{ชื่องาน}_{เวลา}[_sNN]_{W}x{H}.mp4` จากขนาดจริงด้วย ffprobe
-- ชื่อไฟล์อัพสเกล: `{ชื่อเดิม}_UP-{ระดับ}_{เครื่องมือ}.mp4` อัพสเกลซ้ำต่อ tag ใหม่ ไม่ต่อ tag ซ้ำ ไม่เขียนทับ (ชนชื่อได้ `_v2`, `_v3`) ไฟล์ต้นฉบับยังอยู่
-- ไฟล์รวม: `{ชื่องาน}_FULL_{W}x{H}.mp4` / `_FULL_UP-...`
-- Upscale Only: เข้าจากปุ่ม ✨ บนการ์ด Recent Takes หรือปุ่ม ✨ Upscale Video Only (อัปโหลดลง `outputs/uploads/`) · API `/api/upscale`, `/api/upscale/{sources,probe,upload}`
-- ไฟล์เดิมที่สร้างก่อน v2.4.0 คงชื่อเดิม เฉพาะไฟล์ใหม่ที่ใช้ระบบชื่อใหม่
+## สรุปเฟส 1
+- ไม่แก้โค้ด Studio เดิม (`studio/`, notebook, workflows) โหมด Manual ทำงานเหมือนเดิม
+- กฎโปรเจกต์ฝังใน schema: ตัวร่าง 6 วินาที 158 เฟรม (H3 17k+5) ที่ 864x480 / 480x864, ปิดอัพสเกลในขั้นร่าง, `free_vram_after_each_shot: true` และ `vram_freed` ทุกช็อต, ภาพตาราง LINE ≤ 500 KB, ชื่อไฟล์อัพสเกลตาม Smart Output Naming เดิม
+- Drive `/RMB_AutoFlow/` เป็นศูนย์กลาง n8n (Gemini API Paid Tier) เป็น stateless อ่าน/เขียนผ่าน Drive API, Claude Desktop (Claude Pro) เขียนบทผ่าน MCP ไม่ใช้ Claude API แบบเสียเงิน
+- Claude แจ้งระบบด้วยใบงาน `storyboard_ready` ใน `00_Inbox/` (เขียน `_System/` ไม่ได้)
 
-## ผลทดสอบ (CPU, ComfyUI จริง + โมเดลจำลอง)
-- `tests/test_server.py` ALL OK (103) · `tests/test_naming.py` ALL OK (16) · `tests/test_cu_ledger.py` ALL OK (14) · `tests/test_workflows.py` ALL OK
-- Playwright: หน้า Studio ไม่มี JS error, ทดสอบหน้าต่าง Upscale บนจอเดสก์ท็อปและมือถือ
-- ยังไม่ได้ทดสอบ: GPU L4 จริง และ node FlashVSR (1038lab) จริง
-
-## วิธีอัปเดตใน Colab
-รันขั้นที่ 2 (git pull) หรือกด ⟳ Sync ใน Studio แล้วกด ⚠ รีสตาร์ท
+## ผลทดสอบ
+- `tests/test_autoflow_schemas.py` ALL OK (46): schema ถูกต้อง, ตัวอย่างผ่าน ERROR 0 / WARN 0, กรณีผิด 30 แบบถูกจับได้
+- Filesystem MCP 2.4.3 กับ `--read-only-dir`: เขียนใน `_System` ถูกปฏิเสธ เขียนใน `Projects` ได้ (ทดสอบบน Linux, ยังไม่ได้ทดสอบบน Windows NUC จริง)
+- ไม่ได้รัน test ของ Studio ซ้ำ เพราะไม่มีไฟล์โค้ด Studio เปลี่ยน

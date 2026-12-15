@@ -1,0 +1,528 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/rambles26-mizo/rmb-video-colab/docs/autoflow/schemas/active_queue.schema.json",
+  "title": "RMB AutoFlow · _System/active_queue.json",
+  "description": "คิวงานกลางที่ /RMB_AutoFlow/_System/active_queue.json บอก Colab (rmb-video-colab / rmb-image-colab) ว่าต้องทำงานอะไรของโปรเจกต์ไหน n8n เป็นผู้เพิ่มงาน (enqueue) Colab เป็นผู้จองงาน (lease) และรายงานผล คิวบอกแค่ 'ทำอะไร' ส่วนสถานะจริงรายช็อตอยู่ใน manifest.json ของโปรเจกต์เสมอ",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "revision", "updated_at", "updated_by", "paused", "pause_reason", "settings", "workers", "jobs", "history"],
+  "properties": {
+    "schema": {
+      "const": "rmb-autoflow/active_queue@1"
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "เพิ่มขึ้น 1 ทุกครั้งที่เขียน (optimistic lock เหมือน manifest)"
+    },
+    "updated_at": {
+      "$ref": "#/$defs/datetime"
+    },
+    "updated_by": {
+      "$ref": "#/$defs/actor"
+    },
+    "paused": {
+      "type": "boolean",
+      "description": "true = Colab ห้ามจองงานใหม่ (งานที่วิ่งอยู่ทำให้จบช็อตปัจจุบันแล้วหยุด) ตั้งได้จาก LINE ด้วยคำสั่ง pause / resume"
+    },
+    "pause_reason": {
+      "type": ["string", "null"],
+      "maxLength": 300
+    },
+    "settings": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["lease_seconds", "heartbeat_seconds", "confirm_delay_seconds", "poll_seconds", "max_history"],
+      "description": "ค่าคุมจังหวะการทำงานของ worker (เปลี่ยนได้โดยไม่ต้องแก้โค้ด)",
+      "properties": {
+        "lease_seconds": {
+          "type": "integer",
+          "minimum": 120,
+          "maximum": 3600,
+          "description": "ถ้า worker ไม่ส่ง heartbeat เกินเวลานี้ งานจะถูกคืนเข้าคิว (ค่าแนะนำ 600 = 10 นาที เผื่อ Drive ซิงก์ช้า)"
+        },
+        "heartbeat_seconds": {
+          "type": "integer",
+          "minimum": 15,
+          "maximum": 600,
+          "description": "worker อัปเดต heartbeat_at ทุกกี่วินาที (ค่าแนะนำ 60)"
+        },
+        "confirm_delay_seconds": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 60,
+          "description": "หลังเขียน lease แล้วรอกี่วินาทีก่อนอ่านไฟล์ซ้ำเพื่อยืนยันว่ายังเป็นเจ้าของงาน (กัน Colab 2 เครื่องจองงานเดียวกัน)"
+        },
+        "poll_seconds": {
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 600,
+          "description": "worker ว่างจะอ่านคิวใหม่ทุกกี่วินาที"
+        },
+        "max_history": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 200,
+          "description": "เก็บงานที่จบแล้วใน history กี่รายการ (เกินแล้วตัดรายการเก่าทิ้ง)"
+        }
+      }
+    },
+    "workers": {
+      "type": "array",
+      "maxItems": 10,
+      "description": "เครื่องที่ลงทะเบียนกับคิว (Colab ลงทะเบียนตอนเปิด Background Queue Worker, ลบตัวเองตอนปิด) Watchdog ของ n8n ใช้ช่องนี้คู่กับ colab_cu_ledger.json เพื่อจับ 'เปิด Colab ทิ้งไว้ไม่มีงาน'",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["worker_id", "kind", "gpu", "boot_id", "started_at", "heartbeat_at", "status", "current_job_id", "current_shot_id", "idle_since", "cu_rate_per_hr", "accepts"],
+        "properties": {
+          "worker_id": {
+            "$ref": "#/$defs/worker_id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["colab_video", "colab_image"]
+          },
+          "gpu": {
+            "type": "string",
+            "description": "ชื่อ GPU จาก nvidia-smi เช่น 'NVIDIA L4'"
+          },
+          "boot_id": {
+            "type": "string",
+            "pattern": "^[0-9a-f-]{8,36}$",
+            "description": "boot_id ของ VM (ตรงกับ key ใน sessions ของ colab_cu_ledger.json)"
+          },
+          "started_at": {
+            "$ref": "#/$defs/datetime"
+          },
+          "heartbeat_at": {
+            "$ref": "#/$defs/datetime"
+          },
+          "status": {
+            "type": "string",
+            "enum": ["idle", "busy", "stopping", "manual"],
+            "description": "manual = ผู้ใช้กำลังใช้หน้า Studio แบบ Manual worker จะไม่จองงาน AutoFlow จนกว่าจะกลับเป็น idle (กันแย่ง GPU กับโหมด Manual)"
+          },
+          "current_job_id": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/$defs/job_id"
+              }
+            ]
+          },
+          "current_shot_id": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/$defs/shot_id"
+              }
+            ]
+          },
+          "idle_since": {
+            "description": "เวลาที่เริ่มว่าง (null เมื่อ busy) Watchdog เตือนเมื่อว่างนานเกินเกณฑ์",
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/$defs/datetime"
+              }
+            ]
+          },
+          "cu_rate_per_hr": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 20,
+            "description": "เรต CU ต่อชั่วโมงของเครื่องนี้ (L4 = 1.8)"
+          },
+          "accepts": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "$ref": "#/$defs/job_kind"
+            },
+            "description": "ชนิดงานที่ worker นี้รับ (colab_video: render_drafts, upscale / colab_image: gen_references)"
+          }
+        }
+      }
+    },
+    "jobs": {
+      "type": "array",
+      "maxItems": 200,
+      "description": "งานที่ยังไม่จบ (queued / leased / running) worker เลือกงานตาม priority น้อยไปมาก แล้วตาม created_at เก่าไปใหม่",
+      "items": {
+        "$ref": "#/$defs/job"
+      }
+    },
+    "history": {
+      "type": "array",
+      "maxItems": 200,
+      "description": "งานที่จบแล้ว (done / failed / cancelled) ใหม่สุดอยู่ท้าย",
+      "items": {
+        "$ref": "#/$defs/job"
+      }
+    }
+  },
+  "$defs": {
+    "datetime": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,6})?(Z|[+-][0-9]{2}:[0-9]{2})$"
+    },
+    "project_id": {
+      "type": "string",
+      "pattern": "^[0-9]{8}_[A-Za-z0-9][A-Za-z0-9_-]{0,47}$"
+    },
+    "shot_id": {
+      "type": "string",
+      "pattern": "^S(0[1-9]|[1-5][0-9]|60)$"
+    },
+    "job_id": {
+      "type": "string",
+      "pattern": "^J[0-9]{8}-[0-9]{4}$",
+      "description": "J{YYYYMMDD}-{เลขลำดับ 4 หลักของวัน} เช่น J20261215-0003"
+    },
+    "worker_id": {
+      "type": "string",
+      "pattern": "^(colab_video|colab_image)-[A-Za-z0-9]{2,12}-[0-9a-f]{8}$",
+      "description": "{kind}-{GPU}-{8 ตัวแรกของ boot_id} เช่น colab_video-L4-3f9a1c22"
+    },
+    "actor": {
+      "type": "string",
+      "enum": ["n8n", "nuc_worker", "colab_video", "colab_image", "colab_music", "claude_desktop", "gemini", "user_line", "user_manual"]
+    },
+    "job_kind": {
+      "type": "string",
+      "enum": ["render_drafts", "upscale", "gen_references"],
+      "description": "render_drafts = เรนเดอร์ตัวร่าง 6s (rmb-video-colab), upscale = อัพสเกลช็อตที่ผ่าน Gate 3 (rmb-video-colab), gen_references = เจนภาพอ้างอิงที่ขาดด้วย Ideogram 4.6 (rmb-image-colab)"
+    },
+    "job": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["job_id", "project_id", "kind", "priority", "status", "targets", "params", "manifest_revision", "created_at", "created_by", "lease", "attempts", "max_attempts", "result", "error"],
+      "properties": {
+        "job_id": {
+          "$ref": "#/$defs/job_id"
+        },
+        "project_id": {
+          "$ref": "#/$defs/project_id"
+        },
+        "kind": {
+          "$ref": "#/$defs/job_kind"
+        },
+        "priority": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9,
+          "description": "1 = ด่วนสุด (retry จาก Gate 3 = 2, งานปกติ = 5)"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["queued", "leased", "running", "done", "failed", "cancelled"],
+          "description": "queued -> leased (จองแล้ว รอยืนยัน) -> running -> done/failed; lease หมดอายุ -> queued (attempts +1)"
+        },
+        "targets": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["shot_ids", "ref_ids"],
+          "properties": {
+            "shot_ids": {
+              "type": "array",
+              "maxItems": 60,
+              "uniqueItems": true,
+              "items": {
+                "$ref": "#/$defs/shot_id"
+              },
+              "description": "ช็อตที่ต้องทำ (เรียงตามลำดับที่จะเรนเดอร์) ว่าง = งาน gen_references"
+            },
+            "ref_ids": {
+              "type": "array",
+              "maxItems": 30,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "pattern": "^(char|obj|loc)_[a-z0-9_]{1,40}$"
+              },
+              "description": "ภาพอ้างอิงที่ต้องเจน (เฉพาะ gen_references)"
+            }
+          }
+        },
+        "params": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["storyboard_revision", "aspect", "preset", "upscale_recipe", "new_seed"],
+          "properties": {
+            "storyboard_revision": {
+              "type": ["integer", "null"],
+              "minimum": 1,
+              "description": "revision ของ storyboard ที่ผ่าน Gate 1 (Colab ต้องตรวจว่าไฟล์บน Drive ยังเป็น revision นี้ก่อนเรนเดอร์)"
+            },
+            "aspect": {
+              "type": "string",
+              "enum": ["16:9", "9:16"]
+            },
+            "preset": {
+              "type": ["string", "null"],
+              "enum": ["h3_ref2va_singularity_turbo", "h3_ref2va_official_turbo", "h3_fl2va_turbo", null]
+            },
+            "upscale_recipe": {
+              "type": ["string", "null"],
+              "enum": ["seedvr2", "flashvsr", "seedvr2_flashvsr", null],
+              "description": "ใช้กับงาน upscale เท่านั้น"
+            },
+            "new_seed": {
+              "type": "boolean",
+              "description": "true = งาน retry ต้องสุ่ม seed ใหม่ที่ไม่ซ้ำ seed_history ของช็อตนั้น"
+            }
+          }
+        },
+        "manifest_revision": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "revision ของ manifest ตอน n8n สร้างงาน (ไว้ debug)"
+        },
+        "created_at": {
+          "$ref": "#/$defs/datetime"
+        },
+        "created_by": {
+          "$ref": "#/$defs/actor"
+        },
+        "lease": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["worker_id", "leased_at", "heartbeat_at", "expires_at", "confirmed"],
+              "properties": {
+                "worker_id": {
+                  "$ref": "#/$defs/worker_id"
+                },
+                "leased_at": {
+                  "$ref": "#/$defs/datetime"
+                },
+                "heartbeat_at": {
+                  "$ref": "#/$defs/datetime"
+                },
+                "expires_at": {
+                  "$ref": "#/$defs/datetime"
+                },
+                "confirmed": {
+                  "type": "boolean",
+                  "description": "true หลังอ่านไฟล์ซ้ำ (confirm_delay_seconds) แล้วยังเป็น worker_id ของตัวเอง"
+                }
+              }
+            }
+          ]
+        },
+        "attempts": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "จำนวนครั้งที่งานนี้ถูกจอง (เพิ่มเมื่อ lease หมดอายุหรือ worker ล้ม)"
+        },
+        "max_attempts": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10
+        },
+        "result": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["finished_at", "done_shot_ids", "failed_shot_ids", "done_ref_ids", "seconds", "est_cu"],
+              "properties": {
+                "finished_at": {
+                  "$ref": "#/$defs/datetime"
+                },
+                "done_shot_ids": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/shot_id"
+                  }
+                },
+                "failed_shot_ids": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/shot_id"
+                  }
+                },
+                "done_ref_ids": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^(char|obj|loc)_[a-z0-9_]{1,40}$"
+                  }
+                },
+                "seconds": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "est_cu": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              }
+            }
+          ]
+        },
+        "error": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["code", "message", "at"],
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "enum": ["OOM", "COMFY_ERROR", "TIMEOUT", "MISSING_FILE", "BAD_INPUT", "DRIVE_SYNC", "QUOTA", "API_ERROR", "VALIDATION", "STALE_REVISION", "LEASE_LOST", "CANCELLED", "UNKNOWN"]
+                },
+                "message": {
+                  "type": "string",
+                  "maxLength": 2000
+                },
+                "at": {
+                  "$ref": "#/$defs/datetime"
+                }
+              }
+            }
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "enum": ["leased", "running"]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "lease": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "queued"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "lease": {
+                "type": "null"
+              },
+              "result": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "done"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "result": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "failed"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "error": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "gen_references"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "targets": {
+                "properties": {
+                  "ref_ids": {
+                    "minItems": 1
+                  }
+                }
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "targets": {
+                "properties": {
+                  "shot_ids": {
+                    "minItems": 1
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "upscale"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "properties": {
+                  "upscale_recipe": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

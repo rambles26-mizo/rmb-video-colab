@@ -1,0 +1,1605 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/rambles26-mizo/rmb-video-colab/docs/autoflow/schemas/manifest.schema.json",
+  "title": "RMB AutoFlow · manifest.json",
+  "description": "ไฟล์คุมสถานะของ 1 โปรเจกต์ อยู่ที่ /RMB_AutoFlow/Projects/{project_id}/manifest.json เป็นแหล่งความจริงเดียว (single source of truth) ของสถานะทุกช็อต เพื่อให้ Resume / Retry รายช็อตได้ ทุก path ในไฟล์นี้เป็น path สัมพัทธ์จากโฟลเดอร์โปรเจกต์ ใช้ / เสมอ (ทั้งบน Windows NUC, Colab และ n8n)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "project_id",
+    "title",
+    "mode",
+    "trigger",
+    "created_at",
+    "updated_at",
+    "updated_by",
+    "revision",
+    "stage",
+    "stage_history",
+    "settings",
+    "inputs",
+    "files",
+    "line",
+    "gates",
+    "references",
+    "shots",
+    "grids",
+    "final",
+    "cleanup",
+    "stats",
+    "error"
+  ],
+  "properties": {
+    "schema": {
+      "const": "rmb-autoflow/manifest@1",
+      "description": "ชื่อและเวอร์ชันของรูปแบบไฟล์ ใช้ตรวจว่าโค้ดอ่านไฟล์รุ่นที่ตัวเองเข้าใจ"
+    },
+    "project_id": {
+      "$ref": "#/$defs/project_id"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120,
+      "description": "ชื่อโปรเจกต์ที่คนอ่าน (ภาษาไทยได้) แสดงใน LINE"
+    },
+    "mode": {
+      "$ref": "#/$defs/mode"
+    },
+    "trigger": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["channel", "received_at", "ticket_path"],
+      "properties": {
+        "channel": {
+          "$ref": "#/$defs/trigger_channel"
+        },
+        "received_at": {
+          "$ref": "#/$defs/datetime"
+        },
+        "ticket_path": {
+          "description": "path ของใบงาน (inbox ticket) ที่ย้ายมาเก็บไว้ในโปรเจกต์แล้ว เช่น 01_Input/ticket.json",
+          "$ref": "#/$defs/rel_path"
+        },
+        "command_text": {
+          "type": ["string", "null"],
+          "maxLength": 4000,
+          "description": "ข้อความคำสั่งดิบที่ผู้ใช้พิมพ์ เช่น \"/mv ฝนตกที่บางกอก\" (null ถ้าไม่มี)"
+        }
+      }
+    },
+    "created_at": {
+      "$ref": "#/$defs/datetime"
+    },
+    "updated_at": {
+      "$ref": "#/$defs/datetime"
+    },
+    "updated_by": {
+      "$ref": "#/$defs/actor"
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "เพิ่มขึ้น 1 ทุกครั้งที่เขียนไฟล์ ผู้เขียนต้องอ่านค่าเดิมก่อน แล้วเขียนกลับเฉพาะเมื่อค่าบน Drive ยังเท่าเดิม (optimistic lock) ดูหัวข้อ 'กติกาการเขียนไฟล์' ใน README"
+    },
+    "stage": {
+      "$ref": "#/$defs/stage"
+    },
+    "stage_history": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 200,
+      "description": "ประวัติการเปลี่ยนขั้นตอนของโปรเจกต์ เรียงจากเก่าไปใหม่ รายการสุดท้ายต้องตรงกับ stage",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["stage", "at", "by"],
+        "properties": {
+          "stage": {
+            "$ref": "#/$defs/stage"
+          },
+          "at": {
+            "$ref": "#/$defs/datetime"
+          },
+          "by": {
+            "$ref": "#/$defs/actor"
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 500
+          }
+        }
+      }
+    },
+    "settings": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["aspect", "audio_source", "draft", "upscale", "voice", "timezone"],
+      "properties": {
+        "aspect": {
+          "$ref": "#/$defs/aspect"
+        },
+        "audio_source": {
+          "$ref": "#/$defs/audio_source"
+        },
+        "draft": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["preset", "width", "height", "seconds", "fps", "frames", "steps", "upscale_in_draft", "free_vram_after_each_shot"],
+          "description": "ค่าเรนเดอร์ตัวร่างบน Colab L4 (กฎโปรเจกต์: 6 วินาที, 864x480 หรือ 480x864, ปิดอัพสเกล, ล้าง VRAM ทุกช็อต)",
+          "properties": {
+            "preset": {
+              "type": "string",
+              "enum": ["h3_ref2va_singularity_turbo", "h3_ref2va_official_turbo", "h3_fl2va_turbo"],
+              "description": "ชื่อ preset ใน config/models_registry.yaml ของ rmb-video-colab (Ref2VA สำหรับช็อตที่มีภาพอ้างอิง, FL2VA สำหรับ /i2v ที่เริ่มจากภาพเดียว)"
+            },
+            "width": {
+              "type": "integer",
+              "enum": [864, 480]
+            },
+            "height": {
+              "type": "integer",
+              "enum": [480, 864]
+            },
+            "seconds": {
+              "const": 6,
+              "description": "ความยาวตัวร่างต่อช็อต (วินาที) ตายตัวตามกฎโปรเจกต์"
+            },
+            "fps": {
+              "const": 24
+            },
+            "frames": {
+              "const": 158,
+              "description": "MiniMax H3 ใช้จำนวนเฟรมแบบ 17k+5: round(6 x 24) = 144 ปัดขึ้นเป็น 158 เฟรม (6.583 วินาที) แล้วตัดให้เท่าความยาวท่อนเสียงจริงตอนต่อไฟล์"
+            },
+            "steps": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "description": "จำนวน step (turbo LoRA = 4, FL2VA turbo = 6)"
+            },
+            "upscale_in_draft": {
+              "const": false,
+              "description": "ตัวร่างต้องปิดอัพสเกลเสมอ อัพสเกลแยกเป็นขั้นหลัง Gate 3"
+            },
+            "free_vram_after_each_shot": {
+              "const": true,
+              "description": "Colab ต้องเรียก /free ของ ComfyUI + torch.cuda.empty_cache() หลังจบทุกช็อต"
+            }
+          },
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "width": {
+                    "const": 864
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "height": {
+                    "const": 480
+                  }
+                }
+              },
+              "else": {
+                "properties": {
+                  "height": {
+                    "const": 864
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "upscale": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["recipe", "target_label", "target_width", "target_height", "tool_tag"],
+          "properties": {
+            "recipe": {
+              "$ref": "#/$defs/upscale_recipe"
+            },
+            "target_label": {
+              "type": ["string", "null"],
+              "enum": ["1080p", "2K", null],
+              "description": "ระดับที่ใส่ในชื่อไฟล์ _UP-{ระดับ}_ (null เมื่อ recipe = none)"
+            },
+            "target_width": {
+              "type": ["integer", "null"],
+              "minimum": 480
+            },
+            "target_height": {
+              "type": ["integer", "null"],
+              "minimum": 480
+            },
+            "tool_tag": {
+              "type": ["string", "null"],
+              "enum": ["SeedVR2", "FlashVSR1.1", "SeedVR2-FlashVSR1.1", null],
+              "description": "ป้ายเครื่องมือที่ใช้ตั้งชื่อไฟล์ ตรงกับ tag ใน models_registry.yaml (Smart Output Naming)"
+            }
+          },
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "recipe": {
+                    "const": "none"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "target_label": {
+                    "const": null
+                  },
+                  "target_width": {
+                    "const": null
+                  },
+                  "target_height": {
+                    "const": null
+                  },
+                  "tool_tag": {
+                    "const": null
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "recipe": {
+                    "const": "seedvr2"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "target_label": {
+                    "const": "1080p"
+                  },
+                  "tool_tag": {
+                    "const": "SeedVR2"
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "recipe": {
+                    "const": "flashvsr"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "target_label": {
+                    "const": "1080p"
+                  },
+                  "tool_tag": {
+                    "const": "FlashVSR1.1"
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "recipe": {
+                    "const": "seedvr2_flashvsr"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "target_label": {
+                    "const": "2K"
+                  },
+                  "tool_tag": {
+                    "const": "SeedVR2-FlashVSR1.1"
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "voice": {
+          "description": "ตั้งค่าเสียงพากย์ ElevenLabs สำหรับโหมด drama (null ในโหมดอื่น)",
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["provider", "model_id", "output_format"],
+              "properties": {
+                "provider": {
+                  "const": "elevenlabs"
+                },
+                "model_id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "รุ่นโมเดลของ ElevenLabs ที่ใช้ (ค่าที่ตั้งใน Studio)"
+                },
+                "output_format": {
+                  "type": "string",
+                  "enum": ["mp3_44100_128", "pcm_44100", "pcm_48000"]
+                },
+                "bgm_path": {
+                  "type": ["string", "null"],
+                  "description": "เพลงประกอบที่จะวางใต้เสียงพากย์ตอนรวมไฟล์ (path สัมพัทธ์ หรือ null)"
+                },
+                "bgm_gain_db": {
+                  "type": "number",
+                  "minimum": -40,
+                  "maximum": 0
+                }
+              }
+            }
+          ]
+        },
+        "timezone": {
+          "const": "Asia/Bangkok",
+          "description": "เขตเวลาที่ใช้แสดงผลใน LINE (เวลาในไฟล์เก็บเป็น ISO 8601 พร้อม offset)"
+        }
+      }
+    },
+    "inputs": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["master_audio", "lyrics_path", "plot_path", "source_images"],
+      "description": "ไฟล์ต้นฉบับใน 01_Input/",
+      "properties": {
+        "master_audio": {
+          "description": "เพลงมาสเตอร์ (mv) หรือไฟล์เสียงพากย์รวม (drama หลังสร้าง TTS) หรือ null (short ที่ไม่มีเสียงต้นฉบับ)",
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/media_file"
+            }
+          ]
+        },
+        "lyrics_path": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/rel_path"
+            }
+          ]
+        },
+        "plot_path": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/rel_path"
+            }
+          ]
+        },
+        "source_images": {
+          "type": "array",
+          "maxItems": 9,
+          "description": "ภาพที่ผู้ใช้ส่งมากับคำสั่ง /i2v หรือโยนลง Inbox",
+          "items": {
+            "$ref": "#/$defs/rel_path"
+          }
+        }
+      }
+    },
+    "files": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["storyboard", "audio_map"],
+      "properties": {
+        "storyboard": {
+          "$ref": "#/$defs/tracked_file"
+        },
+        "audio_map": {
+          "$ref": "#/$defs/tracked_file"
+        }
+      }
+    },
+    "line": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["to", "to_type", "last_push_at", "last_reply_token_used"],
+      "description": "ปลายทาง LINE ที่ n8n ต้องตอบกลับ (n8n เป็น stateless จึงต้องเก็บไว้ที่นี่)",
+      "properties": {
+        "to": {
+          "type": "string",
+          "pattern": "^[UCR][0-9a-f]{32}$",
+          "description": "LINE userId (U...), groupId (C...) หรือ roomId (R...)"
+        },
+        "to_type": {
+          "type": "string",
+          "enum": ["user", "group", "room"]
+        },
+        "last_push_at": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/datetime"
+            }
+          ]
+        },
+        "last_reply_token_used": {
+          "type": ["string", "null"],
+          "description": "reply token ล่าสุดที่ใช้แล้ว (กันตอบซ้ำ) reply token ใช้ได้ครั้งเดียวและหมดอายุเร็ว ข้อความแจ้งเตือนทั่วไปให้ใช้ push"
+        }
+      }
+    },
+    "gates": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["gate1_storyboard", "gate2_references", "gate3_drafts", "gate4_final"],
+      "properties": {
+        "gate1_storyboard": {
+          "$ref": "#/$defs/gate"
+        },
+        "gate2_references": {
+          "$ref": "#/$defs/gate"
+        },
+        "gate3_drafts": {
+          "$ref": "#/$defs/gate"
+        },
+        "gate4_final": {
+          "$ref": "#/$defs/gate"
+        }
+      }
+    },
+    "references": {
+      "type": "array",
+      "maxItems": 30,
+      "description": "สถานะภาพอ้างอิงใน 03_References/ (3 กล่อง: Character -> <Picture 1>, Object -> <Picture 2>, Location -> <Picture 3>) รายการต้องตรงกับ storyboard.references",
+      "items": {
+        "$ref": "#/$defs/reference_state"
+      }
+    },
+    "shots": {
+      "type": "array",
+      "maxItems": 60,
+      "description": "สถานะรายช็อต เรียงตาม index ว่างได้เฉพาะก่อน storyboard ผ่าน Gate 1",
+      "items": {
+        "$ref": "#/$defs/shot_state"
+      }
+    },
+    "grids": {
+      "type": "array",
+      "maxItems": 100,
+      "description": "ภาพตาราง 3x3 ที่ NUC สร้างให้ Gate 3 (หน้าละ 9 ช็อต เลขช็อตบนภาพเป็นเลขรวมของทั้งโปรเจกต์ เช่นหน้า 2 = #10-#18)",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["page", "round", "shot_ids", "path", "bytes", "width", "height", "created_at", "sent_at", "vision_qc"],
+        "properties": {
+          "page": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "round": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "รอบรีวิวของ Gate 3 (รอบแรก = 1, หลัง retry = 2, ...)"
+          },
+          "shot_ids": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 9,
+            "items": {
+              "$ref": "#/$defs/shot_id"
+            }
+          },
+          "path": {
+            "$ref": "#/$defs/rel_path"
+          },
+          "bytes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 512000,
+            "description": "ต้องไม่เกิน 500 KB (512000 ไบต์)"
+          },
+          "width": {
+            "type": "integer",
+            "minimum": 240,
+            "maximum": 2048
+          },
+          "height": {
+            "type": "integer",
+            "minimum": 240,
+            "maximum": 2048
+          },
+          "created_at": {
+            "$ref": "#/$defs/datetime"
+          },
+          "sent_at": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/$defs/datetime"
+              }
+            ]
+          },
+          "vision_qc": {
+            "description": "ผลตรวจภาพตารางด้วย Gemini Vision ใน n8n (null ถ้ายังไม่ตรวจ)",
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["model", "checked_at", "flags"],
+                "properties": {
+                  "model": {
+                    "type": "string"
+                  },
+                  "checked_at": {
+                    "$ref": "#/$defs/datetime"
+                  },
+                  "flags": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": ["shot_id", "severity", "issue_th"],
+                      "properties": {
+                        "shot_id": {
+                          "$ref": "#/$defs/shot_id"
+                        },
+                        "severity": {
+                          "type": "string",
+                          "enum": ["info", "warn", "bad"]
+                        },
+                        "issue_th": {
+                          "type": "string",
+                          "maxLength": 300
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    "final": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "path", "probe", "sha256", "drive_file_id", "share_url", "assembled_at", "delivered_at", "colab_shutdown_reminded_at"],
+      "description": "ไฟล์ตัวเต็มที่ NUC ต่อคลิปที่อัพสเกลแล้วกับเสียงมาสเตอร์ (06_Final/FINAL_{ProjectName}.mp4)",
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": ["not_started", "assembling", "ready", "delivered", "failed"]
+        },
+        "path": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "pattern": "^06_Final/FINAL_[A-Za-z0-9][A-Za-z0-9_-]{0,47}\\.mp4$"
+            }
+          ]
+        },
+        "probe": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/probe"
+            }
+          ]
+        },
+        "sha256": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/sha256"
+            }
+          ]
+        },
+        "drive_file_id": {
+          "type": ["string", "null"],
+          "description": "file id บน Google Drive (n8n หาให้หลังไฟล์ซิงก์ขึ้น Drive)"
+        },
+        "share_url": {
+          "type": ["string", "null"],
+          "format": "uri",
+          "description": "ลิงก์ที่ส่งเข้า LINE"
+        },
+        "assembled_at": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/datetime"
+            }
+          ]
+        },
+        "delivered_at": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/datetime"
+            }
+          ]
+        },
+        "colab_shutdown_reminded_at": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/datetime"
+            }
+          ]
+        }
+      }
+    },
+    "cleanup": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["policy", "chunks_deleted_at", "deleted_bytes"],
+      "properties": {
+        "policy": {
+          "type": "string",
+          "enum": ["after_ok_final", "after_ok_final_or_48h", "manual"],
+          "description": "เมื่อไรจะลบ 04_Chunks/ (audio_6s/ และ drafts_480p/) ทิ้ง"
+        },
+        "chunks_deleted_at": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/datetime"
+            }
+          ]
+        },
+        "deleted_bytes": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "stats": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["shot_count", "by_status", "draft_attempts_total", "render_seconds_total", "upscale_seconds_total", "est_cu_used"],
+      "description": "ตัวเลขสรุปที่คำนวณจาก shots[] (ผู้เขียนคนสุดท้ายคำนวณใหม่ทุกครั้ง) ให้ n8n อ่านเร็วโดยไม่ต้องวนลูป",
+      "properties": {
+        "shot_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "by_status": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["pending_draft", "rendering_draft", "review", "pending_upscale", "upscaling", "done", "failed"],
+          "properties": {
+            "pending_draft": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "rendering_draft": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "review": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "pending_upscale": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "upscaling": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "done": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "failed": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "draft_attempts_total": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "render_seconds_total": {
+          "type": "number",
+          "minimum": 0
+        },
+        "upscale_seconds_total": {
+          "type": "number",
+          "minimum": 0
+        },
+        "est_cu_used": {
+          "type": "number",
+          "minimum": 0,
+          "description": "CU โดยประมาณ = (render + upscale วินาที) / 3600 x 1.8 (เรต L4 ใน colab_cu_ledger.json)"
+        }
+      }
+    },
+    "error": {
+      "description": "ข้อผิดพลาดระดับโปรเจกต์ล่าสุด (null ถ้าไม่มี) ข้อผิดพลาดรายช็อตเก็บใน shots[].error",
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "$ref": "#/$defs/error"
+        }
+      ]
+    }
+  },
+  "$defs": {
+    "project_id": {
+      "type": "string",
+      "pattern": "^[0-9]{8}_[A-Za-z0-9][A-Za-z0-9_-]{0,47}$",
+      "description": "YYYYMMDD_ProjectName (ชื่อโฟลเดอร์ใน Projects/) ใช้ตัวอักษรอังกฤษ ตัวเลข _ - เท่านั้น เพื่อให้ path ปลอดภัยทุกระบบ"
+    },
+    "shot_id": {
+      "type": "string",
+      "pattern": "^S(0[1-9]|[1-5][0-9]|60)$",
+      "description": "S01-S60 (5 นาที / 6 วินาที = 50 ช็อต เผื่อไว้ 60) เลขใน LINE ใช้เลขเดียวกัน เช่น retry 4 = S04"
+    },
+    "datetime": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,6})?(Z|[+-][0-9]{2}:[0-9]{2})$",
+      "description": "ISO 8601 พร้อม offset เช่น 2026-12-15T11:20:00+07:00"
+    },
+    "rel_path": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 240,
+      "pattern": "^(?![/\\\\])(?!.*(^|/)\\.\\.(/|$))[^\\\\:*?\"<>|]+$",
+      "description": "path สัมพัทธ์จากโฟลเดอร์โปรเจกต์ ใช้ / ห้ามขึ้นต้นด้วย / ห้ามมี .. หรืออักขระที่ Windows ไม่รับ"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "mode": {
+      "type": "string",
+      "enum": ["mv", "drama", "short"],
+      "description": "mv = มิวสิกวิดีโอจากเพลง, drama = ละครสั้นมีบทพูด (เสียงพากย์ ElevenLabs), short = คลิปสั้นทั่วไป (t2v / i2v)"
+    },
+    "aspect": {
+      "type": "string",
+      "enum": ["16:9", "9:16"]
+    },
+    "audio_source": {
+      "type": "string",
+      "enum": ["master_song", "voiceover_tts", "ai_generated", "none"],
+      "description": "master_song = เพลงต้นฉบับเป็นเสียงหลักของไฟล์ตัวเต็ม, voiceover_tts = เสียงพากย์ ElevenLabs (+BGM), ai_generated = ใช้เสียงที่ H3 สร้างในแต่ละช็อต, none = ไม่มีเสียง"
+    },
+    "upscale_recipe": {
+      "type": "string",
+      "enum": ["seedvr2", "flashvsr", "seedvr2_flashvsr", "none"],
+      "description": "ตรงกับ key ใน upscalers ของ models_registry.yaml: seedvr2 -> 1080p, flashvsr -> 1080p (FlashVSR 1.1), seedvr2_flashvsr -> 2K, none = ไม่อัพสเกล"
+    },
+    "trigger_channel": {
+      "type": "string",
+      "enum": ["line_t2v", "line_i2v", "line_mv", "line_voice", "claude_desktop", "rmb_music_button", "drive_inbox", "n8n_form"]
+    },
+    "actor": {
+      "type": "string",
+      "enum": ["n8n", "nuc_worker", "colab_video", "colab_image", "colab_music", "claude_desktop", "gemini", "user_line", "user_manual"],
+      "description": "ใครเป็นผู้เขียน/สั่ง (user_line = ผู้ใช้พิมพ์ใน LINE, user_manual = ผู้ใช้แก้ไฟล์เอง)"
+    },
+    "stage": {
+      "type": "string",
+      "enum": [
+        "intake",
+        "audio_analysis",
+        "storyboard_writing",
+        "gate1_storyboard",
+        "voice_tts",
+        "audio_slicing",
+        "references",
+        "gate2_references",
+        "drafting",
+        "gate3_drafts",
+        "upscaling",
+        "assembling",
+        "gate4_final",
+        "cleanup",
+        "done",
+        "paused",
+        "failed",
+        "cancelled"
+      ],
+      "description": "ขั้นตอนของโปรเจกต์ ลำดับตามโหมดดูใน README (mv: intake -> audio_analysis -> audio_slicing -> storyboard_writing -> gate1 ..., drama: intake -> storyboard_writing -> gate1 -> voice_tts -> audio_slicing ...)"
+    },
+    "media_file": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "sha256", "duration_s", "codec", "sample_rate", "channels", "bytes"],
+      "properties": {
+        "path": {
+          "$ref": "#/$defs/rel_path"
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "duration_s": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 600
+        },
+        "codec": {
+          "type": "string",
+          "description": "ชื่อ codec จาก ffprobe เช่น mp3, pcm_s16le, aac"
+        },
+        "sample_rate": {
+          "type": "integer",
+          "enum": [22050, 24000, 32000, 44100, 48000]
+        },
+        "channels": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "tracked_file": {
+      "description": "ไฟล์ JSON ที่ผูกกับ manifest เก็บ sha256 ไว้ตรวจว่ามีคนแก้หลังอนุมัติหรือไม่ (null = ยังไม่มีไฟล์)",
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["path", "revision", "sha256", "approved_revision", "approved_sha256", "updated_at"],
+          "properties": {
+            "path": {
+              "$ref": "#/$defs/rel_path"
+            },
+            "revision": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "sha256": {
+              "$ref": "#/$defs/sha256"
+            },
+            "approved_revision": {
+              "type": ["integer", "null"],
+              "minimum": 1,
+              "description": "revision ที่ผ่าน Gate แล้ว หลังอนุมัติ Colab ใช้เฉพาะ revision นี้"
+            },
+            "approved_sha256": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "#/$defs/sha256"
+                }
+              ]
+            },
+            "updated_at": {
+              "$ref": "#/$defs/datetime"
+            }
+          }
+        }
+      ]
+    },
+    "gate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "round", "sent_at", "decided_at", "decided_by", "previews", "commands"],
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": ["not_started", "waiting", "changes_requested", "approved", "skipped"],
+          "description": "waiting = ส่งพรีวิวเข้า LINE แล้วรอคำตอบ, changes_requested = ผู้ใช้สั่งแก้ (edit_sb / regen / retry) กำลังทำรอบใหม่"
+        },
+        "round": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "จำนวนรอบที่ส่งพรีวิว (0 = ยังไม่เคยส่ง)"
+        },
+        "sent_at": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/datetime"
+            }
+          ]
+        },
+        "decided_at": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/datetime"
+            }
+          ]
+        },
+        "decided_by": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/actor"
+            }
+          ]
+        },
+        "previews": {
+          "type": "array",
+          "maxItems": 40,
+          "description": "ไฟล์พรีวิวที่ส่งเข้า LINE ในรอบล่าสุด (ใน 05_LINE_Previews/ หรือ 02_Storyboard/)",
+          "items": {
+            "$ref": "#/$defs/rel_path"
+          }
+        },
+        "commands": {
+          "type": "array",
+          "maxItems": 200,
+          "description": "คำสั่งจาก LINE ที่ n8n แปลงแล้ว เก็บทุกครั้ง (ไว้ตรวจย้อนหลังและกันคำสั่งซ้ำด้วย webhook_event_id)",
+          "items": {
+            "$ref": "#/$defs/gate_command"
+          }
+        }
+      }
+    },
+    "gate_command": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["at", "by", "raw", "command", "args", "webhook_event_id", "result"],
+      "properties": {
+        "at": {
+          "$ref": "#/$defs/datetime"
+        },
+        "by": {
+          "$ref": "#/$defs/actor"
+        },
+        "raw": {
+          "type": "string",
+          "maxLength": 2000,
+          "description": "ข้อความที่ผู้ใช้พิมพ์จริง"
+        },
+        "command": {
+          "type": "string",
+          "enum": ["ok_sb", "edit_sb", "ok_ref", "regen", "retry", "upscale", "ok_final", "reassemble", "pause", "resume", "cancel"]
+        },
+        "args": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "text": {
+              "type": "string",
+              "maxLength": 2000,
+              "description": "ข้อความคำสั่งแก้ของ edit_sb / หมายเหตุของ retry, regen"
+            },
+            "box": {
+              "type": "string",
+              "enum": ["char", "obj", "loc"],
+              "description": "กล่องที่สั่ง regen"
+            },
+            "ref_ids": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^(char|obj|loc)_[a-z0-9_]{1,40}$"
+              }
+            },
+            "shot_ids": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/shot_id"
+              },
+              "description": "เช่น retry 4, 12 -> [S04, S12]"
+            }
+          }
+        },
+        "webhook_event_id": {
+          "type": ["string", "null"],
+          "description": "webhookEventId จาก LINE ใช้กันประมวลผลซ้ำเมื่อ LINE ส่ง redelivery"
+        },
+        "result": {
+          "type": "string",
+          "enum": ["accepted", "rejected_wrong_gate", "rejected_invalid", "duplicate"]
+        }
+      }
+    },
+    "reference_state": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ref_id", "box", "tag", "path", "source", "status", "attempts", "ideogram", "updated_at"],
+      "properties": {
+        "ref_id": {
+          "type": "string",
+          "pattern": "^(char|obj|loc)_[a-z0-9_]{1,40}$"
+        },
+        "box": {
+          "type": "string",
+          "enum": ["Character", "Object", "Location"]
+        },
+        "tag": {
+          "type": "string",
+          "enum": ["<Picture 1>", "<Picture 2>", "<Picture 3>"],
+          "description": "Character = <Picture 1>, Object = <Picture 2>, Location = <Picture 3>"
+        },
+        "path": {
+          "type": "string",
+          "pattern": "^03_References/(Character|Object|Location)/[A-Za-z0-9_\\-]+\\.(png|jpg|jpeg|webp)$"
+        },
+        "source": {
+          "type": "string",
+          "enum": ["user", "ideogram_4.6", "rmb_image_manual"],
+          "description": "user = ผู้ใช้ใส่เอง, ideogram_4.6 = rmb-image-colab เจนให้ใน AutoFlow, rmb_image_manual = ผู้ใช้เจนเองจากหน้า Manual"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["missing", "queued", "generating", "ready", "rejected"]
+        },
+        "attempts": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10
+        },
+        "ideogram": {
+          "description": "ข้อมูลการเจน (null ถ้าผู้ใช้ใส่ภาพเอง)",
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["prompt_en", "seed", "job_id", "finished_at"],
+              "properties": {
+                "prompt_en": {
+                  "type": "string",
+                  "maxLength": 2000
+                },
+                "seed": {
+                  "$ref": "#/$defs/seed"
+                },
+                "job_id": {
+                  "type": ["string", "null"]
+                },
+                "finished_at": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "$ref": "#/$defs/datetime"
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        "updated_at": {
+          "$ref": "#/$defs/datetime"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "box": {
+                "const": "Character"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "ref_id": {
+                "pattern": "^char_"
+              },
+              "tag": {
+                "const": "<Picture 1>"
+              },
+              "path": {
+                "pattern": "^03_References/Character/"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "box": {
+                "const": "Object"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "ref_id": {
+                "pattern": "^obj_"
+              },
+              "tag": {
+                "const": "<Picture 2>"
+              },
+              "path": {
+                "pattern": "^03_References/Object/"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "box": {
+                "const": "Location"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "ref_id": {
+                "pattern": "^loc_"
+              },
+              "tag": {
+                "const": "<Picture 3>"
+              },
+              "path": {
+                "pattern": "^03_References/Location/"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "seed": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295,
+      "description": "จำกัดไว้ที่ 32 บิต เพราะ n8n (JavaScript) อ่านเลขเกิน 2^53 ไม่แม่น"
+    },
+    "probe": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["width", "height", "fps", "frames", "duration_s", "has_audio", "bytes"],
+      "description": "ผลจาก ffprobe ของไฟล์จริง (ใช้กับ Smart Output Naming)",
+      "properties": {
+        "width": {
+          "type": "integer",
+          "minimum": 16
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 16
+        },
+        "fps": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "frames": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "duration_s": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "has_audio": {
+          "type": "boolean"
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "error": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["stage", "code", "message", "at", "by", "count"],
+      "properties": {
+        "stage": {
+          "type": "string",
+          "enum": ["intake", "audio", "storyboard", "references", "draft", "upscale", "grid", "assemble", "line", "drive"]
+        },
+        "code": {
+          "type": "string",
+          "enum": ["OOM", "COMFY_ERROR", "TIMEOUT", "MISSING_FILE", "BAD_INPUT", "DRIVE_SYNC", "QUOTA", "API_ERROR", "VALIDATION", "CANCELLED", "UNKNOWN"],
+          "description": "OOM = VRAM ไม่พอบน L4, QUOTA = Gemini/ElevenLabs/LINE เกินโควตา, DRIVE_SYNC = ไฟล์ยังไม่ซิงก์ครบ"
+        },
+        "message": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "at": {
+          "$ref": "#/$defs/datetime"
+        },
+        "by": {
+          "$ref": "#/$defs/actor"
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "เกิดซ้ำกี่ครั้งติดกัน"
+        }
+      }
+    },
+    "shot_status": {
+      "type": "string",
+      "enum": ["pending_draft", "rendering_draft", "review", "pending_upscale", "upscaling", "done", "failed"],
+      "description": "pending_draft -> rendering_draft -> review -> pending_upscale -> upscaling -> done; retry: review/failed -> pending_draft (seed ใหม่); recipe none: review -> done"
+    },
+    "shot_state": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["shot_id", "index", "label", "status", "chunk", "draft", "upscale", "review", "error", "updated_at", "updated_by"],
+      "properties": {
+        "shot_id": {
+          "$ref": "#/$defs/shot_id"
+        },
+        "index": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 60,
+          "description": "ลำดับช็อต ต้องตรงกับเลขใน shot_id (S04 -> 4)"
+        },
+        "label": {
+          "type": "string",
+          "enum": ["VOCAL", "B-ROLL", "DIALOGUE"]
+        },
+        "status": {
+          "$ref": "#/$defs/shot_status"
+        },
+        "chunk": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["start_s", "end_s", "duration_s", "audio_path"],
+          "description": "ช่วงเวลาบนเสียงมาสเตอร์ที่ช็อตนี้ครอบคลุม (คัดลอกจาก audio_map.chunks) ใช้ตัดคลิปให้ตรงตอนต่อไฟล์",
+          "properties": {
+            "start_s": {
+              "type": "number",
+              "minimum": 0
+            },
+            "end_s": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "duration_s": {
+              "type": "number",
+              "minimum": 1.0,
+              "maximum": 6.5,
+              "description": "ปกติ 4.0-6.5 วินาที (ท่อนสุดท้ายของเพลงสั้นได้ถึง 1.0) ต้องไม่เกินความยาวตัวร่างที่ใช้ได้ (158 เฟรม = 6.583 วินาที)"
+            },
+            "audio_path": {
+              "description": "ไฟล์เสียงท่อนนี้ (04_Chunks/audio_6s/Sxx.wav) ใช้เป็น <Audio 1> ของช็อต VOCAL / DIALOGUE, null สำหรับโหมดที่ไม่มีเสียงต้นฉบับ",
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^04_Chunks/audio_6s/S[0-9]{2}\\.wav$"
+                }
+              ]
+            }
+          }
+        },
+        "draft": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["attempt", "seed", "seed_history", "path", "probe", "worker_id", "started_at", "finished_at", "render_s", "vram_freed"],
+          "properties": {
+            "attempt": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10,
+              "description": "รอบเรนเดอร์ปัจจุบัน (0 = ยังไม่เคยเรนเดอร์) retry แต่ละครั้ง +1"
+            },
+            "seed": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "#/$defs/seed"
+                }
+              ]
+            },
+            "seed_history": {
+              "type": "array",
+              "maxItems": 10,
+              "description": "seed ของรอบก่อน ๆ (retry ห้ามใช้ seed ซ้ำ)",
+              "items": {
+                "$ref": "#/$defs/seed"
+              }
+            },
+            "path": {
+              "description": "04_Chunks/drafts_480p/Sxx_aN_864x480.mp4 (ชื่อลงท้ายด้วยขนาดจริงจาก ffprobe)",
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^04_Chunks/drafts_480p/S[0-9]{2}_a[0-9]{1,2}_(864x480|480x864)\\.mp4$"
+                }
+              ]
+            },
+            "probe": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "#/$defs/probe"
+                }
+              ]
+            },
+            "worker_id": {
+              "type": ["string", "null"]
+            },
+            "started_at": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "#/$defs/datetime"
+                }
+              ]
+            },
+            "finished_at": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "#/$defs/datetime"
+                }
+              ]
+            },
+            "render_s": {
+              "type": ["number", "null"],
+              "minimum": 0
+            },
+            "vram_freed": {
+              "type": "boolean",
+              "description": "true เมื่อ Colab ล้าง VRAM หลังจบช็อตนี้แล้ว (กฎโปรเจกต์)"
+            }
+          }
+        },
+        "upscale": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["recipe", "path", "probe", "source_draft_attempt", "worker_id", "started_at", "finished_at", "upscale_s", "vram_freed"],
+          "properties": {
+            "recipe": {
+              "$ref": "#/$defs/upscale_recipe"
+            },
+            "path": {
+              "description": "06_Final/upscaled_6s/Sxx_aN_864x480_UP-1080p_FlashVSR1.1.mp4 (Smart Output Naming)",
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^06_Final/upscaled_6s/S[0-9]{2}_a[0-9]{1,2}_(864x480|480x864)_UP-(1080p|2K)_(SeedVR2|FlashVSR1\\.1|SeedVR2-FlashVSR1\\.1)\\.mp4$"
+                }
+              ]
+            },
+            "probe": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "#/$defs/probe"
+                }
+              ]
+            },
+            "source_draft_attempt": {
+              "type": ["integer", "null"],
+              "minimum": 1,
+              "description": "อัพสเกลจากตัวร่างรอบไหน (ต้องเท่ากับ draft.attempt ที่ผ่าน Gate 3)"
+            },
+            "worker_id": {
+              "type": ["string", "null"]
+            },
+            "started_at": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "#/$defs/datetime"
+                }
+              ]
+            },
+            "finished_at": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "#/$defs/datetime"
+                }
+              ]
+            },
+            "upscale_s": {
+              "type": ["number", "null"],
+              "minimum": 0
+            },
+            "vram_freed": {
+              "type": "boolean"
+            }
+          }
+        },
+        "review": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["grid_page", "grid_cell", "retry_requests"],
+          "properties": {
+            "grid_page": {
+              "type": ["integer", "null"],
+              "minimum": 1,
+              "description": "อยู่ในภาพตาราง 3x3 หน้าไหน = ceil(index / 9)"
+            },
+            "grid_cell": {
+              "type": ["integer", "null"],
+              "minimum": 1,
+              "maximum": 9,
+              "description": "ช่องที่ 1-9 (ซ้ายไปขวา บนลงล่าง) = ((index - 1) mod 9) + 1"
+            },
+            "retry_requests": {
+              "type": "array",
+              "maxItems": 10,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["at", "by", "from_attempt", "note"],
+                "properties": {
+                  "at": {
+                    "$ref": "#/$defs/datetime"
+                  },
+                  "by": {
+                    "$ref": "#/$defs/actor"
+                  },
+                  "from_attempt": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "note": {
+                    "type": ["string", "null"],
+                    "maxLength": 500,
+                    "description": "หมายเหตุจากผู้ใช้หรือ Vision QC เช่น 'หน้าเพี้ยน'"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "error": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/error"
+            }
+          ]
+        },
+        "updated_at": {
+          "$ref": "#/$defs/datetime"
+        },
+        "updated_by": {
+          "$ref": "#/$defs/actor"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "enum": ["review", "pending_upscale", "upscaling", "done"]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "draft": {
+                "properties": {
+                  "attempt": {
+                    "minimum": 1
+                  },
+                  "seed": {
+                    "$ref": "#/$defs/seed"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "probe": {
+                    "$ref": "#/$defs/probe"
+                  },
+                  "vram_freed": {
+                    "const": true
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "failed"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "error": {
+                "$ref": "#/$defs/error"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "label": {
+                "enum": ["VOCAL", "DIALOGUE"]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "chunk": {
+                "properties": {
+                  "audio_path": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

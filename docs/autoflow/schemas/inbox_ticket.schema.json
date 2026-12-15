@@ -1,0 +1,288 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/rambles26-mizo/rmb-video-colab/docs/autoflow/schemas/inbox_ticket.schema.json",
+  "title": "RMB AutoFlow · 00_Inbox/*.ticket.json",
+  "description": "ใบงานมาตรฐานที่ทุกช่องทาง (LINE, Claude Desktop, ปุ่มใน RMB Music, โยนไฟล์ลง Drive, n8n Form) วางไว้ใน /RMB_AutoFlow/00_Inbox/ ชื่อไฟล์ {YYYYMMDD-HHMMSS}_{channel}_{4 ตัวสุ่ม}.ticket.json n8n อ่านใบงาน สร้างโฟลเดอร์โปรเจกต์ ย้ายไฟล์แนบเข้า 01_Input/ แล้วย้ายใบงานไปเก็บที่ 01_Input/ticket.json ช่องทางที่โยนไฟล์เปล่า ๆ (ไม่มีใบงาน) n8n จะสร้างใบงานให้เองโดยเดาจากนามสกุลไฟล์",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "ticket_id", "action", "channel", "created_at", "created_by", "project_id", "request", "files", "line", "status"],
+  "properties": {
+    "schema": {
+      "const": "rmb-autoflow/inbox_ticket@1"
+    },
+    "ticket_id": {
+      "type": "string",
+      "pattern": "^[0-9]{8}-[0-9]{6}_(line_t2v|line_i2v|line_mv|line_voice|claude_desktop|rmb_music_button|drive_inbox|n8n_form)_[a-z0-9]{4}$",
+      "description": "เท่ากับชื่อไฟล์ไม่รวม .ticket.json"
+    },
+    "action": {
+      "type": "string",
+      "enum": ["new_project", "storyboard_ready", "attach_files"],
+      "description": "new_project = เริ่มงานใหม่, storyboard_ready = Claude Desktop เขียน storyboard.json เสร็จแล้ว ขอให้ n8n ส่ง Gate 1 (Claude เขียน _System/ ไม่ได้ จึงแจ้งผ่าน Inbox), attach_files = เพิ่มไฟล์ (เช่นภาพอ้างอิง) ให้โปรเจกต์ที่มีอยู่"
+    },
+    "channel": {
+      "type": "string",
+      "enum": ["line_t2v", "line_i2v", "line_mv", "line_voice", "claude_desktop", "rmb_music_button", "drive_inbox", "n8n_form"]
+    },
+    "created_at": {
+      "$ref": "#/$defs/datetime"
+    },
+    "created_by": {
+      "type": "string",
+      "enum": ["n8n", "claude_desktop", "colab_music", "user_manual"]
+    },
+    "project_id": {
+      "description": "null สำหรับ new_project (n8n ตั้งชื่อให้), ต้องมีค่าสำหรับ storyboard_ready และ attach_files",
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "string",
+          "pattern": "^[0-9]{8}_[A-Za-z0-9][A-Za-z0-9_-]{0,47}$"
+        }
+      ]
+    },
+    "request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode", "title", "project_name", "brief_th", "aspect", "upscale_recipe", "target_duration_s", "storyboard_by", "storyboard_revision", "music"],
+      "properties": {
+        "mode": {
+          "type": ["string", "null"],
+          "enum": ["mv", "drama", "short", null]
+        },
+        "title": {
+          "type": ["string", "null"],
+          "maxLength": 120
+        },
+        "project_name": {
+          "type": ["string", "null"],
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,47}$",
+          "description": "ส่วนชื่อของ project_id (ภาษาอังกฤษ) ถ้า null n8n ให้ Gemini ตั้งจาก title"
+        },
+        "brief_th": {
+          "type": ["string", "null"],
+          "maxLength": 4000,
+          "description": "โจทย์/พล็อตที่ผู้ใช้พิมพ์ เช่นข้อความหลัง /t2v"
+        },
+        "aspect": {
+          "type": "string",
+          "enum": ["16:9", "9:16"]
+        },
+        "upscale_recipe": {
+          "type": "string",
+          "enum": ["seedvr2", "flashvsr", "seedvr2_flashvsr", "none"]
+        },
+        "target_duration_s": {
+          "type": ["number", "null"],
+          "minimum": 6,
+          "maximum": 330,
+          "description": "ความยาวที่ต้องการ (mv ใช้ความยาวเพลงจริง; drama/short ใช้ค่านี้ 120-300)"
+        },
+        "storyboard_by": {
+          "type": "string",
+          "enum": ["claude_desktop", "gemini"],
+          "description": "ใครเขียนบท: claude_desktop = รอผู้ใช้เปิด Claude Desktop บน NUC เขียน, gemini = n8n ให้ Gemini เขียนเลย (งานด่วนจากมือถือ)"
+        },
+        "storyboard_revision": {
+          "type": ["integer", "null"],
+          "minimum": 1,
+          "description": "ใช้กับ action = storyboard_ready: revision ของ storyboard.json ที่เขียนเสร็จ"
+        },
+        "music": {
+          "description": "ข้อมูลเพลงจากปุ่ม [🎬 ส่งเพลงเข้า AutoMV] ใน RMB Music (null ช่องทางอื่น)",
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["song_title", "artist", "bpm", "key", "lyrics_text", "source_take"],
+              "properties": {
+                "song_title": {
+                  "type": "string",
+                  "maxLength": 120
+                },
+                "artist": {
+                  "type": ["string", "null"],
+                  "maxLength": 120
+                },
+                "bpm": {
+                  "type": ["number", "null"],
+                  "minimum": 30,
+                  "maximum": 260
+                },
+                "key": {
+                  "type": ["string", "null"],
+                  "maxLength": 12
+                },
+                "lyrics_text": {
+                  "type": ["string", "null"],
+                  "maxLength": 10000
+                },
+                "source_take": {
+                  "type": "string",
+                  "maxLength": 240,
+                  "description": "ชื่อไฟล์ต้นทางใน outputs/ ของ RMB Music"
+                }
+              }
+            }
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "storyboard_by": {
+                "const": "claude_desktop"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "mode": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "files": {
+      "type": "array",
+      "maxItems": 30,
+      "description": "ไฟล์แนบที่วางไว้ใน 00_Inbox/ พร้อมใบงาน (ชื่อไฟล์ขึ้นต้นด้วย ticket_id เพื่อไม่ให้ชนกัน)",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["role", "name", "mime", "bytes"],
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": ["master_audio", "voice_audio", "lyrics", "plot", "source_image", "ref_character", "ref_object", "ref_location"],
+            "description": "n8n ย้ายไป: master_audio/voice_audio/lyrics/plot/source_image -> 01_Input/, ref_* -> 03_References/{Character|Object|Location}/"
+          },
+          "name": {
+            "type": "string",
+            "pattern": "^[^/\\\\:*?\"<>|]{1,200}$",
+            "description": "ชื่อไฟล์ใน 00_Inbox/"
+          },
+          "mime": {
+            "type": "string",
+            "enum": ["audio/mpeg", "audio/wav", "audio/x-wav", "audio/flac", "audio/mp4", "text/plain", "text/markdown", "image/png", "image/jpeg", "image/webp"]
+          },
+          "bytes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 209715200
+          }
+        }
+      }
+    },
+    "line": {
+      "description": "ผู้รับการแจ้งเตือนใน LINE (null = ใช้ค่าเริ่มต้น LINE_DEFAULT_TO ใน n8n)",
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["to", "to_type", "webhook_event_id"],
+          "properties": {
+            "to": {
+              "type": "string",
+              "pattern": "^[UCR][0-9a-f]{32}$"
+            },
+            "to_type": {
+              "type": "string",
+              "enum": ["user", "group", "room"]
+            },
+            "webhook_event_id": {
+              "type": ["string", "null"]
+            }
+          }
+        }
+      ]
+    },
+    "status": {
+      "type": "string",
+      "enum": ["new", "processed", "rejected"],
+      "description": "ผู้สร้างตั้งเป็น new เสมอ n8n เปลี่ยนเป็น processed/rejected ตอนย้ายไฟล์ออกจาก Inbox"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "enum": ["storyboard_ready", "attach_files"]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "project_id": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "storyboard_ready"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "channel": {
+            "const": "claude_desktop"
+          },
+          "request": {
+            "properties": {
+              "storyboard_revision": {
+                "type": "integer"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "channel": {
+            "const": "rmb_music_button"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "request": {
+            "properties": {
+              "mode": {
+                "const": "mv"
+              },
+              "music": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "datetime": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,6})?(Z|[+-][0-9]{2}:[0-9]{2})$"
+    }
+  }
+}

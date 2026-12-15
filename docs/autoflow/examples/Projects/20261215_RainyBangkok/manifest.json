@@ -1,0 +1,1458 @@
+{
+  "schema": "rmb-autoflow/manifest@1",
+  "project_id": "20261215_RainyBangkok",
+  "title": "ฝนตกที่บางกอก (MV)",
+  "mode": "mv",
+  "trigger": {
+    "channel": "rmb_music_button",
+    "received_at": "2026-12-15T10:01:12+07:00",
+    "ticket_path": "01_Input/ticket.json",
+    "command_text": null
+  },
+  "created_at": "2026-12-15T10:01:40+07:00",
+  "updated_at": "2026-12-15T13:12:15+07:00",
+  "updated_by": "colab_video",
+  "revision": 57,
+  "stage": "gate3_drafts",
+  "stage_history": [
+    {
+      "stage": "intake",
+      "at": "2026-12-15T10:01:40+07:00",
+      "by": "n8n",
+      "note": "สร้างโปรเจกต์จากใบงานของ RMB Music"
+    },
+    {
+      "stage": "audio_analysis",
+      "at": "2026-12-15T10:02:10+07:00",
+      "by": "n8n"
+    },
+    {
+      "stage": "audio_slicing",
+      "at": "2026-12-15T10:18:10+07:00",
+      "by": "n8n"
+    },
+    {
+      "stage": "storyboard_writing",
+      "at": "2026-12-15T10:21:45+07:00",
+      "by": "n8n",
+      "note": "รอ Claude Desktop บน NUC เขียนบท"
+    },
+    {
+      "stage": "gate1_storyboard",
+      "at": "2026-12-15T10:34:02+07:00",
+      "by": "n8n"
+    },
+    {
+      "stage": "references",
+      "at": "2026-12-15T11:20:30+07:00",
+      "by": "n8n"
+    },
+    {
+      "stage": "gate2_references",
+      "at": "2026-12-15T12:06:20+07:00",
+      "by": "n8n"
+    },
+    {
+      "stage": "drafting",
+      "at": "2026-12-15T12:39:10+07:00",
+      "by": "n8n"
+    },
+    {
+      "stage": "gate3_drafts",
+      "at": "2026-12-15T13:03:02+07:00",
+      "by": "n8n"
+    }
+  ],
+  "settings": {
+    "aspect": "16:9",
+    "audio_source": "master_song",
+    "draft": {
+      "preset": "h3_ref2va_singularity_turbo",
+      "width": 864,
+      "height": 480,
+      "seconds": 6,
+      "fps": 24,
+      "frames": 158,
+      "steps": 4,
+      "upscale_in_draft": false,
+      "free_vram_after_each_shot": true
+    },
+    "upscale": {
+      "recipe": "flashvsr",
+      "target_label": "1080p",
+      "target_width": 1728,
+      "target_height": 960,
+      "tool_tag": "FlashVSR1.1"
+    },
+    "voice": null,
+    "timezone": "Asia/Bangkok"
+  },
+  "inputs": {
+    "master_audio": {
+      "path": "01_Input/RainyBangkok_master.wav",
+      "sha256": "f2839157065af127d6b983f030f69fce507b59160cc0af471e06778c7d91d7ad",
+      "duration_s": 121.6,
+      "codec": "pcm_s16le",
+      "sample_rate": 48000,
+      "channels": 2,
+      "bytes": 23347244
+    },
+    "lyrics_path": "01_Input/lyrics.txt",
+    "plot_path": null,
+    "source_images": []
+  },
+  "files": {
+    "storyboard": {
+      "path": "02_Storyboard/storyboard.json",
+      "revision": 2,
+      "sha256": "f615d65ab8adbd214a128ef726567c941b699bd476c8534366ec83d868dc1d19",
+      "approved_revision": 2,
+      "approved_sha256": "f615d65ab8adbd214a128ef726567c941b699bd476c8534366ec83d868dc1d19",
+      "updated_at": "2026-12-15T11:05:44+07:00"
+    },
+    "audio_map": {
+      "path": "02_Storyboard/audio_map.json",
+      "revision": 2,
+      "sha256": "eb8129a6e617b625e97e748a3a43637b278250c19d4ed156b342cd07b714125d",
+      "approved_revision": 2,
+      "approved_sha256": "eb8129a6e617b625e97e748a3a43637b278250c19d4ed156b342cd07b714125d",
+      "updated_at": "2026-12-15T10:21:40+07:00"
+    }
+  },
+  "line": {
+    "to": "U33111f699c53b54a349f6689386310a5",
+    "to_type": "user",
+    "last_push_at": "2026-12-15T13:10:44+07:00",
+    "last_reply_token_used": null
+  },
+  "gates": {
+    "gate1_storyboard": {
+      "status": "approved",
+      "round": 2,
+      "sent_at": "2026-12-15T11:06:30+07:00",
+      "decided_at": "2026-12-15T11:20:28+07:00",
+      "decided_by": "user_line",
+      "previews": [
+        "05_LINE_Previews/sb_summary_r2.jpg"
+      ],
+      "commands": [
+        {
+          "at": "2026-12-15T10:51:17+07:00",
+          "by": "user_line",
+          "raw": "edit_sb ช็อต 13 ให้ฝนหยุดก่อนขึ้นดาดฟ้า และช็อต 18 อย่าให้มีผู้ชายในภาพ",
+          "command": "edit_sb",
+          "args": {
+            "text": "ช็อต 13 ให้ฝนหยุดก่อนขึ้นดาดฟ้า และช็อต 18 อย่าให้มีผู้ชายในภาพ"
+          },
+          "webhook_event_id": "01JFQ8R2M3W7ZK5Y0A1B2C3D4E",
+          "result": "accepted"
+        },
+        {
+          "at": "2026-12-15T11:20:28+07:00",
+          "by": "user_line",
+          "raw": "ok_sb",
+          "command": "ok_sb",
+          "args": {},
+          "webhook_event_id": "01JFQAH6T8V0C2D4F6G8H0J2K4",
+          "result": "accepted"
+        }
+      ]
+    },
+    "gate2_references": {
+      "status": "approved",
+      "round": 2,
+      "sent_at": "2026-12-15T12:24:40+07:00",
+      "decided_at": "2026-12-15T12:39:05+07:00",
+      "decided_by": "user_line",
+      "previews": [
+        "05_LINE_Previews/ref_char_mali.jpg",
+        "05_LINE_Previews/ref_char_tan.jpg",
+        "05_LINE_Previews/ref_obj_red_umbrella.jpg",
+        "05_LINE_Previews/ref_loc_soi_night.jpg",
+        "05_LINE_Previews/ref_loc_rooftop.jpg"
+      ],
+      "commands": [
+        {
+          "at": "2026-12-15T12:15:02+07:00",
+          "by": "user_line",
+          "raw": "regen loc ขอดาดฟ้าที่มีไฟประดับด้วย",
+          "command": "regen",
+          "args": {
+            "box": "loc",
+            "ref_ids": [
+              "loc_rooftop"
+            ],
+            "text": "ขอดาดฟ้าที่มีไฟประดับด้วย"
+          },
+          "webhook_event_id": "01JFQEB1N3P5R7T9V1X3Z5B7D9",
+          "result": "accepted"
+        },
+        {
+          "at": "2026-12-15T12:39:05+07:00",
+          "by": "user_line",
+          "raw": "ok_ref",
+          "command": "ok_ref",
+          "args": {},
+          "webhook_event_id": "01JFQFZ0A2C4E6G8J0L2N4Q6S8",
+          "result": "accepted"
+        }
+      ]
+    },
+    "gate3_drafts": {
+      "status": "changes_requested",
+      "round": 1,
+      "sent_at": "2026-12-15T13:03:02+07:00",
+      "decided_at": "2026-12-15T13:10:42+07:00",
+      "decided_by": "user_line",
+      "previews": [
+        "05_LINE_Previews/grid_r1_p1.jpg",
+        "05_LINE_Previews/grid_r1_p2.jpg",
+        "05_LINE_Previews/grid_r1_p3.jpg"
+      ],
+      "commands": [
+        {
+          "at": "2026-12-15T13:10:42+07:00",
+          "by": "user_line",
+          "raw": "retry 4, 12",
+          "command": "retry",
+          "args": {
+            "shot_ids": [
+              "S04",
+              "S12"
+            ]
+          },
+          "webhook_event_id": "01JFQHM4B6D8F0H2K4M6P8R0T2",
+          "result": "accepted"
+        }
+      ]
+    },
+    "gate4_final": {
+      "status": "not_started",
+      "round": 0,
+      "sent_at": null,
+      "decided_at": null,
+      "decided_by": null,
+      "previews": [],
+      "commands": []
+    }
+  },
+  "references": [
+    {
+      "ref_id": "char_mali",
+      "box": "Character",
+      "tag": "<Picture 1>",
+      "path": "03_References/Character/char_mali.png",
+      "source": "user",
+      "status": "ready",
+      "attempts": 0,
+      "ideogram": null,
+      "updated_at": "2026-12-15T10:02:00+07:00"
+    },
+    {
+      "ref_id": "char_tan",
+      "box": "Character",
+      "tag": "<Picture 1>",
+      "path": "03_References/Character/char_tan.png",
+      "source": "ideogram_4.6",
+      "status": "ready",
+      "attempts": 1,
+      "ideogram": {
+        "prompt_en": "Character turnaround sheet of a 26-year-old Thai man, short tousled black hair, warm smile, slim build, wearing a faded denim jacket over a grey hoodie, black trousers, canvas shoes. Front view, three-quarter view, side view and back view on a plain white background, even studio light, full body, realistic photographic style.",
+        "seed": 77120,
+        "job_id": "J20261215-0003",
+        "finished_at": "2026-12-15T12:05:51+07:00"
+      },
+      "updated_at": "2026-12-15T12:05:51+07:00"
+    },
+    {
+      "ref_id": "obj_red_umbrella",
+      "box": "Object",
+      "tag": "<Picture 2>",
+      "path": "03_References/Object/obj_red_umbrella.png",
+      "source": "ideogram_4.6",
+      "status": "ready",
+      "attempts": 1,
+      "ideogram": {
+        "prompt_en": "A vintage red canvas umbrella with a curved wooden handle and eight brass-tipped ribs, shown fully open at a three-quarter angle, centered on a plain light grey background, soft product lighting, sharp detail, no text, no people.",
+        "seed": 5521,
+        "job_id": "J20261215-0003",
+        "finished_at": "2026-12-15T12:05:51+07:00"
+      },
+      "updated_at": "2026-12-15T12:05:51+07:00"
+    },
+    {
+      "ref_id": "loc_soi_night",
+      "box": "Location",
+      "tag": "<Picture 3>",
+      "path": "03_References/Location/loc_soi_night.jpg",
+      "source": "user",
+      "status": "ready",
+      "attempts": 0,
+      "ideogram": null,
+      "updated_at": "2026-12-15T10:02:00+07:00"
+    },
+    {
+      "ref_id": "loc_rooftop",
+      "box": "Location",
+      "tag": "<Picture 3>",
+      "path": "03_References/Location/loc_rooftop.jpg",
+      "source": "ideogram_4.6",
+      "status": "ready",
+      "attempts": 2,
+      "ideogram": {
+        "prompt_en": "An empty concrete rooftop of an old Bangkok shophouse at night just after rain, puddles reflecting the city skyline with distant skyscrapers, string lights along a rusty railing, potted plants, water tanks, wide view at eye level, no people, cinematic photographic style.",
+        "seed": 90311,
+        "job_id": "J20261215-0004",
+        "finished_at": "2026-12-15T12:24:10+07:00"
+      },
+      "updated_at": "2026-12-15T12:24:10+07:00"
+    }
+  ],
+  "shots": [
+    {
+      "shot_id": "S01",
+      "index": 1,
+      "label": "B-ROLL",
+      "status": "review",
+      "chunk": {
+        "start_s": 0.0,
+        "end_s": 6.38,
+        "duration_s": 6.38,
+        "audio_path": "04_Chunks/audio_6s/S01.wav"
+      },
+      "draft": {
+        "attempt": 1,
+        "seed": 118220431,
+        "seed_history": [],
+        "path": "04_Chunks/drafts_480p/S01_a1_864x480.mp4",
+        "probe": {
+          "width": 864,
+          "height": 480,
+          "fps": 24,
+          "frames": 158,
+          "duration_s": 6.583,
+          "has_audio": true,
+          "bytes": 2413711
+        },
+        "worker_id": "colab_video-L4-3f9a1c22",
+        "started_at": "2026-12-15T12:40:05+07:00",
+        "finished_at": "2026-12-15T12:41:07+07:00",
+        "render_s": 61.2,
+        "vram_freed": true
+      },
+      "upscale": {
+        "recipe": "flashvsr",
+        "path": null,
+        "probe": null,
+        "source_draft_attempt": null,
+        "worker_id": null,
+        "started_at": null,
+        "finished_at": null,
+        "upscale_s": null,
+        "vram_freed": false
+      },
+      "review": {
+        "grid_page": 1,
+        "grid_cell": 1,
+        "retry_requests": []
+      },
+      "error": null,
+      "updated_at": "2026-12-15T12:41:07+07:00",
+      "updated_by": "colab_video"
+    },
+    {
+      "shot_id": "S02",
+      "index": 2,
+      "label": "B-ROLL",
+      "status": "review",
+      "chunk": {
+        "start_s": 6.38,
+        "end_s": 12.4,
+        "duration_s": 6.02,
+        "audio_path": "04_Chunks/audio_6s/S02.wav"
+      },
+      "draft": {
+        "attempt": 1,
+        "seed": 902114377,
+        "seed_history": [],
+        "path": "04_Chunks/drafts_480p/S02_a1_864x480.mp4",
+        "probe": {
+          "width": 864,
+          "height": 480,
+          "fps": 24,
+          "frames": 158,
+          "duration_s": 6.583,
+          "has_audio": true,
+          "bytes": 2427422
+        },
+        "worker_id": "colab_video-L4-3f9a1c22",
+        "started_at": "2026-12-15T12:41:05+07:00",
+        "finished_at": "2026-12-15T12:42:07+07:00",
+        "render_s": 59.8,
+        "vram_freed": true
+      },
+      "upscale": {
+        "recipe": "flashvsr",
+        "path": null,
+        "probe": null,
+        "source_draft_attempt": null,
+        "worker_id": null,
+        "started_at": null,
+        "finished_at": null,
+        "upscale_s": null,
+        "vram_freed": false
+      },
+      "review": {
+        "grid_page": 1,
+        "grid_cell": 2,
+        "retry_requests": []
+      },
+      "error": null,
+      "updated_at": "2026-12-15T12:42:07+07:00",
+      "updated_by": "colab_video"
+    },
+    {
+      "shot_id": "S03",
+      "index": 3,
+      "label": "VOCAL",
+      "status": "review",
+      "chunk": {
+        "start_s": 12.4,
+        "end_s": 18.71,
+        "duration_s": 6.31,
+        "audio_path": "04_Chunks/audio_6s/S03.wav"
+      },
+      "draft": {
+        "attempt": 1,
+        "seed": 33410982,
+        "seed_history": [],
+        "path": "04_Chunks/drafts_480p/S03_a1_864x480.mp4",
+        "probe": {
+          "width": 864,
+          "height": 480,
+          "fps": 24,
+          "frames": 158,
+          "duration_s": 6.583,
+          "has_audio": true,
+          "bytes": 2441133
+        },
+        "worker_id": "colab_video-L4-3f9a1c22",
+        "started_at": "2026-12-15T12:42:05+07:00",
+        "finished_at": "2026-12-15T12:43:07+07:00",
+        "render_s": 64.1,
+        "vram_freed": true
+      },
+      "upscale": {
+        "recipe": "flashvsr",
+        "path": null,
+        "probe": null,
+        "source_draft_attempt": null,
+        "worker_id": null,
+        "started_at": null,
+        "finished_at": null,
+        "upscale_s": null,
+        "vram_freed": false
+      },
+      "review": {
+        "grid_page": 1,
+        "grid_cell": 3,
+        "retry_requests": []
+      },
+      "error": null,
+      "updated_at": "2026-12-15T12:43:07+07:00",
+      "updated_by": "colab_video"
+    },
+    {
+      "shot_id": "S04",
+      "index": 4,
+      "label": "VOCAL",
+      "status": "rendering_draft",
+      "chunk": {
+        "start_s": 18.71,
+        "end_s": 24.45,
+        "duration_s": 5.74,
+        "audio_path": "04_Chunks/audio_6s/S04.wav"
+      },
+      "draft": {
+        "attempt": 2,
+        "seed": 3684021957,
+        "seed_history": [
+          2750091123
+        ],
+        "path": null,
+        "probe": null,
+        "worker_id": "colab_video-L4-3f9a1c22",
+        "started_at": "2026-12-15T13:12:15+07:00",
+        "finished_at": null,
+        "render_s": null,
+        "vram_freed": false
+      },
+      "upscale": {
+        "recipe": "flashvsr",
+        "path": null,
+        "probe": null,
+        "source_draft_attempt": null,
+        "worker_id": null,
+        "started_at": null,
+        "finished_at": null,
+        "upscale_s": null,
+        "vram_freed": false
+      },
+      "review": {
+        "grid_page": 1,
+        "grid_cell": 4,
+        "retry_requests": [
+          {
+            "at": "2026-12-15T13:10:42+07:00",
+            "by": "user_line",
+            "from_attempt": 1,
+            "note": "หน้าเพี้ยน ตาเบี้ยว"
+          }
+        ]
+      },
+      "error": null,
+      "updated_at": "2026-12-15T13:12:15+07:00",
+      "updated_by": "colab_video"
+    },
+    {
+      "shot_id": "S05",
+      "index": 5,
+      "label": "B-ROLL",
+      "status": "review",
+      "chunk": {
+        "start_s": 24.45,
+        "end_s": 30.79,
+        "duration_s": 6.34,
+        "audio_path": "04_Chunks/audio_6s/S05.wav"
+      },
+      "draft": {
+        "attempt": 1,
+        "seed": 660129847,
+        "seed_history": [],
+        "path": "04_Chunks/drafts_480p/S05_a1_864x480.mp4",
+        "probe": {
+          "width": 864,
+          "height": 480,
+          "fps": 24,
+          "frames": 158,
+          "duration_s": 6.583,
+          "has_audio": true,
+          "bytes": 2468555
+        },
+        "worker_id": "colab_video-L4-3f9a1c22",
+        "started_at": "2026-12-15T12:44:05+07:00",
+        "finished_at": "2026-12-15T12:45:07+07:00",
+        "render_s": 60.9,
+        "vram_freed": true
+      },
+      "upscale": {
+        "recipe": "flashvsr",
+        "path": null,
+        "probe": null,
+        "source_draft_attempt": null,
+        "worker_id": null,
+        "started_at": null,
+        "finished_at": null,
+        "upscale_s": null,
+        "vram_freed": false
+      },
+      "review": {
+        "grid_page": 1,
+        "grid_cell": 5,
+        "retry_requests": []
+      },
+      "error": null,
+      "updated_at": "2026-12-15T12:45:07+07:00",
+      "updated_by": "colab_video"
+    },
+    {
+      "shot_id": "S06",
+      "index": 6,
+      "label": "VOCAL",
+      "status": "review",
+      "chunk": {
+        "start_s": 30.79,
+        "end_s": 36.8,
+        "duration_s": 6.01,
+        "audio_path": "04_Chunks/audio_6s/S06.wav"
+      },
+      "draft": {
+        "attempt": 1,
+        "seed": 1490033271,
+        "seed_history": [],
+        "path": "04_Chunks/drafts_480p/S06_a1_864x480.mp4",
+        "probe": {
+          "width": 864,
+          "height": 480,
+          "fps": 24,
+          "frames": 158,
+          "duration_s": 6.583,
+          "has_audio": true,
+          "bytes": 2482266
+        },
+        "worker_id": "colab_video-L4-3f9a1c22",
+        "started_at": "2026-12-15T12:45:05+07:00",
+        "finished_at": "2026-12-15T12:46:07+07:00",
+        "render_s": 62.3,
+        "vram_freed": true
+      },
+      "upscale": {
+        "recipe": "flashvsr",
+        "path": null,
+        "probe": null,
+        "source_draft_attempt": null,
+        "worker_id": null,
+        "started_at": null,
+        "finished_at": null,
+        "upscale_s": null,
+        "vram_freed": false
+      },
+      "review": {
+        "grid_page": 1,
+        "grid_cell": 6,
+        "retry_requests": []
+      },
+      "error": null,
+      "updated_at": "2026-12-15T12:46:07+07:00",
+      "updated_by": "colab_video"
+    },
+    {
+      "shot_id": "S07",
+      "index": 7,
+      "label": "VOCAL",
+      "status": "review",
+      "chunk": {
+        "start_s": 36.8,
+        "end_s": 42.84,
+        "duration_s": 6.04,
+        "audio_path": "04_Chunks/audio_6s/S07.wav"
+      },
+      "draft": {
+        "attempt": 1,
+        "seed": 81529944,
+        "seed_history": [],
+        "path": "04_Chunks/drafts_480p/S07_a1_864x480.mp4",
+        "probe": {
+          "width": 864,
+          "height": 480,
+          "fps": 24,
+          "frames": 158,
+          "duration_s": 6.583,
+          "has_audio": true,
+          "bytes": 2495977
+        },
+        "worker_id": "colab_video-L4-3f9a1c22",
+        "started_at": "2026-12-15T12:46:05+07:00",
+        "finished_at": "2026-12-15T12:47:07+07:00",
+        "render_s": 61.7,
+        "vram_freed": true
+      },
+      "upscale": {
+        "recipe": "flashvsr",
+        "path": null,
+        "probe": null,
+        "source_draft_attempt": null,
+        "worker_id": null,
+        "started_at": null,
+        "finished_at": null,
+        "upscale_s": null,
+        "vram_freed": false
+      },
+      "review": {
+        "grid_page": 1,
+        "grid_cell": 7,
+        "retry_requests": []
+      },
+      "error": null,
+      "updated_at": "2026-12-15T12:47:07+07:00",
+      "updated_by": "colab_video"
+    },
+    {
+      "shot_id": "S08",
+      "index": 8,
+      "label": "B-ROLL",
+      "status": "review",
+      "chunk": {
+        "start_s": 42.84,
+        "end_s": 48.6,
+        "duration_s": 5.76,
+        "audio_path": "04_Chunks/audio_6s/S08.wav"
+      },
+      "draft": {
+        "attempt": 1,
+        "seed": 3001877265,
+        "seed_history": [],
+        "path": "04_Chunks/drafts_480p/S08_a1_864x480.mp4",
+        "probe": {
+          "width": 864,
+          "height": 480,
+          "fps": 24,
+          "frames": 158,
+          "duration_s": 6.583,
+          "has_audio": true,
+          "bytes": 2509688
+        },
+        "worker_id": "colab_video-L4-3f9a1c22",
+        "started_at": "2026-12-15T12:47:05+07:00",
+        "finished_at": "2026-12-15T12:48:07+07:00",
+        "render_s": 60.2,
+        "vram_freed": true
+      },
+      "upscale": {
+        "recipe": "flashvsr",
+        "path": null,
+        "probe": null,
+        "source_draft_attempt": null,
+        "worker_id": null,
+        "started_at": null,
+        "finished_at": null,
+        "upscale_s": null,
+        "vram_freed": false
+      },
+      "review": {
+        "grid_page": 1,
+        "grid_cell": 8,
+        "retry_requests": []
+      },
+      "error": null,
+      "updated_at": "2026-12-15T12:48:07+07:00",
+      "updated_by": "colab_video"
+    },
+    {
+      "shot_id": "S09",
+      "index": 9,
+      "label": "VOCAL",
+      "status": "review",
+      "chunk": {
+        "start_s": 48.6,
+        "end_s": 54.88,
+        "duration_s": 6.28,
+        "audio_path": "04_Chunks/audio_6s/S09.wav"
+      },
+      "draft": {
+        "attempt": 1,
+        "seed": 421988013,
+        "seed_history": [],
+        "path": "04_Chunks/drafts_480p/S09_a1_864x480.mp4",
+        "probe": {
+          "width": 864,
+          "height": 480,
+          "fps": 24,
+          "frames": 158,
+          "duration_s": 6.583,
+          "has_audio": true,
+          "bytes": 2523399
+        },
+        "worker_id": "colab_video-L4-3f9a1c22",
+        "started_at": "2026-12-15T12:48:05+07:00",
+        "finished_at": "2026-12-15T12:49:07+07:00",
+        "render_s": 65.0,
+        "vram_freed": true
+      },
+      "upscale": {
+        "recipe": "flashvsr",
+        "path": null,
+        "probe": null,
+        "source_draft_attempt": null,
+        "worker_id": null,
+        "started_at": null,
+        "finished_at": null,
+        "upscale_s": null,
+        "vram_freed": false
+      },
+      "review": {
+        "grid_page": 1,
+        "grid_cell": 9,
+        "retry_requests": []
+      },
+      "error": null,
+      "updated_at": "2026-12-15T12:49:07+07:00",
+      "updated_by": "colab_video"
+    },
+    {
+      "shot_id": "S10",
+      "index": 10,
+      "label": "VOCAL",
+      "status": "review",
+      "chunk": {
+        "start_s": 54.88,
+        "end_s": 60.68,
+        "duration_s": 5.8,
+        "audio_path": "04_Chunks/audio_6s/S10.wav"
+      },
+      "draft": {
+        "attempt": 1,
+        "seed": 1777302958,
+        "seed_history": [],
+        "path": "04_Chunks/drafts_480p/S10_a1_864x480.mp4",
+        "probe": {
+          "width": 864,
+          "height": 480,
+          "fps": 24,
+          "frames": 158,
+          "duration_s": 6.583,
+          "has_audio": true,
+          "bytes": 2537110
+        },
+        "worker_id": "colab_video-L4-3f9a1c22",
+        "started_at": "2026-12-15T12:49:05+07:00",
+        "finished_at": "2026-12-15T12:50:07+07:00",
+        "render_s": 63.1,
+        "vram_freed": true
+      },
+      "upscale": {
+        "recipe": "flashvsr",
+        "path": null,
+        "probe": null,
+        "source_draft_attempt": null,
+        "worker_id": null,
+        "started_at": null,
+        "finished_at": null,
+        "upscale_s": null,
+        "vram_freed": false
+      },
+      "review": {
+        "grid_page": 2,
+        "grid_cell": 1,
+        "retry_requests": []
+      },
+      "error": null,
+      "updated_at": "2026-12-15T12:50:07+07:00",
+      "updated_by": "colab_video"
+    },
+    {
+      "shot_id": "S11",
+      "index": 11,
+      "label": "B-ROLL",
+      "status": "review",
+      "chunk": {
+        "start_s": 60.68,
+        "end_s": 67.11,
+        "duration_s": 6.43,
+        "audio_path": "04_Chunks/audio_6s/S11.wav"
+      },
+      "draft": {
+        "attempt": 1,
+        "seed": 250664190,
+        "seed_history": [],
+        "path": "04_Chunks/drafts_480p/S11_a1_864x480.mp4",
+        "probe": {
+          "width": 864,
+          "height": 480,
+          "fps": 24,
+          "frames": 158,
+          "duration_s": 6.583,
+          "has_audio": true,
+          "bytes": 2550821
+        },
+        "worker_id": "colab_video-L4-3f9a1c22",
+        "started_at": "2026-12-15T12:50:05+07:00",
+        "finished_at": "2026-12-15T12:51:07+07:00",
+        "render_s": 61.4,
+        "vram_freed": true
+      },
+      "upscale": {
+        "recipe": "flashvsr",
+        "path": null,
+        "probe": null,
+        "source_draft_attempt": null,
+        "worker_id": null,
+        "started_at": null,
+        "finished_at": null,
+        "upscale_s": null,
+        "vram_freed": false
+      },
+      "review": {
+        "grid_page": 2,
+        "grid_cell": 2,
+        "retry_requests": []
+      },
+      "error": null,
+      "updated_at": "2026-12-15T12:51:07+07:00",
+      "updated_by": "colab_video"
+    },
+    {
+      "shot_id": "S12",
+      "index": 12,
+      "label": "VOCAL",
+      "status": "pending_draft",
+      "chunk": {
+        "start_s": 67.11,
+        "end_s": 73.0,
+        "duration_s": 5.89,
+        "audio_path": "04_Chunks/audio_6s/S12.wav"
+      },
+      "draft": {
+        "attempt": 1,
+        "seed": null,
+        "seed_history": [
+          3958120447
+        ],
+        "path": null,
+        "probe": null,
+        "worker_id": null,
+        "started_at": null,
+        "finished_at": null,
+        "render_s": null,
+        "vram_freed": false
+      },
+      "upscale": {
+        "recipe": "flashvsr",
+        "path": null,
+        "probe": null,
+        "source_draft_attempt": null,
+        "worker_id": null,
+        "started_at": null,
+        "finished_at": null,
+        "upscale_s": null,
+        "vram_freed": false
+      },
+      "review": {
+        "grid_page": 2,
+        "grid_cell": 3,
+        "retry_requests": [
+          {
+            "at": "2026-12-15T13:10:42+07:00",
+            "by": "user_line",
+            "from_attempt": 1,
+            "note": "ร่มกลายเป็นสีส้ม"
+          }
+        ]
+      },
+      "error": null,
+      "updated_at": "2026-12-15T13:10:42+07:00",
+      "updated_by": "n8n"
+    },
+    {
+      "shot_id": "S13",
+      "index": 13,
+      "label": "B-ROLL",
+      "status": "review",
+      "chunk": {
+        "start_s": 73.0,
+        "end_s": 79.19,
+        "duration_s": 6.19,
+        "audio_path": "04_Chunks/audio_6s/S13.wav"
+      },
+      "draft": {
+        "attempt": 1,
+        "seed": 1092837465,
+        "seed_history": [],
+        "path": "04_Chunks/drafts_480p/S13_a1_864x480.mp4",
+        "probe": {
+          "width": 864,
+          "height": 480,
+          "fps": 24,
+          "frames": 158,
+          "duration_s": 6.583,
+          "has_audio": true,
+          "bytes": 2578243
+        },
+        "worker_id": "colab_video-L4-3f9a1c22",
+        "started_at": "2026-12-15T12:52:05+07:00",
+        "finished_at": "2026-12-15T12:53:07+07:00",
+        "render_s": 60.1,
+        "vram_freed": true
+      },
+      "upscale": {
+        "recipe": "flashvsr",
+        "path": null,
+        "probe": null,
+        "source_draft_attempt": null,
+        "worker_id": null,
+        "started_at": null,
+        "finished_at": null,
+        "upscale_s": null,
+        "vram_freed": false
+      },
+      "review": {
+        "grid_page": 2,
+        "grid_cell": 4,
+        "retry_requests": []
+      },
+      "error": null,
+      "updated_at": "2026-12-15T12:53:07+07:00",
+      "updated_by": "colab_video"
+    },
+    {
+      "shot_id": "S14",
+      "index": 14,
+      "label": "B-ROLL",
+      "status": "review",
+      "chunk": {
+        "start_s": 79.19,
+        "end_s": 85.2,
+        "duration_s": 6.01,
+        "audio_path": "04_Chunks/audio_6s/S14.wav"
+      },
+      "draft": {
+        "attempt": 1,
+        "seed": 2210987654,
+        "seed_history": [],
+        "path": "04_Chunks/drafts_480p/S14_a1_864x480.mp4",
+        "probe": {
+          "width": 864,
+          "height": 480,
+          "fps": 24,
+          "frames": 158,
+          "duration_s": 6.583,
+          "has_audio": true,
+          "bytes": 2591954
+        },
+        "worker_id": "colab_video-L4-3f9a1c22",
+        "started_at": "2026-12-15T12:53:05+07:00",
+        "finished_at": "2026-12-15T12:54:07+07:00",
+        "render_s": 61.9,
+        "vram_freed": true
+      },
+      "upscale": {
+        "recipe": "flashvsr",
+        "path": null,
+        "probe": null,
+        "source_draft_attempt": null,
+        "worker_id": null,
+        "started_at": null,
+        "finished_at": null,
+        "upscale_s": null,
+        "vram_freed": false
+      },
+      "review": {
+        "grid_page": 2,
+        "grid_cell": 5,
+        "retry_requests": []
+      },
+      "error": null,
+      "updated_at": "2026-12-15T12:54:07+07:00",
+      "updated_by": "colab_video"
+    },
+    {
+      "shot_id": "S15",
+      "index": 15,
+      "label": "VOCAL",
+      "status": "review",
+      "chunk": {
+        "start_s": 85.2,
+        "end_s": 91.44,
+        "duration_s": 6.24,
+        "audio_path": "04_Chunks/audio_6s/S15.wav"
+      },
+      "draft": {
+        "attempt": 1,
+        "seed": 554433221,
+        "seed_history": [],
+        "path": "04_Chunks/drafts_480p/S15_a1_864x480.mp4",
+        "probe": {
+          "width": 864,
+          "height": 480,
+          "fps": 24,
+          "frames": 158,
+          "duration_s": 6.583,
+          "has_audio": true,
+          "bytes": 2605665
+        },
+        "worker_id": "colab_video-L4-3f9a1c22",
+        "started_at": "2026-12-15T12:54:05+07:00",
+        "finished_at": "2026-12-15T12:55:07+07:00",
+        "render_s": 63.6,
+        "vram_freed": true
+      },
+      "upscale": {
+        "recipe": "flashvsr",
+        "path": null,
+        "probe": null,
+        "source_draft_attempt": null,
+        "worker_id": null,
+        "started_at": null,
+        "finished_at": null,
+        "upscale_s": null,
+        "vram_freed": false
+      },
+      "review": {
+        "grid_page": 2,
+        "grid_cell": 6,
+        "retry_requests": []
+      },
+      "error": null,
+      "updated_at": "2026-12-15T12:55:07+07:00",
+      "updated_by": "colab_video"
+    },
+    {
+      "shot_id": "S16",
+      "index": 16,
+      "label": "B-ROLL",
+      "status": "review",
+      "chunk": {
+        "start_s": 91.44,
+        "end_s": 97.4,
+        "duration_s": 5.96,
+        "audio_path": "04_Chunks/audio_6s/S16.wav"
+      },
+      "draft": {
+        "attempt": 1,
+        "seed": 3141592653,
+        "seed_history": [],
+        "path": "04_Chunks/drafts_480p/S16_a1_864x480.mp4",
+        "probe": {
+          "width": 864,
+          "height": 480,
+          "fps": 24,
+          "frames": 158,
+          "duration_s": 6.583,
+          "has_audio": true,
+          "bytes": 2619376
+        },
+        "worker_id": "colab_video-L4-3f9a1c22",
+        "started_at": "2026-12-15T12:55:05+07:00",
+        "finished_at": "2026-12-15T12:56:07+07:00",
+        "render_s": 60.7,
+        "vram_freed": true
+      },
+      "upscale": {
+        "recipe": "flashvsr",
+        "path": null,
+        "probe": null,
+        "source_draft_attempt": null,
+        "worker_id": null,
+        "started_at": null,
+        "finished_at": null,
+        "upscale_s": null,
+        "vram_freed": false
+      },
+      "review": {
+        "grid_page": 2,
+        "grid_cell": 7,
+        "retry_requests": []
+      },
+      "error": null,
+      "updated_at": "2026-12-15T12:56:07+07:00",
+      "updated_by": "colab_video"
+    },
+    {
+      "shot_id": "S17",
+      "index": 17,
+      "label": "VOCAL",
+      "status": "review",
+      "chunk": {
+        "start_s": 97.4,
+        "end_s": 103.68,
+        "duration_s": 6.28,
+        "audio_path": "04_Chunks/audio_6s/S17.wav"
+      },
+      "draft": {
+        "attempt": 1,
+        "seed": 2718281828,
+        "seed_history": [],
+        "path": "04_Chunks/drafts_480p/S17_a1_864x480.mp4",
+        "probe": {
+          "width": 864,
+          "height": 480,
+          "fps": 24,
+          "frames": 158,
+          "duration_s": 6.583,
+          "has_audio": true,
+          "bytes": 2633087
+        },
+        "worker_id": "colab_video-L4-3f9a1c22",
+        "started_at": "2026-12-15T12:56:05+07:00",
+        "finished_at": "2026-12-15T12:57:07+07:00",
+        "render_s": 62.2,
+        "vram_freed": true
+      },
+      "upscale": {
+        "recipe": "flashvsr",
+        "path": null,
+        "probe": null,
+        "source_draft_attempt": null,
+        "worker_id": null,
+        "started_at": null,
+        "finished_at": null,
+        "upscale_s": null,
+        "vram_freed": false
+      },
+      "review": {
+        "grid_page": 2,
+        "grid_cell": 8,
+        "retry_requests": []
+      },
+      "error": null,
+      "updated_at": "2026-12-15T12:57:07+07:00",
+      "updated_by": "colab_video"
+    },
+    {
+      "shot_id": "S18",
+      "index": 18,
+      "label": "VOCAL",
+      "status": "review",
+      "chunk": {
+        "start_s": 103.68,
+        "end_s": 109.6,
+        "duration_s": 5.92,
+        "audio_path": "04_Chunks/audio_6s/S18.wav"
+      },
+      "draft": {
+        "attempt": 1,
+        "seed": 1618033988,
+        "seed_history": [],
+        "path": "04_Chunks/drafts_480p/S18_a1_864x480.mp4",
+        "probe": {
+          "width": 864,
+          "height": 480,
+          "fps": 24,
+          "frames": 158,
+          "duration_s": 6.583,
+          "has_audio": true,
+          "bytes": 2646798
+        },
+        "worker_id": "colab_video-L4-3f9a1c22",
+        "started_at": "2026-12-15T12:57:05+07:00",
+        "finished_at": "2026-12-15T12:58:07+07:00",
+        "render_s": 64.4,
+        "vram_freed": true
+      },
+      "upscale": {
+        "recipe": "flashvsr",
+        "path": null,
+        "probe": null,
+        "source_draft_attempt": null,
+        "worker_id": null,
+        "started_at": null,
+        "finished_at": null,
+        "upscale_s": null,
+        "vram_freed": false
+      },
+      "review": {
+        "grid_page": 2,
+        "grid_cell": 9,
+        "retry_requests": []
+      },
+      "error": null,
+      "updated_at": "2026-12-15T12:58:07+07:00",
+      "updated_by": "colab_video"
+    },
+    {
+      "shot_id": "S19",
+      "index": 19,
+      "label": "B-ROLL",
+      "status": "review",
+      "chunk": {
+        "start_s": 109.6,
+        "end_s": 115.81,
+        "duration_s": 6.21,
+        "audio_path": "04_Chunks/audio_6s/S19.wav"
+      },
+      "draft": {
+        "attempt": 1,
+        "seed": 999000111,
+        "seed_history": [],
+        "path": "04_Chunks/drafts_480p/S19_a1_864x480.mp4",
+        "probe": {
+          "width": 864,
+          "height": 480,
+          "fps": 24,
+          "frames": 158,
+          "duration_s": 6.583,
+          "has_audio": true,
+          "bytes": 2660509
+        },
+        "worker_id": "colab_video-L4-3f9a1c22",
+        "started_at": "2026-12-15T12:58:05+07:00",
+        "finished_at": "2026-12-15T12:59:07+07:00",
+        "render_s": 59.9,
+        "vram_freed": true
+      },
+      "upscale": {
+        "recipe": "flashvsr",
+        "path": null,
+        "probe": null,
+        "source_draft_attempt": null,
+        "worker_id": null,
+        "started_at": null,
+        "finished_at": null,
+        "upscale_s": null,
+        "vram_freed": false
+      },
+      "review": {
+        "grid_page": 3,
+        "grid_cell": 1,
+        "retry_requests": []
+      },
+      "error": null,
+      "updated_at": "2026-12-15T12:59:07+07:00",
+      "updated_by": "colab_video"
+    },
+    {
+      "shot_id": "S20",
+      "index": 20,
+      "label": "B-ROLL",
+      "status": "review",
+      "chunk": {
+        "start_s": 115.81,
+        "end_s": 121.6,
+        "duration_s": 5.79,
+        "audio_path": "04_Chunks/audio_6s/S20.wav"
+      },
+      "draft": {
+        "attempt": 1,
+        "seed": 4000000123,
+        "seed_history": [],
+        "path": "04_Chunks/drafts_480p/S20_a1_864x480.mp4",
+        "probe": {
+          "width": 864,
+          "height": 480,
+          "fps": 24,
+          "frames": 158,
+          "duration_s": 6.583,
+          "has_audio": true,
+          "bytes": 2674220
+        },
+        "worker_id": "colab_video-L4-3f9a1c22",
+        "started_at": "2026-12-15T12:59:05+07:00",
+        "finished_at": "2026-12-15T13:00:07+07:00",
+        "render_s": 60.5,
+        "vram_freed": true
+      },
+      "upscale": {
+        "recipe": "flashvsr",
+        "path": null,
+        "probe": null,
+        "source_draft_attempt": null,
+        "worker_id": null,
+        "started_at": null,
+        "finished_at": null,
+        "upscale_s": null,
+        "vram_freed": false
+      },
+      "review": {
+        "grid_page": 3,
+        "grid_cell": 2,
+        "retry_requests": []
+      },
+      "error": null,
+      "updated_at": "2026-12-15T13:00:07+07:00",
+      "updated_by": "colab_video"
+    }
+  ],
+  "grids": [
+    {
+      "page": 1,
+      "round": 1,
+      "shot_ids": [
+        "S01",
+        "S02",
+        "S03",
+        "S04",
+        "S05",
+        "S06",
+        "S07",
+        "S08",
+        "S09"
+      ],
+      "path": "05_LINE_Previews/grid_r1_p1.jpg",
+      "bytes": 418233,
+      "width": 1200,
+      "height": 720,
+      "created_at": "2026-12-15T13:02:30+07:00",
+      "sent_at": "2026-12-15T13:03:02+07:00",
+      "vision_qc": {
+        "model": "gemini-3.8-flash",
+        "checked_at": "2026-12-15T13:02:55+07:00",
+        "flags": [
+          {
+            "shot_id": "S04",
+            "severity": "bad",
+            "issue_th": "ใบหน้าบิดเบี้ยวช่วงกลางคลิป ตาไม่สมมาตร"
+          }
+        ]
+      }
+    },
+    {
+      "page": 2,
+      "round": 1,
+      "shot_ids": [
+        "S10",
+        "S11",
+        "S12",
+        "S13",
+        "S14",
+        "S15",
+        "S16",
+        "S17",
+        "S18"
+      ],
+      "path": "05_LINE_Previews/grid_r1_p2.jpg",
+      "bytes": 402871,
+      "width": 1200,
+      "height": 720,
+      "created_at": "2026-12-15T13:02:30+07:00",
+      "sent_at": "2026-12-15T13:03:02+07:00",
+      "vision_qc": {
+        "model": "gemini-3.8-flash",
+        "checked_at": "2026-12-15T13:02:55+07:00",
+        "flags": [
+          {
+            "shot_id": "S12",
+            "severity": "warn",
+            "issue_th": "ร่มดูเป็นสีส้มมากกว่าสีแดง"
+          },
+          {
+            "shot_id": "S11",
+            "severity": "info",
+            "issue_th": "ตัวละครเล็กในเฟรม ตรวจไม่ได้ว่าใบหน้าตรงไหม"
+          }
+        ]
+      }
+    },
+    {
+      "page": 3,
+      "round": 1,
+      "shot_ids": [
+        "S19",
+        "S20"
+      ],
+      "path": "05_LINE_Previews/grid_r1_p3.jpg",
+      "bytes": 151208,
+      "width": 1200,
+      "height": 280,
+      "created_at": "2026-12-15T13:02:30+07:00",
+      "sent_at": "2026-12-15T13:03:02+07:00",
+      "vision_qc": {
+        "model": "gemini-3.8-flash",
+        "checked_at": "2026-12-15T13:02:55+07:00",
+        "flags": []
+      }
+    }
+  ],
+  "final": {
+    "status": "not_started",
+    "path": null,
+    "probe": null,
+    "sha256": null,
+    "drive_file_id": null,
+    "share_url": null,
+    "assembled_at": null,
+    "delivered_at": null,
+    "colab_shutdown_reminded_at": null
+  },
+  "cleanup": {
+    "policy": "after_ok_final_or_48h",
+    "chunks_deleted_at": null,
+    "deleted_bytes": 0
+  },
+  "stats": {
+    "shot_count": 20,
+    "by_status": {
+      "pending_draft": 1,
+      "rendering_draft": 1,
+      "review": 18,
+      "pending_upscale": 0,
+      "upscaling": 0,
+      "done": 0,
+      "failed": 0
+    },
+    "draft_attempts_total": 21,
+    "render_seconds_total": 1239.3,
+    "upscale_seconds_total": 0,
+    "est_cu_used": 0.62
+  },
+  "error": null
+}

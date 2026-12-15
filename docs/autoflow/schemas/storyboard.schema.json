@@ -1,0 +1,964 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/rambles26-mizo/rmb-video-colab/docs/autoflow/schemas/storyboard.schema.json",
+  "title": "RMB AutoFlow · storyboard.json",
+  "description": "บทและรายการช็อตของ 1 โปรเจกต์ อยู่ที่ /RMB_AutoFlow/Projects/{project_id}/02_Storyboard/storyboard.json เขียนโดย Claude Desktop (Showrunner ผ่าน Filesystem MCP) หรือ Gemini ใน n8n (งานด่วนจาก LINE) 1 ช็อต = ตัวร่าง 6 วินาที ใช้แท็ก <Picture 1> (Character), <Picture 2> (Object), <Picture 3> (Location), <Audio 1> (ท่อนเสียงของช็อต) ตามหน้า Studio เดิม",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "project_id",
+    "revision",
+    "status",
+    "author",
+    "created_at",
+    "updated_at",
+    "mode",
+    "aspect",
+    "language",
+    "title_th",
+    "logline_th",
+    "synopsis_th",
+    "style",
+    "audio",
+    "characters",
+    "references",
+    "sections",
+    "shots",
+    "continuity_report",
+    "change_log"
+  ],
+  "properties": {
+    "schema": {
+      "const": "rmb-autoflow/storyboard@1"
+    },
+    "project_id": {
+      "type": "string",
+      "pattern": "^[0-9]{8}_[A-Za-z0-9][A-Za-z0-9_-]{0,47}$"
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "เพิ่มขึ้น 1 ทุกครั้งที่แก้บท (รวมรอบ edit_sb) manifest.files.storyboard.approved_revision ชี้ revision ที่ผ่าน Gate 1"
+    },
+    "status": {
+      "type": "string",
+      "enum": ["draft", "ready_for_review", "approved", "superseded"],
+      "description": "draft = กำลังเขียน, ready_for_review = ผู้เขียนเขียนเสร็จ รอ n8n ส่ง Gate 1, approved = ผู้ใช้ตอบ ok_sb แล้ว (n8n เป็นคนตั้งค่านี้เท่านั้น), superseded = ถูกแทนด้วยบทใหม่"
+    },
+    "author": {
+      "type": "string",
+      "enum": ["claude_desktop", "gemini", "user_manual"]
+    },
+    "created_at": {
+      "$ref": "#/$defs/datetime"
+    },
+    "updated_at": {
+      "$ref": "#/$defs/datetime"
+    },
+    "mode": {
+      "type": "string",
+      "enum": ["mv", "drama", "short"]
+    },
+    "aspect": {
+      "type": "string",
+      "enum": ["16:9", "9:16"]
+    },
+    "language": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["prompts", "dialogue", "notes"],
+      "properties": {
+        "prompts": {
+          "const": "en",
+          "description": "prompt_en ของทุกช็อตเป็นภาษาอังกฤษ (MiniMax H3 / Ideogram เข้าใจดีที่สุด)"
+        },
+        "dialogue": {
+          "type": "string",
+          "enum": ["th", "en", "none"],
+          "description": "ภาษาของบทพูด/เนื้อเพลง"
+        },
+        "notes": {
+          "const": "th",
+          "description": "ข้อความสรุปสำหรับผู้ใช้ใน LINE เป็นภาษาไทย"
+        }
+      }
+    },
+    "title_th": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120
+    },
+    "logline_th": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 300,
+      "description": "เรื่องย่อ 1 ประโยค"
+    },
+    "synopsis_th": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 3000,
+      "description": "เรื่องย่อ 1 ย่อหน้าครอบคลุมต้น กลาง จบ"
+    },
+    "style": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["visual_style_en", "palette", "lighting_en", "camera_language_en", "era_setting_en", "music_genre", "avoid_en"],
+      "description": "ไบเบิลภาพรวม ใช้ประโยคเดียวกันขึ้นต้นทุก prompt เพื่อความต่อเนื่อง",
+      "properties": {
+        "visual_style_en": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 300,
+          "description": "ประโยคสไตล์ภาพที่ใส่ต้น prompt ทุกช็อต"
+        },
+        "palette": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 6,
+          "items": {
+            "type": "string",
+            "pattern": "^#[0-9A-Fa-f]{6}$"
+          }
+        },
+        "lighting_en": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "camera_language_en": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "era_setting_en": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "music_genre": {
+          "type": ["string", "null"],
+          "maxLength": 80
+        },
+        "avoid_en": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "string",
+            "maxLength": 60
+          },
+          "description": "สิ่งที่ไม่ต้องการเห็น (ใช้กับ Vision QC และเขียน prompt)"
+        }
+      }
+    },
+    "audio": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "audio_map_path", "audio_map_revision", "master_duration_s", "bpm"],
+      "properties": {
+        "source": {
+          "type": "string",
+          "enum": ["master_song", "voiceover_tts", "ai_generated", "none"]
+        },
+        "audio_map_path": {
+          "description": "02_Storyboard/audio_map.json (mv ต้องมีก่อนเขียนบท; drama จะมีหลังสร้างเสียงพากย์)",
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "const": "02_Storyboard/audio_map.json"
+            }
+          ]
+        },
+        "audio_map_revision": {
+          "type": ["integer", "null"],
+          "minimum": 1,
+          "description": "revision ของ audio_map ที่ใช้อ้างอิงตอนเขียนบท (ถ้า audio_map เปลี่ยน ต้องตรวจเวลาช็อตใหม่)"
+        },
+        "master_duration_s": {
+          "type": ["number", "null"],
+          "exclusiveMinimum": 0,
+          "maximum": 330
+        },
+        "bpm": {
+          "type": ["number", "null"],
+          "minimum": 30,
+          "maximum": 260
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "source": {
+                "const": "master_song"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "audio_map_path": {
+                "const": "02_Storyboard/audio_map.json"
+              },
+              "audio_map_revision": {
+                "type": "integer"
+              },
+              "master_duration_s": {
+                "type": "number"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "characters": {
+      "type": "array",
+      "maxItems": 12,
+      "description": "ตัวละคร (ไบเบิลตัวละคร) ทุกตัวต้องมี reference ใน references[] ที่ box = Character",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["ref_id", "name", "role_th", "look_en", "wardrobe_en", "personality_th", "voice"],
+        "properties": {
+          "ref_id": {
+            "type": "string",
+            "pattern": "^char_[a-z0-9_]{1,40}$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          },
+          "role_th": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "look_en": {
+            "type": "string",
+            "minLength": 10,
+            "maxLength": 400,
+            "description": "รูปลักษณ์คงที่ (อายุ ผม ใบหน้า รูปร่าง) ใช้ทั้งเจน Character Sheet และเขียน prompt"
+          },
+          "wardrobe_en": {
+            "type": "string",
+            "maxLength": 300,
+            "description": "ชุดหลัก ถ้าเปลี่ยนชุดระหว่างเรื่องให้ระบุใน shots[].continuity.wardrobe_en"
+          },
+          "personality_th": {
+            "type": "string",
+            "maxLength": 300
+          },
+          "voice": {
+            "description": "เสียงพากย์ ElevenLabs (เฉพาะ drama) null ในโหมดอื่น",
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["voice_id", "style_th", "stability", "similarity_boost"],
+                "properties": {
+                  "voice_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  "style_th": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "stability": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "similarity_boost": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    "references": {
+      "type": "array",
+      "maxItems": 30,
+      "description": "รายการภาพอ้างอิงที่บทต้องใช้ Gate 2 ตรวจว่ามีไฟล์จริงครบไหม ขาดอันไหนสั่ง Ideogram 4.6 เจนตาม ideogram_prompt_en",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["ref_id", "box", "tag", "file", "required", "description_th", "ideogram_prompt_en"],
+        "properties": {
+          "ref_id": {
+            "type": "string",
+            "pattern": "^(char|obj|loc)_[a-z0-9_]{1,40}$"
+          },
+          "box": {
+            "type": "string",
+            "enum": ["Character", "Object", "Location"]
+          },
+          "tag": {
+            "type": "string",
+            "enum": ["<Picture 1>", "<Picture 2>", "<Picture 3>"]
+          },
+          "file": {
+            "type": "string",
+            "pattern": "^03_References/(Character|Object|Location)/[A-Za-z0-9_\\-]+\\.(png|jpg|jpeg|webp)$"
+          },
+          "required": {
+            "type": "boolean",
+            "description": "true = ขาดไม่ได้ (ต้องเจนถ้าไม่มี), false = มีก็ดี ไม่มีก็เรนเดอร์ได้"
+          },
+          "description_th": {
+            "type": "string",
+            "maxLength": 300
+          },
+          "ideogram_prompt_en": {
+            "type": "string",
+            "minLength": 20,
+            "maxLength": 1500,
+            "description": "prompt สำหรับ Ideogram 4.6 Character: character sheet front/side/back บนพื้นขาว; Object: สินค้าเดี่ยวพื้นเรียบ; Location: ฉากว่างไม่มีคน"
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "box": {
+                  "const": "Character"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "ref_id": {
+                  "pattern": "^char_"
+                },
+                "tag": {
+                  "const": "<Picture 1>"
+                },
+                "file": {
+                  "pattern": "^03_References/Character/"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "box": {
+                  "const": "Object"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "ref_id": {
+                  "pattern": "^obj_"
+                },
+                "tag": {
+                  "const": "<Picture 2>"
+                },
+                "file": {
+                  "pattern": "^03_References/Object/"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "box": {
+                  "const": "Location"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "ref_id": {
+                  "pattern": "^loc_"
+                },
+                "tag": {
+                  "const": "<Picture 3>"
+                },
+                "file": {
+                  "pattern": "^03_References/Location/"
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "sections": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 30,
+      "description": "ท่อนของเรื่อง/เพลง (mv ใช้ section จาก audio_map; drama ใช้ฉาก/องก์)",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["section_id", "type", "label_th", "start_s", "end_s", "shot_ids", "intent_th"],
+        "properties": {
+          "section_id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,31}$"
+          },
+          "type": {
+            "type": "string",
+            "enum": ["intro", "verse", "pre_chorus", "chorus", "bridge", "instrumental", "outro", "interlude", "act1", "act2", "act3", "hook", "body", "cta"]
+          },
+          "label_th": {
+            "type": "string",
+            "maxLength": 60
+          },
+          "start_s": {
+            "type": "number",
+            "minimum": 0
+          },
+          "end_s": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "shot_ids": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "$ref": "#/$defs/shot_id"
+            }
+          },
+          "intent_th": {
+            "type": "string",
+            "maxLength": 300,
+            "description": "อารมณ์/หน้าที่ของท่อนนี้ในเรื่อง"
+          }
+        }
+      }
+    },
+    "shots": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 60,
+      "description": "รายการช็อตเรียงตามเวลา ช็อตละ 1 ตัวร่าง 6 วินาที (2-5 นาที = 20-50 ช็อต)",
+      "items": {
+        "$ref": "#/$defs/shot"
+      }
+    },
+    "continuity_report": {
+      "description": "ผลตรวจความต่อเนื่องของ Claude (Continuity Reviewer) ต้องมีก่อนตั้ง status = ready_for_review",
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["checked_at", "checked_by", "storyboard_revision", "score", "summary_th", "issues"],
+          "properties": {
+            "checked_at": {
+              "$ref": "#/$defs/datetime"
+            },
+            "checked_by": {
+              "type": "string",
+              "enum": ["claude_desktop", "gemini"]
+            },
+            "storyboard_revision": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "score": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100,
+              "description": "คะแนนความพร้อมโดยรวม (ต่ำกว่า 80 ควรแก้ก่อนส่ง Gate 1)"
+            },
+            "summary_th": {
+              "type": "string",
+              "maxLength": 1000
+            },
+            "issues": {
+              "type": "array",
+              "maxItems": 100,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["shot_ids", "category", "severity", "issue_th", "fix_th", "resolved"],
+                "properties": {
+                  "shot_ids": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/shot_id"
+                    }
+                  },
+                  "category": {
+                    "type": "string",
+                    "enum": ["wardrobe", "props", "location", "time_of_day", "weather", "screen_direction", "character_look", "lip_sync", "timing", "story_logic", "prompt_tag", "safety", "other"]
+                  },
+                  "severity": {
+                    "type": "string",
+                    "enum": ["info", "minor", "major", "blocker"]
+                  },
+                  "issue_th": {
+                    "type": "string",
+                    "maxLength": 500
+                  },
+                  "fix_th": {
+                    "type": "string",
+                    "maxLength": 500
+                  },
+                  "resolved": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "change_log": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 100,
+      "description": "บันทึกการแก้แต่ละ revision (รวมคำสั่ง edit_sb จาก LINE)",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["revision", "at", "by", "request_th", "summary_th", "changed_shot_ids"],
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "at": {
+            "$ref": "#/$defs/datetime"
+          },
+          "by": {
+            "type": "string",
+            "enum": ["claude_desktop", "gemini", "user_manual", "n8n"]
+          },
+          "request_th": {
+            "type": ["string", "null"],
+            "maxLength": 2000,
+            "description": "คำสั่งของผู้ใช้ที่ทำให้เกิดการแก้ (null สำหรับ revision แรก)"
+          },
+          "summary_th": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "changed_shot_ids": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/shot_id"
+            }
+          }
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "enum": ["ready_for_review", "approved"]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "continuity_report": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "mode": {
+            "const": "mv"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "audio": {
+            "properties": {
+              "source": {
+                "const": "master_song"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "mode": {
+            "const": "drama"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "audio": {
+            "properties": {
+              "source": {
+                "const": "voiceover_tts"
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "datetime": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,6})?(Z|[+-][0-9]{2}:[0-9]{2})$"
+    },
+    "shot_id": {
+      "type": "string",
+      "pattern": "^S(0[1-9]|[1-5][0-9]|60)$"
+    },
+    "ref_or_null": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "string",
+          "pattern": "^(char|obj|loc)_[a-z0-9_]{1,40}$"
+        }
+      ]
+    },
+    "shot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "shot_id",
+        "index",
+        "section_id",
+        "label",
+        "start_s",
+        "end_s",
+        "duration_s",
+        "render_seconds",
+        "lyrics",
+        "dialogue",
+        "refs",
+        "audio_ref",
+        "prompt_en",
+        "summary_th",
+        "camera",
+        "continuity",
+        "transition_in",
+        "qc_focus_th"
+      ],
+      "properties": {
+        "shot_id": {
+          "$ref": "#/$defs/shot_id"
+        },
+        "index": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 60
+        },
+        "section_id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,31}$"
+        },
+        "label": {
+          "type": "string",
+          "enum": ["VOCAL", "B-ROLL", "DIALOGUE"],
+          "description": "VOCAL = ช็อตร้องลิปซิงก์ ใส่ <Audio 1>, B-ROLL = ภาพประกอบ ไม่ใส่เสียงร้อง, DIALOGUE = ละครมีบทพูด ใส่ <Audio 1> เป็นเสียงพากย์ของช็อต"
+        },
+        "start_s": {
+          "type": "number",
+          "minimum": 0,
+          "description": "เวลาเริ่มบนเสียงมาสเตอร์ (ต้องตรงกับ audio_map.chunks)"
+        },
+        "end_s": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "duration_s": {
+          "type": "number",
+          "minimum": 1.0,
+          "maximum": 6.5
+        },
+        "render_seconds": {
+          "const": 6,
+          "description": "ตัวร่างเรนเดอร์ 6 วินาทีเสมอ (158 เฟรม) แล้วตัดเหลือ duration_s ตอนต่อไฟล์"
+        },
+        "lyrics": {
+          "type": ["string", "null"],
+          "maxLength": 400,
+          "description": "เนื้อเพลงช่วงนี้ (mv) null ถ้าไม่มีเสียงร้อง"
+        },
+        "dialogue": {
+          "description": "บทพูดของช็อต (drama) null ถ้าไม่มี 1 ช็อตมีผู้พูดหลัก 1 คนเพื่อให้ลิปซิงก์แม่น",
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["speaker_ref", "line", "delivery_th", "est_seconds"],
+              "properties": {
+                "speaker_ref": {
+                  "type": "string",
+                  "pattern": "^char_[a-z0-9_]{1,40}$"
+                },
+                "line": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "description": "ประโยคที่พูด (ภาษาตาม language.dialogue) ต้องพูดจบใน duration_s"
+                },
+                "delivery_th": {
+                  "type": "string",
+                  "maxLength": 200,
+                  "description": "น้ำเสียง/อารมณ์ สำหรับ ElevenLabs และ prompt"
+                },
+                "est_seconds": {
+                  "type": "number",
+                  "exclusiveMinimum": 0,
+                  "maximum": 6.5,
+                  "description": "ความยาวพูดโดยประมาณ (ไทยประมาณ 4-5 พยางค์ต่อวินาที)"
+                }
+              }
+            }
+          ]
+        },
+        "refs": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["picture_1", "picture_2", "picture_3"],
+          "description": "ref_id ที่ใส่ในแต่ละช่อง (null = ไม่ใช้ช่องนั้น) picture_1 ต้องเป็น char_, picture_2 ต้องเป็น obj_, picture_3 ต้องเป็น loc_",
+          "properties": {
+            "picture_1": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^char_[a-z0-9_]{1,40}$"
+                }
+              ]
+            },
+            "picture_2": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^obj_[a-z0-9_]{1,40}$"
+                }
+              ]
+            },
+            "picture_3": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^loc_[a-z0-9_]{1,40}$"
+                }
+              ]
+            }
+          }
+        },
+        "audio_ref": {
+          "type": ["string", "null"],
+          "enum": ["<Audio 1>", null]
+        },
+        "prompt_en": {
+          "type": "string",
+          "minLength": 30,
+          "maxLength": 1200,
+          "description": "prompt ภาษาอังกฤษสำหรับ MiniMax H3: ประโยคสไตล์ (style.visual_style_en) ก่อน แล้วตามด้วยการกระทำ กล้อง และเสียง ไม่เกิน 120 คำ ใช้แท็ก <Picture n> / <Audio 1> ตรงตาม refs และ audio_ref"
+        },
+        "summary_th": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "สรุปช็อตภาษาไทย 1 บรรทัด สำหรับข้อความ Gate 1 ใน LINE"
+        },
+        "camera": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["shot_size", "movement", "angle", "lens_mm"],
+          "properties": {
+            "shot_size": {
+              "type": "string",
+              "enum": ["ECU", "CU", "MCU", "MS", "MLS", "LS", "ELS", "OTS", "POV", "INSERT"]
+            },
+            "movement": {
+              "type": "string",
+              "enum": ["static", "push_in", "pull_out", "pan_left", "pan_right", "tilt_up", "tilt_down", "dolly_left", "dolly_right", "tracking", "orbit", "handheld", "crane_up", "crane_down", "whip_pan"]
+            },
+            "angle": {
+              "type": "string",
+              "enum": ["eye_level", "low", "high", "overhead", "dutch"]
+            },
+            "lens_mm": {
+              "type": "integer",
+              "enum": [14, 18, 24, 35, 50, 85, 135]
+            }
+          }
+        },
+        "continuity": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["time_of_day", "weather", "wardrobe_en", "props_en", "screen_direction", "carry_over_from"],
+          "properties": {
+            "time_of_day": {
+              "type": "string",
+              "enum": ["dawn", "morning", "noon", "afternoon", "golden_hour", "dusk", "blue_hour", "night"]
+            },
+            "weather": {
+              "type": "string",
+              "enum": ["clear", "cloudy", "light_rain", "heavy_rain", "after_rain", "fog", "indoor"]
+            },
+            "wardrobe_en": {
+              "type": ["string", "null"],
+              "maxLength": 200,
+              "description": "สภาพชุดในช็อตนี้ (เช่น 'yellow raincoat, soaked') null = ไม่มีคนในภาพ"
+            },
+            "props_en": {
+              "type": "array",
+              "maxItems": 10,
+              "items": {
+                "type": "string",
+                "maxLength": 80
+              },
+              "description": "ของที่ต้องเห็นและสภาพของมัน"
+            },
+            "screen_direction": {
+              "type": "string",
+              "enum": ["left_to_right", "right_to_left", "toward_camera", "away_from_camera", "neutral"],
+              "description": "ทิศการเคลื่อนที่บนจอ (กฎ 180 องศา)"
+            },
+            "carry_over_from": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "#/$defs/shot_id"
+                }
+              ],
+              "description": "ช็อตก่อนหน้าที่ต้องต่อเนื่องโดยตรง (ภาพ/ท่าทาง)"
+            }
+          }
+        },
+        "transition_in": {
+          "type": "string",
+          "enum": ["cut", "match_cut", "dissolve", "fade_in", "whip", "smash_cut"],
+          "description": "การเปลี่ยนภาพเข้าสู่ช็อตนี้ (NUC ใช้ตอนต่อไฟล์ ค่าปกติ cut เพื่อให้ตรงจังหวะเพลง)"
+        },
+        "qc_focus_th": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "สิ่งที่ Vision QC / ผู้ใช้ควรเช็กในช็อตนี้ เช่น 'ปากตรงเนื้อร้อง', 'ร่มสีเหลืองต้องไม่หาย'"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "label": {
+                "const": "B-ROLL"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "audio_ref": {
+                "const": null
+              },
+              "dialogue": {
+                "const": null
+              },
+              "prompt_en": {
+                "not": {
+                  "pattern": "<Audio 1>"
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "label": {
+                "const": "VOCAL"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "audio_ref": {
+                "const": "<Audio 1>"
+              },
+              "lyrics": {
+                "type": "string"
+              },
+              "prompt_en": {
+                "pattern": "<Audio 1>"
+              },
+              "refs": {
+                "properties": {
+                  "picture_1": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "label": {
+                "const": "DIALOGUE"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "audio_ref": {
+                "const": "<Audio 1>"
+              },
+              "dialogue": {
+                "type": "object"
+              },
+              "prompt_en": {
+                "pattern": "<Audio 1>"
+              },
+              "refs": {
+                "properties": {
+                  "picture_1": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

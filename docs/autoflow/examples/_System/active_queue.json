@@ -1,0 +1,273 @@
+{
+  "schema": "rmb-autoflow/active_queue@1",
+  "revision": 214,
+  "updated_at": "2026-12-15T13:13:15+07:00",
+  "updated_by": "colab_video",
+  "paused": false,
+  "pause_reason": null,
+  "settings": {
+    "lease_seconds": 600,
+    "heartbeat_seconds": 60,
+    "confirm_delay_seconds": 8,
+    "poll_seconds": 30,
+    "max_history": 50
+  },
+  "workers": [
+    {
+      "worker_id": "colab_video-L4-3f9a1c22",
+      "kind": "colab_video",
+      "gpu": "NVIDIA L4",
+      "boot_id": "3f9a1c22-7d41-4c0e-9b5a-2e8f6d1c0a93",
+      "started_at": "2026-12-15T12:30:11+07:00",
+      "heartbeat_at": "2026-12-15T13:13:15+07:00",
+      "status": "busy",
+      "current_job_id": "J20261215-0007",
+      "current_shot_id": "S04",
+      "idle_since": null,
+      "cu_rate_per_hr": 1.8,
+      "accepts": [
+        "render_drafts",
+        "upscale"
+      ]
+    }
+  ],
+  "jobs": [
+    {
+      "job_id": "J20261215-0007",
+      "project_id": "20261215_RainyBangkok",
+      "kind": "render_drafts",
+      "priority": 2,
+      "status": "running",
+      "targets": {
+        "shot_ids": [
+          "S04",
+          "S12"
+        ],
+        "ref_ids": []
+      },
+      "params": {
+        "storyboard_revision": 2,
+        "aspect": "16:9",
+        "preset": "h3_ref2va_singularity_turbo",
+        "upscale_recipe": null,
+        "new_seed": true
+      },
+      "manifest_revision": 55,
+      "created_at": "2026-12-15T13:10:42+07:00",
+      "created_by": "n8n",
+      "lease": {
+        "worker_id": "colab_video-L4-3f9a1c22",
+        "leased_at": "2026-12-15T13:12:02+07:00",
+        "heartbeat_at": "2026-12-15T13:13:15+07:00",
+        "expires_at": "2026-12-15T13:23:15+07:00",
+        "confirmed": true
+      },
+      "attempts": 1,
+      "max_attempts": 3,
+      "result": null,
+      "error": null
+    },
+    {
+      "job_id": "J20261215-0008",
+      "project_id": "20261214_NeonRunner",
+      "kind": "render_drafts",
+      "priority": 5,
+      "status": "queued",
+      "targets": {
+        "shot_ids": [
+          "S01",
+          "S02",
+          "S03",
+          "S04",
+          "S05",
+          "S06",
+          "S07",
+          "S08",
+          "S09",
+          "S10",
+          "S11",
+          "S12",
+          "S13",
+          "S14",
+          "S15",
+          "S16",
+          "S17",
+          "S18",
+          "S19",
+          "S20"
+        ],
+        "ref_ids": []
+      },
+      "params": {
+        "storyboard_revision": 3,
+        "aspect": "9:16",
+        "preset": "h3_ref2va_singularity_turbo",
+        "upscale_recipe": null,
+        "new_seed": false
+      },
+      "manifest_revision": 31,
+      "created_at": "2026-12-15T13:05:40+07:00",
+      "created_by": "n8n",
+      "lease": null,
+      "attempts": 0,
+      "max_attempts": 3,
+      "result": null,
+      "error": null
+    }
+  ],
+  "history": [
+    {
+      "job_id": "J20261215-0003",
+      "project_id": "20261215_RainyBangkok",
+      "kind": "gen_references",
+      "priority": 5,
+      "status": "done",
+      "targets": {
+        "shot_ids": [],
+        "ref_ids": [
+          "char_tan",
+          "obj_red_umbrella",
+          "loc_rooftop"
+        ]
+      },
+      "params": {
+        "storyboard_revision": 2,
+        "aspect": "16:9",
+        "preset": null,
+        "upscale_recipe": null,
+        "new_seed": false
+      },
+      "manifest_revision": 21,
+      "created_at": "2026-12-15T11:20:30+07:00",
+      "created_by": "n8n",
+      "lease": null,
+      "attempts": 1,
+      "max_attempts": 3,
+      "result": {
+        "finished_at": "2026-12-15T12:05:51+07:00",
+        "done_shot_ids": [],
+        "failed_shot_ids": [],
+        "done_ref_ids": [
+          "char_tan",
+          "obj_red_umbrella",
+          "loc_rooftop"
+        ],
+        "seconds": 214.6,
+        "est_cu": 0.107
+      },
+      "error": null
+    },
+    {
+      "job_id": "J20261215-0004",
+      "project_id": "20261215_RainyBangkok",
+      "kind": "gen_references",
+      "priority": 3,
+      "status": "done",
+      "targets": {
+        "shot_ids": [],
+        "ref_ids": [
+          "loc_rooftop"
+        ]
+      },
+      "params": {
+        "storyboard_revision": 2,
+        "aspect": "16:9",
+        "preset": null,
+        "upscale_recipe": null,
+        "new_seed": true
+      },
+      "manifest_revision": 27,
+      "created_at": "2026-12-15T12:15:05+07:00",
+      "created_by": "n8n",
+      "lease": null,
+      "attempts": 1,
+      "max_attempts": 3,
+      "result": {
+        "finished_at": "2026-12-15T12:24:10+07:00",
+        "done_shot_ids": [],
+        "failed_shot_ids": [],
+        "done_ref_ids": [
+          "loc_rooftop"
+        ],
+        "seconds": 71.3,
+        "est_cu": 0.036
+      },
+      "error": null
+    },
+    {
+      "job_id": "J20261215-0005",
+      "project_id": "20261215_RainyBangkok",
+      "kind": "render_drafts",
+      "priority": 5,
+      "status": "done",
+      "targets": {
+        "shot_ids": [
+          "S01",
+          "S02",
+          "S03",
+          "S04",
+          "S05",
+          "S06",
+          "S07",
+          "S08",
+          "S09",
+          "S10",
+          "S11",
+          "S12",
+          "S13",
+          "S14",
+          "S15",
+          "S16",
+          "S17",
+          "S18",
+          "S19",
+          "S20"
+        ],
+        "ref_ids": []
+      },
+      "params": {
+        "storyboard_revision": 2,
+        "aspect": "16:9",
+        "preset": "h3_ref2va_singularity_turbo",
+        "upscale_recipe": null,
+        "new_seed": false
+      },
+      "manifest_revision": 33,
+      "created_at": "2026-12-15T12:39:10+07:00",
+      "created_by": "n8n",
+      "lease": null,
+      "attempts": 1,
+      "max_attempts": 3,
+      "result": {
+        "finished_at": "2026-12-15T13:00:07+07:00",
+        "done_shot_ids": [
+          "S01",
+          "S02",
+          "S03",
+          "S04",
+          "S05",
+          "S06",
+          "S07",
+          "S08",
+          "S09",
+          "S10",
+          "S11",
+          "S12",
+          "S13",
+          "S14",
+          "S15",
+          "S16",
+          "S17",
+          "S18",
+          "S19",
+          "S20"
+        ],
+        "failed_shot_ids": [],
+        "done_ref_ids": [],
+        "seconds": 1239.3,
+        "est_cu": 0.62
+      },
+      "error": null
+    }
+  ]
+}
