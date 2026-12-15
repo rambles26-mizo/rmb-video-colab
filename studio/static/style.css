@@ -492,3 +492,58 @@ body.view-dashboard .modes { visibility: hidden; }
 @media (max-width: 860px) { .up-grid { grid-template-columns: 1fr; } }
 .up-opt b { white-space: normal; line-height: 1.3; }
 @media (max-width: 860px) { .up-opts { grid-template-columns: 1fr; } .up-list { max-height: 34vh; } }
+
+/* ---------- v2.5 · 📜 Live Log drawer ---------- */
+.loglink { position: relative; flex: none; padding: 5px 11px; font-size: 12.5px; font-weight: 600; border-radius: 10px; background: var(--field); border: 1px solid var(--line); color: var(--muted); }
+.loglink:hover, .loglink.on { color: var(--text); border-color: rgba(47,211,176,.6); box-shadow: 0 0 12px rgba(47,211,176,.25); }
+.loglink .ldot { position: absolute; top: 3px; right: 3px; width: 7px; height: 7px; border-radius: 50%; background: var(--danger); box-shadow: 0 0 8px var(--danger); }
+.drawer-bg { position: fixed; inset: 0; z-index: 54; background: rgba(0,0,0,.28); }
+.drawer { position: fixed; z-index: 55; top: calc(var(--hdr) + 6px); right: 8px; bottom: 8px; width: min(620px, calc(100vw - 16px)); display: flex; flex-direction: column;
+  border: 1px solid rgba(47,211,176,.35); border-radius: var(--r); padding: 12px; backdrop-filter: blur(14px); background: var(--glass2);
+  box-shadow: 0 18px 50px rgba(0,0,0,.45), 0 0 0 1px rgba(139,108,255,.15), 0 0 26px rgba(47,211,176,.12); animation: ldIn .16s ease-out; }
+@keyframes ldIn { from { transform: translateX(24px); opacity: 0; } }
+.ld-bar { gap: 6px; margin: 4px 0 2px; }
+.ld-bar #ldFollow.on { color: var(--accent2); border-color: rgba(47,211,176,.55); }
+.ld-log { flex: 1; min-height: 0; margin-top: 8px; font-size: 11.5px; line-height: 1.45; white-space: pre-wrap; word-break: break-word; }
+.ld-foot { display: flex; padding-top: 6px; } #ldLive { color: var(--accent2); }
+@media (max-width: 860px) {
+  .loglink { padding: 5px 8px; } .loglink span { display: none; }
+  .drawer { top: auto; left: 0; right: 0; bottom: 0; width: auto; height: 78vh; border-radius: 16px 16px 0 0; animation-name: ldUp; }
+  @keyframes ldUp { from { transform: translateY(30px); opacity: 0; } }
+}
+
+/* ---------- v2.5 · 🗑 ลบการ์ดประวัติ ---------- */
+.hcard .hdel, .ocard .odel { position: absolute; top: 4px; right: 4px; z-index: 2; width: 22px; height: 22px; padding: 0; justify-content: center; border-radius: 7px;
+  font-size: 11px; line-height: 1; border: 1px solid rgba(255,93,108,.55); background: rgba(5,6,10,.72); color: #ff8a94; opacity: .0; transition: opacity .15s, background .15s; }
+.hcard:hover .hdel, .ocard:hover .odel, .hcard .hdel:focus-visible, .ocard .odel:focus-visible { opacity: 1; }
+.hcard .hdel:hover, .ocard .odel:hover { background: rgba(255,93,108,.9); color: #fff; }
+@media (hover: none) { .hcard .hdel, .ocard .odel { opacity: .9; } }
+.del-box { width: min(520px, 100%); }
+.del-head { display: flex; gap: 10px; align-items: center; margin: 4px 0 12px; }
+.del-thumb { width: 112px; flex: none; aspect-ratio: 16 / 10; border-radius: 9px; overflow: hidden; background: var(--stage); border: 1px solid var(--line); }
+.del-thumb video, .del-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.del-opt { width: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; text-align: left; white-space: normal; padding: 10px 12px; margin-bottom: 8px; border-radius: 11px; }
+.del-opt b { font-size: 13px; } .del-opt small { color: var(--muted); font-size: 11.5px; line-height: 1.45; }
+.del-opt:hover { border-color: rgba(47,211,176,.6); box-shadow: 0 0 14px rgba(47,211,176,.15); }
+.del-opt.danger { border-color: rgba(255,93,108,.45); background: rgba(255,93,108,.08); } .del-opt.danger b { color: var(--danger); }
+.del-opt.danger:hover, .del-opt.danger.armed { border-color: var(--danger); box-shadow: 0 0 16px rgba(255,93,108,.3); }
+.del-opt.danger.armed { background: rgba(255,93,108,.2); }
+
+/* ---------- v2.5 · ⌨ คีย์ลัด Prompt (2 บรรทัด + เรียงตามความถี่) ---------- */
+.qchips { position: relative; align-items: center; }
+.qchips .chip { position: relative; }
+.qchips .chip.mine { border-color: rgba(139,108,255,.55); }
+.qchips .chip.mine::before { content: "★"; font-size: 9px; color: var(--accent); margin-right: 3px; }
+.qchips .chip.off { opacity: .45; text-decoration: line-through; }
+.qchips .chip .cx { font-style: normal; margin-left: 5px; color: var(--danger); font-size: 10px; }
+.qchips .chip.armed { border-color: var(--danger); box-shadow: 0 0 10px rgba(255,93,108,.35); }
+.qchips.editing .chip { border-style: dashed; }
+.qchips .chip-ctl { display: inline-flex; gap: 5px; flex: none; }
+.qchips .ctl { font-size: 11.5px; padding: 3px 9px; border-radius: 999px; background: transparent; border: 1px dashed var(--line2); color: var(--muted); }
+.qchips .ctl.more { border-style: solid; color: var(--accent2); border-color: rgba(47,211,176,.45); }
+.qchips .ctl.add { color: var(--accent); border-color: rgba(139,108,255,.5); }
+.qchips .ctl:hover { color: var(--text); }
+@media (max-width: 480px) { .topbar .brand-text { display: none; } }
+.ocard .odel { top: 6px; right: 6px; }
+.ocard:hover .badges, .ocard:focus-within .badges { right: 34px; }
+@media (hover: none) { .ocard .badges { right: 34px; } }

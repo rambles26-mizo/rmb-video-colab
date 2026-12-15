@@ -576,6 +576,110 @@ async def main():
             ok(es["source"] == "secrets" and es["state"] == "bad", "คีย์จาก Colab Secrets มาก่อนคีย์ที่กรอกในหน้าเว็บ")
             os.environ.pop("ELEVENLABS_API_KEY")
 
+            # ---------------- 📜 Live Log: log ของ Backend API
+            async with s.post(f"{base}/api/history/delete", json={"mode": "nope", "file": "x.mp4"}) as r:
+                ok(r.status == 400, "history/delete: mode ผิด → 400")
+            async with s.get(f"{base}/api/logs?src=studio&since=0") as r:
+                sl = await r.json()
+            txt = "\n".join(l[2] for l in sl["lines"])
+            ok(sl["seq"] > 0 and "เริ่มทำงาน" in txt and "/api/history/delete → 400" in txt,
+               "api/logs?src=studio มี log เริ่มระบบ + คำขอ API ที่ผิดพลาด")
+            ok("[งาน " in txt, "log ของงานเรนเดอร์ส่งเข้า Backend log ด้วย")
+            async with s.ws_connect(f"{base}/ws/live") as ws:
+                m = json.loads((await ws.receive()).data)
+            ok(m.get("slog") and m["slog"][-1][0] == sl["seq"] or m.get("slog"), "/ws/live ส่ง slog (log ของ Backend)")
+
+            # ---------------- 🗑 ลบการ์ดประวัติ
+            async with s.get(f"{base}/api/jobs") as r:
+                jl = await r.json()
+            def cover(j):
+                last = (j.get("results") or [{}])[-1]
+                f = j.get("full") or last.get("upscaled") or last.get("file")
+                return "/".join(x for x in (f.get("subfolder"), f.get("filename")) if x) if f else ""
+            done = [j for j in jl if j["status"] == "done" and cover(j)]
+            ok(len(done) >= 3, f"มีงานในประวัติให้ทดสอบลบ ({len(done)})")
+            j_ui, j_both = done[0], done[1]
+            # path traversal / ไฟล์ระบบ
+            for bad in ("../hidden_history.json", "/etc/passwd", "_jobs.json", "../../x.mp4"):
+                async with s.post(f"{base}/api/history/delete", json={"mode": "both", "file": bad}) as r:
+                    ok(r.status in (400, 404), f"ลบนอก outputs/ ถูกปฏิเสธ: {bad} → {r.status}")
+            ok(os.path.exists(os.path.join(out, "_jobs.json")), "_jobs.json ยังอยู่")
+            async with s.post(f"{base}/api/history/delete", json={"mode": "both", "job_id": "nope"}) as r:
+                ok(r.status == 404, "job ที่ไม่มีอยู่ → 404")
+            # ui_only
+            ui_cover = cover(j_ui)
+            async with s.post(f"{base}/api/history/delete", json={"mode": "ui_only", "job_id": j_ui["id"]}) as r:
+                rr = await r.json()
+            ok(r.status == 200 and rr["hidden"] >= 1, "ui_only: ซ่อนการ์ด")
+            ok(os.path.exists(os.path.join(out, ui_cover)), "ui_only: ไฟล์ใน outputs/ ยังอยู่")
+            hh = json.load(open(os.path.join(work, "hidden_history.json")))
+            ok(j_ui["id"] in hh["jobs"] and ui_cover in hh["files"], "ui_only: บันทึกลง hidden_history.json")
+            async with s.get(f"{base}/api/jobs") as r:
+                ok(j_ui["id"] not in [j["id"] for j in await r.json()], "ui_only: ไม่แสดงใน api/jobs")
+            async with s.get(f"{base}/api/outputs?limit=500") as r:
+                ok(ui_cover not in [i["path"] for i in (await r.json())["items"]], "ui_only: ไม่แสดงใน api/outputs")
+            async with s.get(f"{base}/api/dashboard") as r:
+                ok(ui_cover not in [i["path"] for i in (await r.json())["recent"]], "ui_only: ไม่แสดงในผลงานล่าสุดของ Dashboard")
+            # รีสตาร์ท (โหลดไฟล์ใหม่) ยังซ่อนอยู่
+            import userdata
+            ok(userdata.HiddenHistory(work).job_hidden(j_ui), "ซ่อนต่อหลังรีสตาร์ท (อ่านจาก hidden_history.json)")
+            # both (ทั้งงาน) + ไฟล์ปก/เมตา
+            files_both = userdata.job_files(j_both)
+            stem = os.path.splitext(files_both[0])[0]
+            for ext in (".png", ".json"):
+                open(os.path.join(out, stem + ext), "w").write("x")
+            async with s.post(f"{base}/api/history/delete", json={"mode": "both", "job_id": j_both["id"]}) as r:
+                rb = await r.json()
+            ok(r.status == 200 and rb["ok"], f"both: ลบสำเร็จ {len(rb.get('deleted', []))} ไฟล์")
+            ok(all(not os.path.exists(os.path.join(out, f)) for f in files_both), "both: ไฟล์วิดีโอทุกไฟล์ของงานถูกลบ")
+            ok(not os.path.exists(os.path.join(out, stem + ".png")) and not os.path.exists(os.path.join(out, stem + ".json")),
+               "both: ภาพปก .png และเมตา .json ชื่อเดียวกันถูกลบด้วย")
+            async with s.get(f"{base}/api/jobs") as r:
+                ok(j_both["id"] not in [j["id"] for j in await r.json()], "both: งานออกจากประวัติ")
+            ok(j_both["id"] not in [j["id"] for j in json.load(open(os.path.join(out, "_jobs.json")))], "both: _jobs.json อัปเดตแล้ว")
+            # both (ไฟล์เดี่ยวจาก Dashboard)
+            async with s.get(f"{base}/api/dashboard") as r:
+                rec = (await r.json())["recent"]
+            one = rec[0]["path"]
+            async with s.post(f"{base}/api/history/delete", json={"mode": "both", "file": one}) as r:
+                ok(r.status == 200 and not os.path.exists(os.path.join(out, one)), f"both: ลบไฟล์เดี่ยว {one}")
+            async with s.get(f"{base}/api/jobs") as r:
+                ok(all(one not in json.dumps(j) for j in await r.json()), "ประวัติงานไม่อ้างถึงไฟล์ที่ถูกลบแล้ว")
+            # แสดงที่ซ่อนกลับมา
+            async with s.post(f"{base}/api/history/unhide", json={}) as r:
+                ok((await r.json())["restored"] >= 1, "unhide: คืนการ์ดที่ซ่อน")
+            async with s.get(f"{base}/api/jobs") as r:
+                ok(j_ui["id"] in [j["id"] for j in await r.json()], "unhide: การ์ดกลับมาแสดง")
+
+            # ---------------- ⌨ คีย์ลัด Prompt
+            async with s.get(f"{base}/api/chips") as r:
+                ch = await r.json()
+            labels = [c["label"] for c in ch["chips"]]
+            ok(len(labels) >= 31 and {"Slow Pan", "No Music", "Zoom Out", "Orbit / 360 Shot", "Shallow Depth of Field",
+                                       "Neon Cyberpunk", "Dutch Angle"} <= set(labels), f"คีย์ลัดเริ่มต้นครบ ({len(labels)} ปุ่ม)")
+            gid = next(c["id"] for c in ch["chips"] if c["label"] == "Golden Hour")
+            for _ in range(3):
+                await s.post(f"{base}/api/chips/use", json={"id": gid})
+            async with s.post(f"{base}/api/chips/sync", json={"usage": {gid: {"usageCount": 1, "lastUsed": 1}, "d:zoom out": {"usageCount": 7, "lastUsed": 5}}}) as r:
+                ch = await r.json()
+            u = {c["label"]: c["usageCount"] for c in ch["chips"]}
+            ok(u["Golden Hour"] == 3 and u["Zoom Out"] == 7, "สถิติ: นับจากการกด + รวมจาก localStorage แบบค่าสูงสุด (ไม่บวกซ้ำ)")
+            pc = json.load(open(os.path.join(work, "prompt_chips.json")))
+            ok(pc["usage"][gid]["usageCount"] == 3 and pc["usage"][gid]["lastUsed"] > 1000, "สถิติบันทึกลง prompt_chips.json (usageCount + lastUsed)")
+            async with s.post(f"{base}/api/chips/custom", json={"label": "Rain Window", "text": "raindrops on the window"}) as r:
+                ch = await r.json()
+            mine = [c for c in ch["chips"] if c["custom"]]
+            ok(r.status == 200 and mine and mine[0]["label"] == "Rain Window", "เพิ่มพรีเซตเองได้")
+            async with s.post(f"{base}/api/chips/custom", json={"label": "", "text": "x"}) as r:
+                ok(r.status == 400, "พรีเซตไม่มีชื่อ → 400")
+            async with s.post(f"{base}/api/chips/remove", json={"id": mine[0]["id"]}) as r:
+                ok(not [c for c in (await r.json())["chips"] if c["custom"]], "ลบพรีเซตของฉันได้")
+            async with s.post(f"{base}/api/chips/remove", json={"id": gid}) as r:
+                ch = await r.json()
+            ok(next(c for c in ch["chips"] if c["id"] == gid)["hidden"] and ch["hidden"] == 1, "ซ่อนปุ่มเริ่มต้นได้")
+            async with s.post(f"{base}/api/chips/restore", json={}) as r:
+                ok((await r.json())["hidden"] == 0, "คืนปุ่มเริ่มต้นที่ซ่อนได้")
+
             # ---------------- ล้างไฟล์ชั่วคราว
             tdir = os.path.join(tmp, "temp")
             os.makedirs(tdir, exist_ok=True)

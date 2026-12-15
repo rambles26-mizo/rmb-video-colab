@@ -35,12 +35,13 @@ from stats import Stats  # noqa: E402
 from cu_ledger import CULedger  # noqa: E402
 from elevenlabs import ElevenLabs, ElevenLabsError  # noqa: E402
 import naming  # noqa: E402
+import userdata  # noqa: E402
 
 STATIC = os.path.join(HERE, "static")
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".webp")
 VIDEO_EXT = (".mp4", ".mov", ".webm", ".mkv")
 AUDIO_EXT = (".wav", ".mp3", ".flac", ".m4a", ".ogg", ".aac")
-UI_VERSION = "2.4.0"
+UI_VERSION = "2.5.0"
 DEFAULT_WORK_DIR = "/content/drive/MyDrive/ComfyUI/RMB_Video_Source"
 
 
@@ -108,6 +109,9 @@ class Ctx:
                            os.path.join(os.path.dirname(os.path.abspath(self.work_dir)), "colab_cu_ledger.json"))
         self._cu_read_at = 0.0
         self.log = LogTail(args.comfy_log)
+        self.slog = userdata.StudioLog()                    # log ของ Studio / Backend API
+        self.hidden = userdata.HiddenHistory(self.work_dir)  # การ์ดที่ "ลบเฉพาะจากหน้าเว็บ"
+        self.chips = userdata.ChipStore(self.work_dir)       # สถิติ/พรีเซตคีย์ลัด Prompt
         self._registry = None
         self._registry_at = 0
         self.gemini = Gemini((self.registry() or {}).get("gemini"))
@@ -385,9 +389,10 @@ async def api_models_check(request):
 @routes.get("/api/logs")
 async def api_logs(request):
     ctx = request.app["ctx"]
-    lines = ctx.log.since(int(request.query.get("since", 0)), request.query.get("level", "all"),
-                          int(request.query.get("limit", 400)))
-    return J({"seq": ctx.log.seq, "lines": lines})
+    src = ctx.slog if request.query.get("src") == "studio" else ctx.log
+    lines = src.since(int(request.query.get("since", 0)), request.query.get("level", "all"),
+                      int(request.query.get("limit", 400)))
+    return J({"seq": src.seq, "lines": lines})
 
 
 @routes.get("/api/refmods")
@@ -511,7 +516,10 @@ async def api_outputs(request):
             for f in files:
                 if f.lower().endswith(IMAGE_EXT + VIDEO_EXT) and not f.startswith("."):
                     p = os.path.join(root, f)
-                    items.append({"path": os.path.relpath(p, ctx.output_dir).replace("\\", "/"),
+                    rel = os.path.relpath(p, ctx.output_dir).replace("\\", "/")
+                    if ctx.hidden.file_hidden(rel):
+                        continue
+                    items.append({"path": rel,
                                   "size_mb": round(os.path.getsize(p) / 1024**2, 1), "mtime": os.path.getmtime(p)})
         return sorted(items, key=lambda x: -x["mtime"])[:int(request.query.get("limit", 60))]
 
@@ -628,6 +636,8 @@ def dashboard_data(ctx: Ctx) -> dict:
         for f in files:
             if f.lower().endswith((".mp4", ".webm", ".mov", ".png", ".jpg", ".jpeg", ".webp")) and not f.startswith("."):
                 p = os.path.join(root, f)
+                if ctx.hidden.file_hidden(os.path.relpath(p, ctx.output_dir).replace("\\", "/")):
+                    continue
                 try:
                     items.append((os.path.getmtime(p), p))
                 except OSError:
@@ -817,7 +827,8 @@ async def api_output_file(request):
 
 @routes.get("/api/jobs")
 async def api_jobs(request):
-    return J(request.app["ctx"].jobs.list())
+    ctx = request.app["ctx"]
+    return J([j for j in ctx.jobs.list() if not ctx.hidden.job_hidden(j)])
 
 
 @routes.post("/api/jobs")
@@ -827,6 +838,122 @@ async def api_jobs_create(request):
     except ValueError as e:
         return J({"error": str(e)}, 400)
     return J(request.app["ctx"].jobs.public(job["id"]))
+
+
+# ----------------------------------------------------------------------- 🗑 ลบการ์ดประวัติ
+@routes.post("/api/history/delete")
+async def api_history_delete(request):
+    """{"job_id": "..."} หรือ {"file": "clip.mp4"} + {"mode": "ui_only" | "both"}
+    ui_only = ซ่อนจากหน้าเว็บ (จำใน hidden_history.json) · both = ลบไฟล์ .mp4 + ภาพปก + .json ออกจาก outputs/ ถาวร"""
+    ctx = request.app["ctx"]
+    try:
+        b = await request.json()
+    except ValueError:
+        return J({"error": "ข้อมูลไม่ถูกต้อง"}, 400)
+    mode, jid, file = b.get("mode"), b.get("job_id") or "", b.get("file") or ""
+    if mode not in ("ui_only", "both"):
+        return J({"error": "mode ต้องเป็น ui_only หรือ both"}, 400)
+    job = ctx.jobs.jobs.get(jid) if jid else None
+    if jid and not job:
+        return J({"error": "ไม่พบงานนี้"}, 404)
+    if not job and not file:
+        return J({"error": "ระบุ job_id หรือ file"}, 400)
+    if job and job.get("status") in ("running", "queued"):
+        return J({"error": "งานนี้ยังทำงานอยู่ หยุดงานก่อนแล้วค่อยลบ"}, 409)
+    main = userdata.job_files(job) if job else [file]
+    for rel in main:
+        if not userdata.safe_output(ctx.output_dir, rel):
+            ctx.slog.add(f"🗑 ปฏิเสธการลบนอก outputs/: {rel}", "warn")
+            return J({"error": "อนุญาตเฉพาะไฟล์ในโฟลเดอร์ outputs/ ของโปรเจกต์"}, 400)
+    if file and not job and not os.path.isfile(os.path.join(ctx.output_dir, file)):
+        return J({"error": "ไม่พบไฟล์"}, 404)
+    if mode == "ui_only":
+        ctx.hidden.hide(jobs=[jid] if job else [], files=main)
+        ctx.slog.add(f"🙈 ซ่อนการ์ด {job['name'] if job else file} (ไฟล์ใน Drive ยังอยู่)")
+        return J({"ok": True, "mode": mode, "hidden": ctx.hidden.count()})
+
+    def run():
+        targets = []
+        for rel in main:
+            for c in userdata.companions(ctx.output_dir, rel):
+                if c not in targets:
+                    targets.append(c)
+        return userdata.delete_outputs(ctx.output_dir, targets)
+    res = await asyncio.to_thread(run)
+    gone = set(res["deleted"]) | set(res["missing"])
+    if job:
+        ctx.jobs.remove(jid)
+        ctx.hidden.forget(jobs=[jid])
+    removed_jobs = ctx.jobs.drop_files(gone)
+    ctx.hidden.forget(files=gone)
+    ctx.monitor.refresh_sizes()
+    ctx.slog.add(f"🗑 ลบถาวร {len(res['deleted'])} ไฟล์: {', '.join(res['deleted'])[:400]}",
+                 "warn" if res["refused"] else "info")
+    return J({"ok": not res["refused"], "mode": mode, **res, "removed_jobs": removed_jobs + ([jid] if job else [])})
+
+
+@routes.get("/api/history/hidden")
+async def api_history_hidden(request):
+    h = request.app["ctx"].hidden
+    return J({"count": h.count(), "jobs": sorted(h.jobs), "files": sorted(h.files)})
+
+
+@routes.post("/api/history/unhide")
+async def api_history_unhide(request):
+    ctx = request.app["ctx"]
+    n = ctx.hidden.clear()
+    ctx.slog.add(f"👁 แสดงการ์ดที่ซ่อนไว้กลับมา {n} รายการ")
+    return J({"ok": True, "restored": n})
+
+
+# ----------------------------------------------------------------------- ⌨ คีย์ลัด Prompt
+def _chips(ctx):
+    return J(ctx.chips.state(ctx.registry().get("prompt_chips", [])))
+
+
+@routes.get("/api/chips")
+async def api_chips(request):
+    return _chips(request.app["ctx"])
+
+
+@routes.post("/api/chips/use")
+async def api_chips_use(request):
+    ctx, b = request.app["ctx"], await request.json()
+    if b.get("id"):
+        await asyncio.to_thread(ctx.chips.use, str(b["id"])[:120])
+    return J({"ok": True})
+
+
+@routes.post("/api/chips/sync")
+async def api_chips_sync(request):
+    ctx, b = request.app["ctx"], await request.json()
+    await asyncio.to_thread(ctx.chips.merge, b.get("usage") or {})
+    return _chips(ctx)
+
+
+@routes.post("/api/chips/custom")
+async def api_chips_add(request):
+    ctx, b = request.app["ctx"], await request.json()
+    try:
+        c = ctx.chips.add(b.get("label", ""), b.get("text", ""))
+    except ValueError as e:
+        return J({"error": str(e)}, 400)
+    ctx.slog.add(f"➕ เพิ่มพรีเซตคีย์ลัด {c['label']}")
+    return _chips(ctx)
+
+
+@routes.post("/api/chips/remove")
+async def api_chips_remove(request):
+    ctx, b = request.app["ctx"], await request.json()
+    ctx.chips.remove(str(b.get("id") or ""))
+    return _chips(ctx)
+
+
+@routes.post("/api/chips/restore")
+async def api_chips_restore(request):
+    ctx = request.app["ctx"]
+    ctx.chips.restore()
+    return _chips(ctx)
 
 
 # ----------------------------------------------------------------------- ✨ Upscale Video Only
@@ -854,6 +981,8 @@ async def api_upscale_sources(request):
             for f in files:
                 if f.lower().endswith((".mp4", ".mov", ".webm", ".mkv")) and not f.startswith("."):
                     p = os.path.join(root, f)
+                    if ctx.hidden.file_hidden(os.path.relpath(p, ctx.output_dir).replace(os.sep, "/")):
+                        continue
                     out.append({"file": os.path.relpath(p, ctx.output_dir).replace(os.sep, "/"),
                                 "mtime": os.path.getmtime(p), "size_mb": round(os.path.getsize(p) / 1024**2, 1)})
         return sorted(out, key=lambda x: -x["mtime"])[:300]
@@ -1128,6 +1257,7 @@ async def ws_live(request):
     ws = web.WebSocketResponse(heartbeat=25)
     await ws.prepare(request)
     seq = max(0, ctx.log.seq - 300)
+    sseq = max(0, ctx.slog.seq - 300)
     watch = {"job": None}
 
     async def reader():
@@ -1146,6 +1276,10 @@ async def ws_live(request):
             if new:
                 seq = new[-1][0]
                 payload["log"] = new
+            snew = ctx.slog.since(sseq, limit=300)
+            if snew:
+                sseq = snew[-1][0]
+                payload["slog"] = snew
             jid = watch["job"] or ctx.jobs.current
             if jid and jid in ctx.jobs.jobs:
                 payload["job"] = ctx.jobs.public(jid)
@@ -1229,6 +1363,7 @@ async def on_startup(app):
     ctx.jobs = JobManager(ctx)
     app["worker"] = asyncio.create_task(ctx.jobs.worker())
     app["proxy_session"] = ClientSession(timeout=ClientTimeout(total=None, sock_connect=10), auto_decompress=False)
+    ctx.slog.add(f"RMB Video Studio v{UI_VERSION} เริ่มทำงาน · ComfyUI {ctx.args.comfy_url}")
 
 
 def janitor_once(ctx, max_age_s: float = 6 * 3600) -> dict:
@@ -1287,8 +1422,37 @@ async def on_cleanup(app):
     await app["ctx"].comfy.close()
 
 
+QUIET_GET = ("/api/system-status", "/api/logs", "/api/jobs", "/api/dashboard", "/api/cu", "/api/outputs/",
+             "/api/upscale/probe", "/api/refmods", "/api/chips")
+
+
+@web.middleware
+async def api_log_mw(request, handler):
+    """บันทึกการเรียก Backend API ลง 📜 Live Log (คำสั่งที่เปลี่ยนข้อมูล, คำขอที่ผิดพลาด, คำขอที่ช้า)"""
+    path = request.path
+    if not path.startswith("/api/"):
+        return await handler(request)
+    ctx, t0 = request.app["ctx"], time.monotonic()
+    try:
+        resp = await handler(request)
+    except web.HTTPException as e:
+        ctx.slog.add(f"{request.method} {path} → {e.status}", "warn" if e.status < 500 else "error")
+        raise
+    except Exception as e:  # noqa: BLE001
+        ctx.slog.add(f"{request.method} {path} → 500 {type(e).__name__}: {e}", "error")
+        raise
+    ms = (time.monotonic() - t0) * 1000
+    st = getattr(resp, "status", 200)
+    if path in ("/api/chips/use", "/api/chips/sync") and st < 400:
+        return resp
+    if st >= 400 or request.method != "GET" or (ms > 3000 and not path.startswith(QUIET_GET)):
+        ctx.slog.add(f"{request.method} {path} → {st} · {ms:.0f} ms",
+                     "error" if st >= 500 else "warn" if st >= 400 else "info")
+    return resp
+
+
 def make_app(args) -> web.Application:
-    app = web.Application(client_max_size=200 * 1024**2)
+    app = web.Application(client_max_size=200 * 1024**2, middlewares=[api_log_mw])
     app["ctx"] = Ctx(args)
     app.add_routes(routes)
     app.router.add_static("/static/", STATIC)

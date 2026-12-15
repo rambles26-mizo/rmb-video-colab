@@ -129,8 +129,9 @@ rmb-video-colab/
 │   ├── gemini.py                 ← Gemini (แปล/แตกช็อต/Vision/Diagnose)
 │   ├── elevenlabs.py             ← ElevenLabs TTS (สถานะโควตา, รายชื่อเสียง, สร้างเสียง)
 │   ├── naming.py                 ← ตั้งชื่อไฟล์ผลลัพธ์ตามขนาดจริง (ffprobe) และเครื่องมืออัพสเกล
+│   ├── userdata.py               ← การ์ดที่ซ่อน, ลบไฟล์ใน outputs/ อย่างปลอดภัย, สถิติคีย์ลัด Prompt, log ของ Backend
 │   ├── notify.py                 ← Webhook
-│   └── static/                   ← index.html, style.css, app.js, dashboard.js, eleven.js, upscale.js (ไม่มี dependency)
+│   └── static/                   ← index.html, style.css, app.js, dashboard.js, eleven.js, upscale.js, livelog.js, manage.js (ไม่มี dependency)
 ├── tests/                        ← test_workflows.py, test_server.py, make_dummy_models.py
 └── requirements.txt
 ```
@@ -245,6 +246,24 @@ RMB_Video_Source/
 - เลือกสูตร SeedVR2, FlashVSR 1.1, SeedVR2 → FlashVSR 1.1 (2K), 4x-UltraSharp หรือ RelayVSR แล้วดูความละเอียดต้นฉบับ → ปลายทาง และชื่อไฟล์ที่จะได้ก่อนกดเริ่ม
 - ทำทีละขั้นกับทุกไฟล์ และล้าง VRAM ทั้งก่อนและหลังทุกขั้น (SeedVR2 ทุกไฟล์ → free → FlashVSR ทุกไฟล์ → free) งานเข้าคิวเดียวกับงานเรนเดอร์ ดูความคืบหน้าที่แถบเรนเดอร์ได้ตามปกติ
 - API: `GET /api/upscale/sources`, `GET /api/upscale/probe?file=`, `POST /api/upscale/upload`, `POST /api/upscale {files, upscale}`
+
+## 📜 Live Log · 🗑 ลบการ์ดประวัติ · ⌨ คีย์ลัด Prompt (v2.5)
+
+**📜 Live Log** (ปุ่มบนแถบด้านบน ข้าง Dashboard) เปิดหน้าต่างด้านขวา (มือถือ: แผ่นล่าง) แสดง log สด 3 แหล่ง
+- **ComfyUI** (ไฟล์ `/content/comfyui.log`), **Backend API** (คำสั่งที่เปลี่ยนข้อมูล, คำขอที่ผิดพลาด/ช้า, log งานทุกงาน), **งานปัจจุบัน**
+- เลื่อนตามบรรทัดล่าสุดอัตโนมัติ (เลื่อนขึ้นไปอ่าน = หยุดตาม, กด ⤓ เพื่อตามต่อ), กรอง All/Warn/Error, `📋 Copy Log`, `🗑 Clear`
+- มี error ใหม่ตอนปิดหน้าต่างอยู่ ปุ่มจะมีจุดแดง · API: `GET /api/logs?src=studio`
+
+**🗑 ลบการ์ดประวัติ** ปุ่ม ✕ มุมขวาบนของการ์ด Recent Takes (หน้า Studio) และผลงานล่าสุด (หน้า Dashboard)
+- **ลบเฉพาะจากหน้าเว็บ (เก็บไฟล์ใน Drive):** ซ่อนการ์ด จำไว้ใน `WORK_DIR/hidden_history.json` รีเฟรช/รีสตาร์ทก็ไม่กลับมา คืนได้ที่ ⚙ ตั้งค่า → 👁 แสดงการ์ดที่ซ่อนไว้
+- **ลบออกทั้งสองที่ (ลบถาวรจาก Drive):** กดยืนยัน 2 ครั้ง ลบ .mp4 ทุกไฟล์ของงาน (ช็อต, อัพสเกล, ไฟล์รวม) + ภาพปก .png/.jpg + .json ชื่อเดียวกัน
+- API: `POST /api/history/delete {job_id | file, mode: "ui_only" | "both"}` รับเฉพาะไฟล์ใต้ `outputs/` (กัน `../`, path เต็ม, symlink และไฟล์ระบบ `_*.json`) งานที่กำลังรันลบไม่ได้ · `GET /api/history/hidden` · `POST /api/history/unhide`
+
+**⌨ คีย์ลัด Prompt** (เหนือกล่อง Prompt, 31 ปุ่มเริ่มต้นใน `prompt_chips:` ของ registry)
+- แสดง 2 บรรทัดแรก ปุ่ม `▾ ทั้งหมด (+N)` ท้ายบรรทัดที่ 2 กางดูทั้งหมด / `▴ ย่อเก็บ`
+- เรียงอัตโนมัติตามจำนวนครั้งที่กด (`usageCount`) แล้วตามเวลาล่าสุด (`lastUsed`) เก็บใน `WORK_DIR/prompt_chips.json` และ `localStorage` (รวมค่าแบบเอาค่าสูงสุด จึงจำข้ามเครื่องได้) จัดเรียงใหม่หลังเลิกใช้แถบ ปุ่มไม่กระโดดระหว่างกด
+- `＋ พรีเซต` เพิ่มปุ่มเอง (ชื่อปุ่ม + ข้อความ Prompt) · `✎ จัดการ` ลบพรีเซตของฉัน / ซ่อนปุ่มเริ่มต้น (`↺` คืนได้)
+- API: `GET /api/chips`, `POST /api/chips/{use,sync,custom,remove,restore}`
 
 ## ElevenLabs สร้างเสียงพากย์ → Audio 1 (Lip-Sync)
 

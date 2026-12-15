@@ -165,6 +165,44 @@ class JobManager:
             self._log(job, "ยกเลิกก่อนเริ่ม")
         self.save()
 
+    def remove(self, jid: str) -> bool:
+        """เอางานออกจากประวัติ (หลังลบไฟล์ถาวร)"""
+        job = self.jobs.get(jid)
+        if not job or job.get("status") in ("running", "queued"):
+            return False
+        self.jobs.pop(jid, None)
+        self.order = [i for i in self.order if i != jid]
+        self.save()
+        return True
+
+    def drop_files(self, rels: set) -> list[str]:
+        """ไฟล์ถูกลบจาก outputs/ → ตัดการอ้างอิงในประวัติงาน งานที่ไม่เหลือไฟล์เลยถูกเอาออก (คืน id ที่เอาออก)"""
+        def keep(item):
+            return item if item and "/".join(x for x in (item.get("subfolder"), item.get("filename")) if x) not in rels else None
+        removed = []
+        for jid in list(self.order):
+            job = self.jobs.get(jid)
+            if not job or job.get("status") in ("running", "queued"):
+                continue
+            results = []
+            for r in job.get("results") or []:
+                r["file"], r["upscaled"] = keep(r.get("file")), keep(r.get("upscaled"))
+                if r.get("stage_files"):
+                    r["stage_files"] = [f for f in r["stage_files"] if keep(f)]
+                if r["file"] or r["upscaled"]:
+                    if not r["file"]:
+                        r["file"] = r["upscaled"]
+                    results.append(r)
+            job["results"] = results
+            job["full"] = keep(job.get("full"))
+            if not results and not job["full"] and job.get("status") not in ("error", "cancelled", "stopped"):
+                removed.append(jid)
+        for jid in removed:
+            self.jobs.pop(jid, None)
+        self.order = [i for i in self.order if i not in removed]
+        self.save()
+        return removed
+
     def rerun(self, jid: str, from_shot: int = 1, same_seed: bool = True) -> dict:
         old = self.jobs[jid]
         req = copy.deepcopy(old["request"])
@@ -222,6 +260,10 @@ class JobManager:
         job["log"].append(f"[{datetime.now().strftime('%H:%M:%S')}] {msg}")
         job["log"] = job["log"][-600:]
         print(f"[studio {job['id']}] {msg}", flush=True)
+        slog = getattr(self.ctx, "slog", None)
+        if slog:
+            lv = "error" if ("❌" in msg or "error" in msg.lower()) else "warn" if "⚠" in msg else "info"
+            slog.add(f"[งาน {job['id']}] {msg}", lv)
 
     async def _run_prompt(self, job: dict, prompt: dict, idx: int, total: int, label: str) -> dict:
         if job.get("_cancel"):

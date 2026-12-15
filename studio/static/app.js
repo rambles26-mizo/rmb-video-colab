@@ -711,6 +711,7 @@ function addComfyLog(lines) {
   comfyLog.lines = comfyLog.lines.concat(fresh).slice(-1500);
   if (logSrc === "comfy") renderLog();
   window.RMBDash?.renderLog(comfyLog.lines);
+  RMB.onComfyLog?.(fresh);
 }
 let logCleared = 0;
 function logLines() {
@@ -760,6 +761,7 @@ const Live = {
   _msg: null, _raf: 0,
   queue(m) { // รวมข้อความเป็นเฟรมเดียว (requestAnimationFrame) ลดงานวาดหน้าจอ
     if (m.log) addComfyLog(m.log);
+    if (m.slog) RMB.addStudioLog?.(m.slog);
     this._msg = m;
     if (!this._raf) this._raf = requestAnimationFrame(() => { this._raf = 0; this.handle(this._msg); });
   },
@@ -778,6 +780,7 @@ const Live = {
         const st = await api("api/system-status");
         const lg = await api(`api/logs?since=${comfyLog.seq}`);
         const m = { status: st, log: lg.lines };
+        if (RMB.studioLogSeq) m.slog = (await api(`api/logs?src=studio&since=${RMB.studioLogSeq()}`).catch(() => ({ lines: [] }))).lines;
         if (RMB.lastJobId) m.job = await api(`api/jobs/${RMB.lastJobId}`).catch(() => null);
         this.queue(m);
       } catch (_) { RMB.tickHandlers.forEach((f) => f(null)); }
@@ -811,6 +814,7 @@ $("#settingsBtn").onclick = () => {
   setText("#setHook", s.webhook === "off" ? "ปิด" : s.webhook);
   setText("#setTunnel", st?.tunnel_url || location.origin);
   setText("#setWork", s.work_dir);
+  RMB.refreshHiddenCount?.();
   openModal("#settingsModal");
 };
 $("#copyTunnel").onclick = () => copyText($("#setTunnel").textContent).then(() => toast("คัดลอกลิงก์แล้ว"));
@@ -916,18 +920,20 @@ $("#lastFrameBtn").onclick = (e) => {
 // ====================================================================== History strip + reuse settings
 async function loadHistoryStrip() {
   const list = await api("api/jobs").catch(() => []);
-  const items = list.filter((j) => j.full || j.results?.length).slice(0, 5);
+  const cover = (j) => { const last = j.results?.[j.results.length - 1]; return j.full || last?.upscaled || last?.file; };
+  const items = list.filter((j) => cover(j)?.filename).slice(0, 5);
   $("#histStrip").innerHTML = items.map((j) => {
-    const last = j.results?.[j.results.length - 1];
-    const f = j.full || last?.upscaled || last?.file;
+    const f = cover(j);
     const url = outUrl(f), img = /\.(png|jpe?g|webp)$/i.test(f.filename);
     const media = img ? `<img loading="lazy" src="${url}" alt="">` : `<video preload="metadata" muted src="${url}#t=0.4"></video>`;
-    return `<div class="hcard" data-id="${j.id}" data-url="${url}" data-f="${esc(JSON.stringify(f))}" title="${esc(j.name)} · ${esc(j.preset_label)}">${media}
+    return `<div class="hcard" data-id="${j.id}" data-url="${url}" data-name="${esc(j.name)}" data-img="${img ? 1 : ""}" data-f="${esc(JSON.stringify(f))}" title="${esc(j.name)} · ${esc(j.preset_label)}">${media}
+      <button class="hdel" title="🗑 ลบการ์ดนี้ (เลือกได้ว่าจะซ่อนจากหน้าเว็บ หรือลบไฟล์ใน Drive ด้วย)" aria-label="ลบการ์ด">✕</button>
       <div class="hb"><span class="${j.status === "done" ? "" : "st-err"}">${esc(j.name.replace(/_\d{8}_\d{6}$/, ""))}</span>${img ? "" : `<button class="upx" title="✨ อัพสเกลวิดีโอนี้ (เลือกสูตรได้ ไม่ต้องเจนใหม่)">✨</button>`}${j.mode === "upscale" ? "" : `<button class="reuse" title="♻ ดึง Prompt, Seed, Aspect และภาพอ้างอิงของงานนี้กลับมา">${img ? "♻ ดึงค่าเดิม" : "♻"}</button>`}</div></div>`;
   }).join("");
   $$("#histStrip .hcard").forEach((c) => {
     c.onclick = (e) => {
       if (e.target.closest(".reuse")) return reuseJob(c.dataset.id);
+      if (e.target.closest(".hdel")) return RMB.askDelete?.({ job_id: c.dataset.id, name: c.dataset.name, url: c.dataset.url, img: !!c.dataset.img });
       if (e.target.closest(".upx")) { const f = JSON.parse(c.dataset.f); return RMB.openUpscale?.([[f.subfolder, f.filename].filter(Boolean).join("/")]); }
       showResult(JSON.parse(c.dataset.f));
     };
@@ -1018,17 +1024,20 @@ $("#charSave").onclick = async () => {
     toast("💾 บันทึกโปรไฟล์ตัวละครลง Drive แล้ว");
   } catch (err) { toast(err.message, 5000); }
 };
-function renderChips() {
+function renderChips() {   // คีย์ลัด Prompt: วาดโดย static/manage.js (2 บรรทัด, เรียงตามความถี่, เพิ่ม/ลบพรีเซต)
+  if (RMB.Chips) return RMB.Chips.render();
   const list = RMB.state?.chips || [];
   $("#chips").innerHTML = list.map((c, i) => `<button data-i="${i}" class="${/dialogue|speak/i.test(c.text) ? "dlg" : ""}" title="${esc(c.text)}">${esc(c.label)}</button>`).join("");
-  $$("#chips button").forEach((b) => b.onclick = () => {
-    const text = list[+b.dataset.i].text;
+  $$("#chips button").forEach((b) => b.onclick = () => insertChip(list[+b.dataset.i].text));
+}
+function insertChip(text) {
+  {
     const ta = activeTextarea && document.body.contains(activeTextarea) && !activeTextarea.closest("[hidden]") ? activeTextarea : (S.storyboard ? $$("#shots .prompt").pop() : $("#prompt"));
     const before = ta ? ta.value.slice(0, ta.selectionStart ?? ta.value.length).trimEnd() : "";
     const sep = !before || /[,(:]$/.test(before) ? (before ? " " : "") : ", ";
     if (ta) { const cur = ta.selectionStart ?? ta.value.length; const trimmed = ta.value.slice(0, cur).trimEnd().length; ta.selectionStart = trimmed; ta.selectionEnd = cur; activeTextarea = ta; }
     insertAtCursor(sep + text + (text.endsWith(":") ? " " : ""));
-  });
+  }
 }
 
 // ====================================================================== boot
