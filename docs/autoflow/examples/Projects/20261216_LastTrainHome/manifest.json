@@ -38,6 +38,9 @@
   "settings": {
     "aspect": "9:16",
     "audio_source": "voiceover_tts",
+    "entry_type": "script_first",
+    "timing_mode": "speech_driven",
+    "auto_trim_silence": true,
     "draft": {
       "preset": "h3_ref2va_singularity_turbo",
       "width": 480,
@@ -88,7 +91,7 @@
     "storyboard": {
       "path": "02_Storyboard/storyboard.json",
       "rev": 1,
-      "sha256": "8518f1f0806171cb8e0b6c08a62fbfb8d6742610f7246c4c314dc31a8e7752a2",
+      "sha256": "988ca1100440a643fe95007a9f842ec96b2d12adbf53436c4d790d81a7aa3c12",
       "approved_rev": null,
       "approved_sha256": null,
       "updated_at": "2026-12-16T20:41:18+07:00"

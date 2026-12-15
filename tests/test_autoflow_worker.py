@@ -259,6 +259,14 @@ class FakeBroker:
                 assert d["vram_freed"] is True and d["path"] and d["content_hash"], "Broker ไม่รับผลที่ขาด vram_freed/path/hash"
                 assert d["seed"] not in s["draft"]["seed_history"], "seed ซ้ำกับ seed_history"
                 self.cu += (d["render_s"] + d["load_s"]) / 3600 * x["cu_rate"]
+                # takes[] เหมือน Broker: ชื่อไฟล์ต้องเป็น attempt ปัจจุบัน แล้วเพิ่มเป็นเทคใหม่
+                n = s["draft"]["attempt"]
+                assert f"/{x['shot_id']}_a{n}_" in d["path"], "ชื่อไฟล์ตัวร่างต้องตรง attempt (กันทับเทคเก่า)"
+                tid = f"{x['shot_id']}_a{n}"
+                s.setdefault("takes", [])
+                s["takes"] = [tk for tk in s["takes"] if tk["take_id"] != tid] + [
+                    {"take_id": tid, "attempt": n, "file_path": d["path"], "seed": d["seed"], "qc_status": "pending"}]
+                s["selected_take_id"] = tid
             if to == "done":
                 assert patch["upscale"]["vram_freed"] is True
             if to == "pending_draft":
@@ -305,8 +313,9 @@ def make_project(drive, look):
          "camera_movement": "handheld push in", "refs": {"picture_1": "char_mali", "picture_2": None, "picture_3": None}},
         {"shot_id": "S03", "label": "B-ROLL", "transition_in": "continuous", "prompt_en": "Puddles reflect signs.",
          "camera_movement": "tilt down", "refs": {}},
-        {"shot_id": "S04", "label": "B-ROLL", "transition_in": "continuous", "prompt_en": "Taxi passes.",
-         "camera_movement": "pan left", "refs": {}},
+        {"shot_id": "S04", "label": "DIALOGUE", "shot_type": "NATIVE_DIALOGUE", "transition_in": "continuous",
+         "prompt_en": "A taxi driver leans out of the window, calling out in sync with <Audio 1>. Sound: rain.",
+         "dialogue": {"line": "Wait for me!"}, "camera_movement": "pan left", "refs": {}},
         {"shot_id": "S05", "label": "B-ROLL", "transition_in": "continuous", "prompt_en": "Umbrellas cross.",
          "camera_movement": "static", "refs": {}},
         {"shot_id": "S06", "label": "VOCAL", "transition_in": "cut", "lyrics": "Hold me tonight",
@@ -453,7 +462,10 @@ async def test_worker(tmp):
                "ส่ง cu_rate ให้ Broker คิดยอด CU ลง manifest.json")
             ok(not glob.glob(os.path.join(drive, "**", "*.part"), recursive=True), "ไม่มีไฟล์ .part ค้างบน Drive")
 
-            p1, p2, p3, p5, p6 = prompts[0], prompts[1], prompts[2], prompts[4], prompts[5]
+            p1, p2, p3, p4, p5, p6 = prompts[0], prompts[1], prompts[2], prompts[3], prompts[4], prompts[5]
+            t4 = text_of(p4)
+            ok('"Wait for me!"' in t4 and "<Audio" not in t4 and "in sync with" not in t4 and "LoadAudio" not in kinds(p4),
+               "NATIVE_DIALOGUE: บทพูดในเครื่องหมายคำพูดให้ H3 พูดเอง ไม่มี <Audio 1> และไม่ส่งเสียงอ้างอิง")
             t1 = text_of(p1)
             ok(t1.startswith(look) and "raindrops on a neon sign" in t1 and "Neon street" not in t1
                and "Camera: slow dolly in." in t1, "prompt = look_bible + prompt_override (แทนคำบรรยายฉาก) + camera_movement")
@@ -518,6 +530,10 @@ async def test_worker(tmp):
                and not any(n["class_type"] == "MiniMaxH3AddGuide" and "audio" in n["inputs"] for n in p6r.values())
                and fb.shot("S06")["draft"]["attempt"] == 2 and fb.shot("S06")["draft"]["seed"] not in (None, old6),
                "reference: ใช้เสียงเป็นอ้างอิงอย่างเดียว (ไม่ยึดด้วย AddGuide) และรอบใหม่ได้ seed ใหม่")
+            tk6 = fb.shot("S06")["takes"]
+            ok([x["take_id"] for x in tk6] == ["S06_a1", "S06_a2"] and fb.shot("S06")["selected_take_id"] == "S06_a2"
+               and all(os.path.exists(os.path.join(pdir, x["file_path"])) for x in tk6),
+               "takes[]: retry ได้เทคใหม่ S06_a2 ไฟล์เทคเก่า S06_a1 ยังอยู่ (ไม่เขียนทับ)")
             w.configure(audio_mode="fully_copy")
 
             # ---------------- ช็อตล้ม: ล้าง VRAM แล้วคืน pending_draft พร้อม error

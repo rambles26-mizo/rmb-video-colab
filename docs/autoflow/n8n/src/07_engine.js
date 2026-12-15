@@ -79,6 +79,8 @@ async function sendGateCard(m, gate, previews, build) {
 function newManifest(ticket, pid, opts = {}) {
   const r = ticket.request || {};
   const mode = r.mode || 'short';
+  const flow = flowFromTicket(ticket);
+  const tm = flow.timing_mode;
   const aspect = r.aspect || cfg().defaultAspect;
   const portrait = aspect === '9:16';
   const recipe = r.upscale_recipe || cfg().defaultRecipe;
@@ -93,12 +95,13 @@ function newManifest(ticket, pid, opts = {}) {
     created_at: t, updated_at: t, updated_by: 'n8n', rev: 1, applied_keys: [], stage: 'intake',
     stage_history: [{ stage: 'intake', at: t, by: 'n8n', note: `ใบงาน ${ticket.ticket_id}` }],
     settings: {
-      aspect, audio_source: mode === 'mv' ? 'master_song' : mode === 'drama' ? 'voiceover_tts' : 'none',
+      aspect, audio_source: tm === 'beat_grid' ? 'master_song' : tm === 'speech_driven' ? 'voiceover_tts' : (mode === 'short' ? 'none' : 'ai_generated'),
+      entry_type: flow.entry_type, timing_mode: tm, auto_trim_silence: tm === 'speech_driven' && !!cfg().autoTrimSilence,
       draft: { preset: 'h3_ref2va_singularity_turbo', width: w, height: h, target_seconds: 6, fps: FPS, frame_rule: '17k+5',
         render_frames_allowed: RENDER_FRAMES.slice(), trim_frames_range: [TRIM_MIN, TRIM_MAX], seed_base: crypto.randomBytes(4).readUInt32BE(0) >>> 1,
         chain_max: 4, steps: 4, upscale_in_draft: false, free_vram_after_each_shot: true },
       upscale: { recipe, target_label: R.label, target_width: recipe === 'none' ? null : w * R.scale, target_height: recipe === 'none' ? null : h * R.scale, tool_tag: R.tag },
-      voice: mode === 'drama' ? { provider: 'elevenlabs', model_id: 'eleven_multilingual_v2', output_format: 'pcm_48000', bgm_path: null, bgm_gain_db: -18 } : null,
+      voice: tm === 'speech_driven' ? { provider: 'elevenlabs', model_id: 'eleven_multilingual_v2', output_format: 'pcm_48000', bgm_path: null, bgm_gain_db: -18 } : null,
       timezone: 'Asia/Bangkok', cu_budget: null,
       subtitle_enabled: typeof r.subtitle_enabled === 'boolean' ? r.subtitle_enabled : !!cfg().subtitlesDefault
     },
@@ -178,7 +181,7 @@ const STAGES = {
   // ----- รับงาน: เช็กไฟล์ที่จำเป็นแล้วเลือกเส้นทาง
   async intake(m) {
     const tk = await readJsonFile(m.project_id, '01_Input/ticket.json', true);
-    if (m.mode === 'mv') {
+    if (timingMode(m) === 'beat_grid') {
       const ins = tk ? ticketInputs(tk) : {};
       if (!ins.master_audio && !(m.inputs.master_audio)) {
         await projectError(m, 'intake', 'MISSING_FILE', 'งาน MV ต้องมีไฟล์เพลง ส่งไฟล์เพลงในแชตแล้วพิมพ์ /mv ใหม่');
@@ -218,7 +221,7 @@ const STAGES = {
 
   async audio_slicing(m) {
     const pid = m.project_id;
-    if (m.mode === 'mv') {
+    if (timingMode(m) === 'beat_grid') {
       const job = await nucByKey(`slice:${pid}:${countStage(m, 'audio_analysis')}`);
       if (!job) { await setStage(m, 'audio_analysis', 'ไม่พบงานหั่นเสียง เริ่มใหม่'); return 'again'; }
       if (job.status === 'failed') {
@@ -269,7 +272,7 @@ const STAGES = {
         await broker('approve_storyboard', { project_id: pid, storyboard_rev: rev, expected_rev: m.rev }, `n8n:${pid}:approve:${rev}`);
         return 'again';
       }
-      if (m.mode === 'drama') { await setStage(m, 'voice_tts', 'ElevenLabs สร้างเสียงพากย์'); return 'again'; }
+      if (timingMode(m) === 'speech_driven') { await setStage(m, 'voice_tts', 'ElevenLabs สร้างเสียงพากย์'); return 'again'; }
       await initShotsAndGo(m);
       return 'again';
     }
@@ -313,7 +316,8 @@ const STAGES = {
         const chars = {};
         sb.characters.forEach(c => { chars[c.ref_id] = c; });
         const lines = [];
-        for (const s of sb.shots.filter(x => x.label === 'DIALOGUE' && x.dialogue)) {
+        // เฉพาะ VOCAL_SYNC ที่มีบทพูด (NATIVE_DIALOGUE ให้ H3 พูดเอง ไม่ต้องเจนเสียง ElevenLabs)
+        for (const s of sb.shots.filter(x => x.label === 'DIALOGUE' && x.dialogue && shotType(x) === 'VOCAL_SYNC')) {
           const path = `01_Input/voice/${s.shot_id}.wav`;
           const fi = (await broker('file_info', { project_id: pid, path })).data;
           if (!fi.exists) {
@@ -324,11 +328,11 @@ const STAGES = {
             const wav = await elevenTts(s.dialogue.line, chars[s.dialogue.speaker_ref] && chars[s.dialogue.speaker_ref].voice, m.settings.voice && m.settings.voice.model_id, speed);
             await broker('write_file', { project_id: pid, path, base64: wav.toString('base64'), mime: 'audio/wav' }, `n8n:${pid}:tts:${s.shot_id}:${sbRev}`);
           }
-          lines.push({ shot_id: s.shot_id, path });
+          lines.push({ shot_id: s.shot_id, path, trim_head_s: s.trim_head_s == null ? null : s.trim_head_s, trim_tail_s: s.trim_tail_s == null ? null : s.trim_tail_s });
         }
         if (!lines.length) { await initShotsAndGo(m); return 'again'; }
         if (prev && !once('nucretry:' + key, 20)) return 'wait';
-        await nucJob('build_voice_master', { project_id: pid, lines, lead_in_s: 0.12, tail_s: 0.2 }, key);
+        await nucJob('build_voice_master', { project_id: pid, lines, lead_in_s: 0.12, tail_s: 0.2, auto_trim_silence: !!m.settings.auto_trim_silence }, key);
       } finally { await unlock(lk, owner); }
       return 'wait';
     }

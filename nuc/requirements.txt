@@ -11,8 +11,12 @@ soundfile>=0.12
 librosa>=0.10
 pillow>=10.3
 jsonschema>=4.22,<5
+pyyaml>=6.0,<7          # อ่าน nuc/config.yaml
 
 # ---- ตัวเลือก: แยกเสียงร้องด้วย Demucs (CPU, ใช้เวลาราว 1-3 เท่าของความยาวเพลงบน NUC)
 # เปิดใช้ด้วย VOCAL_SEPARATION=demucs ใน .env แล้วติดตั้งเพิ่ม:
 #   pip install demucs torch torchaudio --index-url https://download.pytorch.org/whl/cpu
 # demucs>=4.0.1
+
+# ---- ตัวเลือก: ด่าน ASR QC (post_render_hooks: asr_qc) เปิดด้วย features.enable_asr_qc: true ใน config.yaml
+#   pip install faster-whisper

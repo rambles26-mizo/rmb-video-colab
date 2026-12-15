@@ -132,6 +132,38 @@ r = call(VID, 'transition', { project_id: PID, shot_id: 'S12', from: 'rendering_
 ok(r.ok && r.data.status === 'review', 'ตัวร่าง S12 รอบ 2 เสร็จ -> review', r);
 ok(manifest().shots[11].lease === null && manifest().shots[11].cu > 0, 'ปล่อย lease และคิด CU ของช็อต');
 
+// --- takes[]: เก็บทุกเทค ไม่เขียนทับ เลือกกลับได้
+let s12 = manifest().shots[11];
+ok(s12.takes.length === 1 && s12.takes[0].take_id === 'S12_a2' && s12.selected_take_id === 'S12_a2' && s12.takes[0].qc_status === 'pending', 'ตัวร่างเสร็จ -> เพิ่มเทค S12_a2 และเลือกไว้', s12.takes);
+r = call(N8N, 'transition', { project_id: PID, shot_id: 'S12', from: 'review', to: 'pending_draft', reason: 'retry test' }, 'take-retry-s12-1');
+s12 = manifest().shots[11];
+ok(r.ok && s12.draft.path === null && s12.takes[0].qc_status === 'rejected' && s12.draft.seed_history.indexOf(1234567890) >= 0, 'retry: ล้าง draft แต่เทคเดิมยังอยู่ (rejected)', s12);
+ok(s12.draft.max_attempts === 5, 'retry จาก Gate 3 ขยายเพดาน (attempt 2 + 3) ไม่ค้าง MAX_ATTEMPTS', s12.draft);
+r = call(VID, 'transition', { project_id: PID, shot_id: 'S12', from: 'pending_draft', to: 'rendering_draft', worker_id: W, job_id: 'J20261215-0099' }, 'take-claim-s12-3');
+ok(r.ok && r.data.attempt === 3, 'claim รอบใหม่ได้ attempt 3', r);
+r = call(VID, 'transition', { project_id: PID, shot_id: 'S12', from: 'rendering_draft', to: 'review', worker_id: W,
+  patch: { draft: { seed: 222, content_hash: hash12, path: '04_Chunks/drafts_480p/S12_a2_864x480.mp4',
+    probe: { width: 864, height: 480, fps: 24, frames: 141, duration_s: 5.875, has_audio: true, bytes: 4800000 },
+    finished_at: sandbox.now_(), render_s: 50, load_s: 1, vram_freed: true } } }, 'take-done-s12-3-bad');
+ok(!r.ok && r.code === 'VALIDATION', 'ส่งไฟล์ชื่อ attempt เก่า (จะทับเทคเก่า) ถูกปฏิเสธ', r);
+const hash12b = crypto.createHash('sha256').update('S12a3').digest('hex');
+r = call(VID, 'transition', { project_id: PID, shot_id: 'S12', from: 'rendering_draft', to: 'review', worker_id: W,
+  patch: { draft: { seed: 222, content_hash: hash12b, path: '04_Chunks/drafts_480p/S12_a3_864x480.mp4',
+    probe: { width: 864, height: 480, fps: 24, frames: 141, duration_s: 5.875, has_audio: true, bytes: 4700000 },
+    finished_at: sandbox.now_(), render_s: 50, load_s: 1, vram_freed: true } } }, 'take-done-s12-3');
+s12 = manifest().shots[11];
+ok(r.ok && s12.takes.map(x => x.take_id).join() === 'S12_a2,S12_a3' && s12.selected_take_id === 'S12_a3', 'เทคใหม่ S12_a3 ต่อท้าย เทคเก่ายังอยู่', s12.takes);
+r = call(VID, 'select_take', { project_id: PID, shot_id: 'S12', take_id: 'S12_a2' }, 'take-sel-vid');
+ok(!r.ok && r.code === 'FORBIDDEN', 'Colab เลือกเทคเองไม่ได้', r);
+r = call(N8N, 'select_take', { project_id: PID, shot_id: 'S12', take_id: 2 }, 'take-sel-s12-a2');
+s12 = manifest().shots[11];
+ok(r.ok && s12.selected_take_id === 'S12_a2' && s12.draft.path.endsWith('S12_a2_864x480.mp4') && s12.draft.seed === 1234567890 &&
+   s12.draft.seed_history.indexOf(1234567890) < 0 && s12.draft.seed_history.indexOf(222) >= 0 && s12.takes[0].qc_status === 'pending', 'select_take กลับไปใช้ S12_a2 (path/seed กลับมา seed ปัจจุบันไม่ซ้ำ history)', s12.draft);
+r = call(NUC, 'take_qc', { project_id: PID, shot_id: 'S12', take_id: 'S12_a2', qc_status: 'pass', notes: ['rms_spike: ok'] }, 'take-qc-s12');
+ok(r.ok && manifest().shots[11].takes[0].qc_status === 'pass' && manifest().shots[11].takes[0].qc_notes[0] === 'rms_spike: ok', 'NUC ส่งผล take_qc', r);
+r = call(N8N, 'select_take', { project_id: PID, shot_id: 'S12', take_id: 'S12_a9' }, 'take-sel-s12-a9');
+ok(!r.ok && r.code === 'NOT_FOUND', 'เลือกเทคที่ไม่มีไม่ได้', r);
+
 r = call(VID, 'transition', { project_id: PID, shot_id: 'S01', from: 'review', to: 'pending_upscale' }, 'colab-cannot-1');
 ok(!r.ok && r.code === 'FORBIDDEN', 'Colab สั่ง review -> pending_upscale เองไม่ได้ (ต้องมาจาก Gate 3)', r);
 
@@ -187,7 +219,7 @@ ok(r.ok && !r.data.lease_lost && r.data.shot_lease_lost === false, 'heartbeat �
 // ทำให้ lease ของ S07 และงานหมดอายุ แล้วให้ reconciler เก็บกวาด
 m = manifest();
 m.shots[6].lease.until = '2026-01-01T00:00:00+07:00';
-m.shots[6].draft.attempt = 3;
+m.shots[6].draft.attempt = m.shots[6].draft.max_attempts;   // retry จาก Gate 3 ขยายเพดานแล้ว: จำลองว่าใช้ครบเพดานใหม่
 fs.writeFileSync(path.join(ROOT, 'Projects', PID, 'manifest.json'), JSON.stringify(m, null, 2));
 let q = queue();
 q.jobs.find(j => j.job_id === jid).lease.expires_at = '2026-01-01T00:00:00+07:00';
@@ -323,6 +355,8 @@ r = call(N8N, 'init_shots', { project_id: PID, force: true }, 'n8n:init:mv');
 ok(r.ok && r.data.shots === 20 && r.data.missing_refs.length === 4 && r.data.missing_refs.indexOf('char_mali') < 0, 'MV: init_shots แบบ force สร้าง 20 ช็อต (char_mali มีไฟล์จาก Inbox แล้ว ภาพขาด 4)', r);
 ok(manifest().shots.every(s => s.status === 'pending_draft' && s.timing.audio_sha256), 'ทุกช็อตมีเลขเฟรมและ sha256 ของท่อนเสียง');
 ok(manifest().settings.subtitle_enabled === false && manifest().shots.every(s => s.prompt_override === null), 'init_shots ตั้ง subtitle_enabled และล้าง prompt_override');
+ok(manifest().shots.every(s => s.shot_type === (s.label === 'B-ROLL' ? 'B_ROLL' : 'VOCAL_SYNC') && s.selected_take_id === null && Array.isArray(s.takes)), 'init_shots ตั้ง shot_type จาก label และ takes[]');
+ok(manifest().shots[11].takes.length === 2 && manifest().shots[11].draft.attempt === 3 && manifest().shots[11].draft.max_attempts === 6, 'init_shots force เก็บเทคเก่าและตัวนับ attempt ไว้ (ไฟล์ไม่ชนกัน)', manifest().shots[11].draft);
 
 // --- BROKER_SECRET (ชั้นที่สอง)
 sandbox.PropertiesService.getScriptProperties().setProperty('BROKER_SECRET', 'broker-secret-test-0123456789');

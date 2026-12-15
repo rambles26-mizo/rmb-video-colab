@@ -486,6 +486,16 @@
           "type": "boolean",
           "default": false,
           "description": "คัดลอกจาก storyboard ตอน init_shots: NUC ฝังซับ .ass ตอนต่อไฟล์ตัวเต็ม"
+        },
+        "entry_type": {
+          "$ref": "#/$defs/entry_type"
+        },
+        "timing_mode": {
+          "$ref": "#/$defs/timing_mode"
+        },
+        "auto_trim_silence": {
+          "type": "boolean",
+          "description": "ให้ NUC ตัดความเงียบหัว/ท้ายเสียงพากย์อัตโนมัติ (ต้องเปิด enable_auto_silence_trim ใน nuc/config.yaml ด้วย)"
         }
       }
     },
@@ -1160,7 +1170,10 @@
                       "CLIPPING",
                       "TOO_QUIET",
                       "FRAME_COUNT",
-                      "SUBTITLE"
+                      "SUBTITLE",
+                      "AUDIO_SPIKE",
+                      "ASR_MISMATCH",
+                      "HOOK_ERROR"
                     ]
                   },
                   "severity": {
@@ -1173,6 +1186,67 @@
                   "message_th": {
                     "type": "string",
                     "maxLength": 300
+                  },
+                  "hook": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 64,
+                    "description": "ชื่อ post_render_hook ที่พบปัญหา (null = Final QC หลัก)"
+                  },
+                  "shot_id": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "pattern": "^S[0-9]{2}$"
+                  }
+                }
+              }
+            },
+            "hooks": {
+              "type": "array",
+              "maxItems": 20,
+              "description": "ผลของ post_render_hooks ใน nuc/hooks/ (เปิดด้วย Feature Flag ใน nuc/config.yaml ค่าเริ่มต้นปิดทั้งหมด)",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "name",
+                  "status"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "passed",
+                      "warn",
+                      "failed",
+                      "skipped",
+                      "error"
+                    ]
+                  },
+                  "duration_s": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0
+                  },
+                  "message_th": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 300
+                  },
+                  "metrics": {
+                    "type": "object"
                   }
                 }
               }
@@ -2074,6 +2148,24 @@
                   "pattern": "^[0-9a-f]{64}$"
                 }
               ]
+            },
+            "trim_head_s": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 3,
+              "description": "ตัดความเงียบหัวไฟล์เสียงพากย์ของช็อตนี้ (วินาที) ก่อนวางบนเส้นเวลา ใช้กับ timing_mode = speech_driven (null = ไม่ตัด / ให้ auto_trim_silence ตัดเอง)"
+            },
+            "trim_tail_s": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 3,
+              "description": "ตัดความเงียบท้ายไฟล์เสียงพากย์ของช็อตนี้ (วินาที) ก่อนวางบนเส้นเวลา ใช้กับ timing_mode = speech_driven (null = ไม่ตัด / ให้ auto_trim_silence ตัดเอง)"
             }
           }
         },
@@ -2099,8 +2191,8 @@
             "attempt": {
               "type": "integer",
               "minimum": 0,
-              "maximum": 10,
-              "description": "รอบเรนเดอร์ปัจจุบัน (0 = ยังไม่เคยเรนเดอร์) retry แต่ละครั้ง +1"
+              "maximum": 30,
+              "description": "ตัวนับรอบเรนเดอร์ (0 = ยังไม่เคยเรนเดอร์) +1 ทุกครั้งที่ claim ไม่รีเซ็ต (ชื่อไฟล์เทคจึงไม่ชนกัน)"
             },
             "seed": {
               "oneOf": [
@@ -2114,7 +2206,7 @@
             },
             "seed_history": {
               "type": "array",
-              "maxItems": 10,
+              "maxItems": 30,
               "description": "seed ของรอบก่อน ๆ (retry ห้ามใช้ seed ซ้ำ)",
               "items": {
                 "$ref": "#/$defs/seed"
@@ -2202,8 +2294,8 @@
             "max_attempts": {
               "type": "integer",
               "minimum": 1,
-              "maximum": 10,
-              "description": "ครบแล้วตั้งเป็น failed และแจ้ง LINE (ค่าเริ่มต้น 3)"
+              "maximum": 30,
+              "description": "ครบแล้วตั้งเป็น failed และแจ้ง LINE (ค่าเริ่มต้น 3) สั่ง retry หลัง failed จะขยายเพดานเพิ่มอีกรอบ"
             }
           }
         },
@@ -2255,7 +2347,7 @@
                 "null"
               ],
               "minimum": 1,
-              "description": "อัพสเกลจากตัวร่างรอบไหน (ต้องเท่ากับ draft.attempt ที่ผ่าน Gate 3)"
+              "description": "อัพสเกลจากตัวร่างรอบไหน (= attempt ของเทคที่เลือก selected_take_id ตอนผ่าน Gate 3)"
             },
             "worker_id": {
               "type": [
@@ -2452,6 +2544,25 @@
             "null"
           ],
           "maxLength": 160
+        },
+        "shot_type": {
+          "$ref": "#/$defs/shot_type"
+        },
+        "takes": {
+          "type": "array",
+          "maxItems": 30,
+          "items": {
+            "$ref": "#/$defs/take"
+          },
+          "description": "ประวัติทุกเทคของช็อต (Broker เพิ่มให้ตอน rendering_draft -> review)"
+        },
+        "selected_take_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^S[0-9]{2}_a[0-9]{1,2}$",
+          "description": "เทคที่ใช้อยู่ (draft.path ชี้ไฟล์ของเทคนี้) ใช้ต่อในอัพสเกลและ NUC assemble"
         }
       },
       "allOf": [
@@ -2562,6 +2673,123 @@
           }
         }
       ]
+    },
+    "entry_type": {
+      "type": "string",
+      "enum": [
+        "song_first",
+        "script_first",
+        "asset_first"
+      ],
+      "description": "จุดเริ่มงานของโปรเจกต์: song_first = เริ่มจากไฟล์เพลง (หั่นเสียงก่อนเขียนบท), script_first = เริ่มจากบท/ไอเดีย (Claude Desktop) ไม่ต้องมีเพลงตั้งต้น, asset_first = เริ่มจากภาพตัวละคร/ฉากหรือเสียงที่มีอยู่แล้ว (ค่าเริ่มต้น: mv = song_first, มีภาพอ้างอิงแต่ไม่มีเสียง = asset_first, อื่น ๆ = script_first)"
+    },
+    "timing_mode": {
+      "type": "string",
+      "enum": [
+        "beat_grid",
+        "speech_driven",
+        "free_pacing"
+      ],
+      "description": "วิธีวางเวลาช็อต: beat_grid = ล็อกเฟรมตามจังหวะเพลง (17k+5 บนกริดเพลงมาสเตอร์), speech_driven = ยึดความยาวบทพูด (NUC วางเสียงพากย์ตาม start_frame รองรับ trim_head_s / trim_tail_s และ auto_trim_silence), free_pacing = ไม่ผูกเสียง ใช้ความยาว 17k+5 ตามที่บทกำหนด (ค่าเริ่มต้น: mv = beat_grid, drama = speech_driven, short = free_pacing)"
+    },
+    "shot_type": {
+      "type": "string",
+      "enum": [
+        "VOCAL_SYNC",
+        "NATIVE_DIALOGUE",
+        "B_ROLL"
+      ],
+      "description": "ชนิดช็อต (ผสมกันได้ในโปรเจกต์เดียว): VOCAL_SYNC = ลิปซิงก์กับ <Audio 1> จาก Vocal Stem หรือเสียงพากย์ ElevenLabs, NATIVE_DIALOGUE = ให้ MiniMax H3 เจนเสียงพูดเองจากข้อความในเครื่องหมายคำพูดใน prompt (ไม่มี <Audio 1>), B_ROLL = ภาพไม่มีเสียงพูด NUC วางดนตรี/เสียงประกอบรวมให้ (ค่าเริ่มต้นตาม label: VOCAL/DIALOGUE = VOCAL_SYNC, B-ROLL = B_ROLL)"
+    },
+    "take": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "take_id",
+        "attempt",
+        "file_path",
+        "seed",
+        "qc_status",
+        "created_at"
+      ],
+      "description": "ผลเรนเดอร์ตัวร่าง 1 เทค เก็บทุกเทคไว้ (ไม่เขียนทับไฟล์เดิม) สลับกลับด้วย action select_take",
+      "properties": {
+        "take_id": {
+          "type": "string",
+          "pattern": "^S[0-9]{2}_a[0-9]{1,2}$",
+          "description": "= {shot_id}_a{attempt} ตรงกับชื่อไฟล์"
+        },
+        "attempt": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 30
+        },
+        "file_path": {
+          "type": "string",
+          "pattern": "^04_Chunks/drafts_480p/S[0-9]{2}_a[0-9]{1,2}_(864x480|480x864)\\.mp4$"
+        },
+        "seed": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/seed"
+            }
+          ]
+        },
+        "qc_status": {
+          "type": "string",
+          "enum": [
+            "pending",
+            "pass",
+            "fail",
+            "rejected"
+          ],
+          "description": "pending = รอตรวจ, pass/fail = ผลด่านตรวจ (Vision QC / post_render_hooks), rejected = ผู้ใช้สั่ง retry ทิ้งเทคนี้ (ไฟล์ยังอยู่ เลือกกลับได้)"
+        },
+        "created_at": {
+          "$ref": "#/$defs/datetime"
+        },
+        "content_hash": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "probe": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/probe"
+            }
+          ]
+        },
+        "worker_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "render_s": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "qc_notes": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "string",
+            "maxLength": 300
+          }
+        }
+      }
     }
   }
 }

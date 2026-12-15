@@ -29,7 +29,7 @@
  * schema: docs/autoflow/schemas/*.schema.json (rmb-autoflow/*@1)
  */
 
-var VERSION = '1.2.0';
+var VERSION = '1.3.0';
 var TZ = 'Asia/Bangkok';
 var LOCK_WAIT_MS = 30000;
 var MAX_APPLIED_KEYS = 500;
@@ -37,6 +37,10 @@ var MAX_EVENT_IDS = 500;
 var MAX_SHOT_HISTORY = 60;
 var WORKER_GONE_MINUTES = 15;
 var CU_RATE_DEFAULT = 1.8;
+var MAX_ATTEMPTS_DEFAULT = 3;
+var ATTEMPT_CEILING = 30;      // draft.attempt ไม่รีเซ็ต (ชื่อไฟล์เทค Sxx_aN ไม่ชนกัน) เพดานรวมตาม schema
+var MAX_TAKES = 30;
+var TAKE_QC = ['pending', 'pass', 'fail', 'rejected'];
 
 var SHOT_STATUSES = ['pending_draft', 'rendering_draft', 'review', 'pending_upscale', 'upscaling', 'done', 'failed'];
 
@@ -54,14 +58,17 @@ var ALLOWED = [
   ['upscaling', 'pending_upscale', ['colab_video', 'n8n']],
   ['upscaling', 'failed', ['colab_video', 'n8n']],
   ['failed', 'pending_draft', ['n8n']],
-  ['failed', 'pending_upscale', ['n8n']]
+  ['failed', 'pending_upscale', ['n8n']],
+  // select_take: เลือกเทคเก่ากลับมาใช้ (ไฟล์เดิมยังอยู่ ไม่ต้องเรนเดอร์ใหม่)
+  ['pending_draft', 'review', ['n8n']],
+  ['failed', 'review', ['n8n']]
 ];
 
 // คำสั่ง Gate ที่รับได้ในแต่ละ Gate
 var GATE_COMMANDS = {
   gate1_storyboard: ['ok_sb', 'edit_sb'],
   gate2_references: ['ok_ref', 'regen'],
-  gate3_drafts: ['retry', 'upscale'],
+  gate3_drafts: ['retry', 'upscale', 'take'],
   gate4_final: ['ok_final', 'reassemble']
 };
 var GLOBAL_COMMANDS = ['pause', 'resume', 'cancel'];
@@ -159,6 +166,8 @@ var ACTIONS = {
   cu_status: actCuStatus_,
   try_lock: actTryLock_,
   put_ticket: actPutTicket_,
+  select_take: actSelectTake_,
+  take_qc: actTakeQc_,
   unlock: actUnlock_
 };
 
@@ -216,23 +225,35 @@ function actInitShots_(actor, a, key) {
     if (running.length && !a.force) fail_('BAD_STATE', 'มีช็อตที่เริ่มเรนเดอร์แล้ว ส่ง force: true ถ้าต้องการสร้างใหม่ทั้งหมด');
     var d = m.settings.draft;
     var t = now_();
+    if (sb.entry_type) m.settings.entry_type = sb.entry_type;
+    if (sb.timing_mode) m.settings.timing_mode = sb.timing_mode;
+    var old = {};
+    m.shots.forEach(function (s) { old[s.shot_id] = s; });
     m.shots = sb.shots.map(function (s) {
       var c = chunks[s.shot_id] || null;
-      if (!c && (s.label === 'VOCAL' || s.label === 'DIALOGUE')) {
-        fail_('BAD_STATE', s.shot_id + ' เป็น ' + s.label + ' ต้องหั่นเสียงก่อน (audio_map.json ยังไม่มี chunk ของช็อตนี้)');
+      var st = shotTypeOf_(s);
+      if (!c && st === 'VOCAL_SYNC') {
+        fail_('BAD_STATE', s.shot_id + ' เป็น VOCAL_SYNC (' + s.label + ') ต้องหั่นเสียงก่อน (audio_map.json ยังไม่มี chunk ของช็อตนี้)');
       }
+      // สร้างใหม่ด้วย force: เก็บตัวนับ attempt / เทคเดิมไว้ ไฟล์เทคเก่าจะไม่ถูกเขียนทับ
+      var prev = old[s.shot_id] || null;
+      var keepTakes = prev && prev.takes && prev.timing.render_frames === s.render_frames ? prev.takes : [];
       if (c && (c.start_frame !== s.start_frame || c.trim_frames !== s.trim_frames)) {
         fail_('VALIDATION', s.shot_id + ' เลขเฟรมใน storyboard ไม่ตรงกับ audio_map');
       }
       return {
-        shot_id: s.shot_id, index: s.index, label: s.label, status: 'pending_draft', lease: null,
+        shot_id: s.shot_id, index: s.index, label: s.label, shot_type: st, status: 'pending_draft', lease: null,
         timing: {
           start_frame: s.start_frame, trim_frames: s.trim_frames, render_frames: s.render_frames,
           k: (s.render_frames - 5) / 17, audio_in_s: s.start_s, audio_out_s: s.end_s,
-          audio_path: c ? c.path : null, vocal_path: c ? c.vocal_path : null, audio_sha256: c ? c.sha256 : null
+          audio_path: c ? c.path : null, vocal_path: c ? c.vocal_path : null, audio_sha256: c ? c.sha256 : null,
+          trim_head_s: s.trim_head_s == null ? null : s.trim_head_s, trim_tail_s: s.trim_tail_s == null ? null : s.trim_tail_s
         },
+        takes: keepTakes, selected_take_id: null,
         draft: {
-          attempt: 0, max_attempts: a.max_attempts || 3, seed: null, seed_history: [], content_hash: null,
+          attempt: prev ? prev.draft.attempt : 0,
+          max_attempts: Math.min(ATTEMPT_CEILING, (prev ? prev.draft.attempt : 0) + (a.max_attempts || MAX_ATTEMPTS_DEFAULT)),
+          seed: null, seed_history: prev ? prev.draft.seed_history.slice(-ATTEMPT_CEILING) : [], content_hash: null,
           path: null, probe: null, worker_id: null, started_at: null, finished_at: null, render_s: null,
           load_s: null, vram_freed: false
         },
@@ -345,7 +366,7 @@ function applyTransition_(m, actor, a, key) {
     var leaseSec = q.settings.lease_seconds;
     s.lease = { owner: a.worker_id, job_id: a.job_id, leased_at: t, heartbeat_at: t, until: addSec_(leaseSec) };
     if (to === 'rendering_draft') {
-      if (s.draft.attempt >= s.draft.max_attempts) fail_('MAX_ATTEMPTS', a.shot_id + ' ใช้ครบ ' + s.draft.max_attempts + ' ครั้งแล้ว');
+      if (s.draft.attempt >= s.draft.max_attempts || s.draft.attempt >= ATTEMPT_CEILING) fail_('MAX_ATTEMPTS', a.shot_id + ' ใช้ครบ ' + s.draft.max_attempts + ' ครั้งแล้ว');
       s.draft.attempt += 1;
       s.draft.worker_id = a.worker_id;
       s.draft.started_at = t;
@@ -372,7 +393,15 @@ function applyTransition_(m, actor, a, key) {
     s.draft.seed = null; s.draft.content_hash = null; s.draft.path = null; s.draft.probe = null;
     s.draft.worker_id = null; s.draft.started_at = null; s.draft.finished_at = null;
     s.draft.render_s = null; s.draft.load_s = null; s.draft.vram_freed = false;
-    if (a.from === 'failed') s.draft.attempt = 0;
+    // ไม่รีเซ็ต attempt (เดิมรีเซ็ตเป็น 0 ทำให้ชื่อไฟล์ Sxx_a1 ชนเทคเก่า) ขยายเพดานแทน
+    if (a.from === 'failed') s.draft.max_attempts = Math.min(ATTEMPT_CEILING, s.draft.attempt + MAX_ATTEMPTS_DEFAULT);
+    // retry จาก Gate 3: เทคที่ใช้อยู่ถูกปัด (ไฟล์ยังอยู่ เลือกกลับได้ด้วย select_take)
+    if (a.from === 'review') {
+      // retry ที่ผู้ใช้สั่งเอง ไม่นับรวมกับเพดาน retry อัตโนมัติ (เดิมครบ 3 แล้ว claim ล้ม MAX_ATTEMPTS ช็อตค้าง pending_draft)
+      s.draft.max_attempts = Math.min(ATTEMPT_CEILING, Math.max(s.draft.max_attempts, s.draft.attempt + MAX_ATTEMPTS_DEFAULT));
+      var cur = takeById_(s, s.selected_take_id);
+      if (cur && cur.qc_status !== 'fail') cur.qc_status = 'rejected';
+    }
   }
   if (p.draft) {
     if (p.draft.seed !== undefined && s.draft.seed_history.indexOf(p.draft.seed) >= 0) {
@@ -387,10 +416,14 @@ function applyTransition_(m, actor, a, key) {
   if (to === 'review' && (!s.draft.vram_freed || !s.draft.path || !s.draft.content_hash)) {
     fail_('VALIDATION', 'ตัวร่างเสร็จต้องส่ง path, content_hash และ vram_freed = true');
   }
+  if (to === 'review' && a.from === 'rendering_draft') addTake_(s, t);
   if (to === 'done' && a.from === 'upscaling' && (!s.upscale.vram_freed || !s.upscale.path)) {
     fail_('VALIDATION', 'อัพสเกลเสร็จต้องส่ง path และ vram_freed = true');
   }
-  if (to === 'pending_upscale' && a.from === 'review') s.upscale.source_draft_attempt = s.draft.attempt;
+  if (to === 'pending_upscale' && a.from === 'review') {
+    var selTake = takeById_(s, s.selected_take_id);
+    s.upscale.source_draft_attempt = selTake ? selTake.attempt : s.draft.attempt;
+  }
   if (p.error) s.error = p.error;
   else if (to === 'review' || to === 'done' || (to === 'pending_upscale' && a.from === 'review') ||
            (to === 'pending_draft' && a.from === 'review')) s.error = null;
@@ -405,6 +438,81 @@ function applyTransition_(m, actor, a, key) {
   s.updated_at = t;
   s.updated_by = actor;
   return { shot_id: s.shot_id, status: s.status, attempt: s.draft.attempt, lease: s.lease };
+}
+
+// ======================================================================= takes[] (ประวัติหลายเทค)
+function shotTypeOf_(s) {
+  if (s.shot_type) return s.shot_type;
+  return s.label === 'B-ROLL' ? 'B_ROLL' : 'VOCAL_SYNC';
+}
+
+function takeById_(s, id) {
+  if (!id || !s.takes) return null;
+  return s.takes.filter(function (x) { return x.take_id === id; })[0] || null;
+}
+
+function addTake_(s, t) {
+  if (!s.takes) s.takes = [];
+  var id = s.shot_id + '_a' + s.draft.attempt;
+  var want = '/' + s.shot_id + '_a' + s.draft.attempt + '_';
+  if (s.draft.path.indexOf(want) < 0) {
+    fail_('VALIDATION', 'ชื่อไฟล์ตัวร่างต้องมี ' + want.slice(1) + ' (attempt ปัจจุบัน) เพื่อไม่ให้เขียนทับเทคเก่า');
+  }
+  s.takes = s.takes.filter(function (x) { return x.take_id !== id; });
+  s.takes.push({
+    take_id: id, attempt: s.draft.attempt, file_path: s.draft.path, seed: s.draft.seed, qc_status: 'pending',
+    created_at: t, content_hash: s.draft.content_hash, probe: s.draft.probe, worker_id: s.draft.worker_id,
+    render_s: s.draft.render_s, qc_notes: []
+  });
+  if (s.takes.length > MAX_TAKES) s.takes = s.takes.slice(-MAX_TAKES);
+  s.selected_take_id = id;
+}
+
+function selectTake_(m, sid, takeId, key) {
+  var s = shotById_(m, sid);
+  if (/^[0-9]{1,2}$/.test(String(takeId))) takeId = sid + '_a' + Number(takeId);
+  var tk = takeById_(s, takeId);
+  if (!tk) fail_('NOT_FOUND', sid + ' ไม่มีเทค ' + takeId);
+  if (m.cleanup && m.cleanup.chunks_deleted_at) fail_('BAD_STATE', 'ลบ 04_Chunks ไปแล้ว (หลังส่งงาน) ไฟล์เทคเก่าไม่อยู่แล้ว');
+  if (['review', 'pending_draft', 'failed'].indexOf(s.status) < 0) {
+    fail_('BAD_STATE', sid + ' อยู่สถานะ ' + s.status + ' เลือกเทคได้เฉพาะ review / pending_draft / failed');
+  }
+  if (s.draft.seed !== null && s.draft.seed !== undefined && s.draft.seed !== tk.seed && s.draft.seed_history.indexOf(s.draft.seed) < 0) {
+    s.draft.seed_history.push(s.draft.seed);
+  }
+  s.draft.seed_history = s.draft.seed_history.filter(function (x) { return x !== tk.seed; });
+  s.draft.seed = tk.seed; s.draft.path = tk.file_path; s.draft.content_hash = tk.content_hash;
+  s.draft.probe = tk.probe; s.draft.vram_freed = true; s.draft.finished_at = tk.created_at;
+  if (tk.qc_status === 'rejected') tk.qc_status = 'pending';
+  s.selected_take_id = tk.take_id;
+  if (s.status !== 'review') {
+    applyTransition_(m, 'n8n', { shot_id: sid, from: s.status, to: 'review', reason: 'เลือกเทค ' + tk.take_id }, key);
+  } else {
+    s.updated_at = now_(); s.updated_by = 'n8n';
+  }
+  return { shot_id: sid, selected_take_id: tk.take_id, path: tk.file_path };
+}
+
+/** args: { project_id, shot_id, take_id ("S04_a2" หรือ 2), expected_rev? } */
+function actSelectTake_(actor, a, key) {
+  need_(actor, ['n8n']);
+  return mutateManifest_(a.project_id, actor, key, a.expected_rev, function (m) {
+    return selectTake_(m, a.shot_id, a.take_id, key || ('take:' + Date.now()));
+  });
+}
+
+/** ผลด่านตรวจของเทค (Vision QC ของ n8n / post_render_hooks ของ NUC) args: { project_id, shot_id, take_id, qc_status, notes[] } */
+function actTakeQc_(actor, a, key) {
+  need_(actor, ['n8n', 'nuc_worker']);
+  if (TAKE_QC.indexOf(a.qc_status) < 0 || a.qc_status === 'rejected') fail_('BAD_REQUEST', 'qc_status ต้องเป็น pending / pass / fail');
+  return mutateManifest_(a.project_id, actor, key, a.expected_rev, function (m) {
+    var s = shotById_(m, a.shot_id);
+    var tk = takeById_(s, a.take_id);
+    if (!tk) fail_('NOT_FOUND', a.shot_id + ' ไม่มีเทค ' + a.take_id);
+    tk.qc_status = a.qc_status;
+    tk.qc_notes = (tk.qc_notes || []).concat((a.notes || []).map(function (x) { return String(x).slice(0, 300); })).slice(-20);
+    return { shot_id: s.shot_id, take_id: tk.take_id, qc_status: tk.qc_status };
+  });
 }
 
 // ======================================================================= actions: workers + queue
@@ -619,6 +727,7 @@ function actGateCommand_(actor, a, key) {
         ids.forEach(function (sid) {
           var s = shotById_(m, sid);
           if (s.status !== 'review' && s.status !== 'failed') return;
+          if (s.draft.attempt >= ATTEMPT_CEILING) return;   // ครบเพดานรวม 30 รอบ: ให้เลือกเทคเก่าด้วยคำสั่ง take แทน
           s.review.retry_requests.push({ at: t, by: 'user_line', from_attempt: Math.max(1, s.draft.attempt), note: (a.args && a.args.text) || null });
           var po = a.args && a.args.prompt_overrides && a.args.prompt_overrides[sid];
           if (po) { s.prompt_override = String(po).slice(0, 1200); overrides[sid] = s.prompt_override; }
@@ -653,6 +762,18 @@ function actGateCommand_(actor, a, key) {
                       preset: null, upscale_recipe: m.settings.upscale.recipe, new_seed: false } });
         }
         effect.upscale = ups;
+        break;
+      case 'take':
+        // "เทค S04 2" = กลับไปใช้เทค S04_a2 (ไฟล์เดิม ไม่เรนเดอร์ใหม่)
+        var tsid = a.args && a.args.shot_ids && a.args.shot_ids[0];
+        var tid = a.args && a.args.take_id;
+        if (!tsid || !tid) { record.result = 'rejected_invalid'; break; }
+        try {
+          effect.take = selectTake_(m, tsid, tid, ikey + ':' + tsid);
+        } catch (err) {
+          if (!err.brokerCode) throw err;
+          record.result = 'rejected_invalid'; effect.error = err.message;
+        }
         break;
       case 'pause': case 'resume': case 'cancel':
         effect.queue = a.command;

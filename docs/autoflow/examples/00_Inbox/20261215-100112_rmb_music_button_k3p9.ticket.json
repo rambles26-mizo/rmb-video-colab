@@ -8,6 +8,8 @@
   "project_id": null,
   "request": {
     "mode": "mv",
+    "entry_type": "song_first",
+    "timing_mode": "beat_grid",
     "title": "ฝนตกที่บางกอก",
     "project_name": "RainyBangkok",
     "brief_th": "MV เพลงเหงาแต่มีความหวัง ผู้หญิงเสื้อกันฝนเหลืองกับร่มแดง จบบนดาดฟ้า",

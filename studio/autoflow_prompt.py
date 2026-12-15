@@ -30,18 +30,43 @@ def _quote(s: str | None, n: int = 90) -> str:
     return s[:n]
 
 
+SHOT_TYPES = ("VOCAL_SYNC", "NATIVE_DIALOGUE", "B_ROLL")
+
+
+def shot_type_of(shot: dict) -> str:
+    """shot_type ของช็อต (storyboard / manifest เก่าที่ไม่มีฟิลด์นี้ อนุมานจาก label)
+    VOCAL_SYNC = ลิปซิงก์กับ <Audio 1>, NATIVE_DIALOGUE = H3 พูดเองจากข้อความในเครื่องหมายคำพูด, B_ROLL = ไม่มีเสียงพูด"""
+    st = (shot or {}).get("shot_type")
+    if st in SHOT_TYPES:
+        return st
+    return "B_ROLL" if (shot or {}).get("label", "B-ROLL") == "B-ROLL" else "VOCAL_SYNC"
+
+
 def build_prompt(shot: dict, sb: dict, override: str | None = None) -> str:
     """prompt ที่ส่งเข้า H3 = look_bible.style_lock_en + คำบรรยายฉาก (prompt_override ถ้ามี) + Camera: camera_movement
 
-    - VOCAL / DIALOGUE: มีเนื้อร้อง/บทพูดในเครื่องหมายคำพูดและ <Audio 1> เสมอ (ใส่ให้ถ้าบทไม่มี)
-    - B-ROLL: ไม่มี <Audio 1> (ไม่ส่งเสียงอ้างอิง)
+    - VOCAL_SYNC (VOCAL / DIALOGUE เดิม): มีเนื้อร้อง/บทพูดในเครื่องหมายคำพูดและ <Audio 1> เสมอ (ใส่ให้ถ้าบทไม่มี)
+    - NATIVE_DIALOGUE: ไม่มี <Audio 1> (ไม่ส่งเสียงอ้างอิง) แต่ต้องมีบทพูดในเครื่องหมายคำพูดให้ H3 เจนเสียงพูดเอง
+    - B_ROLL: ไม่มี <Audio 1> (ไม่ส่งเสียงอ้างอิง)
     """
     lb = sb.get("look_bible") or {}
     lock = lb.get("style_lock_en") or (sb.get("style") or {}).get("visual_style_en") or ""
     text = _ensure_lock(override or shot.get("prompt_override") or shot["prompt_en"], lock)
     label = shot.get("label", "B-ROLL")
-    if label == "B-ROLL":
+    st = shot_type_of(shot)
+    if st == "B_ROLL":
         text = text.replace("<Audio 1>", "the soundtrack")
+    elif st == "NATIVE_DIALOGUE":
+        text = re.sub(r"\s*(in sync with|lip-?synced to|matching) <Audio 1>", "", text)
+        text = text.replace("<Audio 1>", "their own voice")
+        if '"' not in text:
+            line = (shot.get("dialogue") or {}).get("line") or shot.get("lyrics")
+            if line:
+                sent = f'<Picture 1> says "{_quote(line)}" in a natural voice.'
+                i = text.find(" Sound:")
+                text = text[:i] + " " + sent + text[i:] if i >= 0 else text + " " + sent
+        if " Sound:" not in text:
+            text += " Sound: the spoken line in the character's own natural voice, light room tone."
     else:
         if '"' not in text:
             line = shot.get("lyrics") if label == "VOCAL" else (shot.get("dialogue") or {}).get("line")

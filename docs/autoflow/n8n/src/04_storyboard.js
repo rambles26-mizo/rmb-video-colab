@@ -56,14 +56,14 @@ async function storyContext(m) {
   const ticket = await readJsonFile(m.project_id, '01_Input/ticket.json', true);
   const plot = await readFile(m.project_id, '01_Input/plot.md', true);
   const lyrics = await readFile(m.project_id, '01_Input/lyrics.txt', true);
-  const am = m.mode === 'mv' ? await readJsonFile(m.project_id, '02_Storyboard/audio_map.json', false) : null;
+  const am = timingMode(m) === 'beat_grid' ? await readJsonFile(m.project_id, '02_Storyboard/audio_map.json', false) : null;
   const req = (ticket && ticket.request) || {};
   return { ticket, req, plot: plot && plot.text, lyrics: (lyrics && lyrics.text) || (req.music && req.music.lyrics_text) || null, am };
 }
 
 /** โครงเวลาของช็อต: mv ใช้ audio_map, drama/short ช็อตละ 144 เฟรม */
 function shotSkeleton(m, ctxs) {
-  if (m.mode === 'mv') {
+  if (timingMode(m) === 'beat_grid') {
     return ctxs.am.chunks.map(c => ({ shot_id: c.shot_id, start_frame: c.start_frame, trim_frames: c.trim_frames, section_id: c.section_id,
       suggested_label: c.suggested_label, lyrics: (ctxs.am.analysis ? ctxs.am.analysis.lyrics_lines : []).filter(l => c.lyrics_line_nos.includes(l.line_no)).map(l => l.text).join(' / ') || null }));
   }
@@ -141,8 +141,9 @@ function compactStoryboard(sb) {
 /** ประกอบ storyboard.json ฉบับเต็มจากผลของ Gemini + เวลาที่ระบบคำนวณเอง (Gemini ไม่ได้กำหนดเฟรม) */
 function assembleStoryboard(m, ctxs, skel, g, prev, instruction) {
   const t = nowIso();
-  const isMv = m.mode === 'mv';
-  const audioSource = isMv ? 'master_song' : (m.mode === 'drama' ? 'voiceover_tts' : (m.settings.audio_source === 'none' ? 'none' : 'ai_generated'));
+  const tm = timingMode(m);
+  const isMv = tm === 'beat_grid';
+  const audioSource = isMv ? 'master_song' : (tm === 'speech_driven' ? 'voiceover_tts' : (m.settings.audio_source === 'none' ? 'none' : 'ai_generated'));
   // ----- style
   const st = g.style || {};
   const visual = cut(String(st.visual_style_en || 'Cinematic photorealistic film look, natural color grading').trim(), 300);
@@ -226,6 +227,8 @@ function assembleStoryboard(m, ctxs, skel, g, prev, instruction) {
                      est_seconds: Math.round(Math.min(est, f2s(trim) - 0.4) * 100) / 100 };
       }
     }
+    // NATIVE_DIALOGUE: H3 พูดเองจากบทในเครื่องหมายคำพูด (Gemini ขอเอง หรือโปรเจกต์ไม่มีเสียงพากย์ = free_pacing)
+    const native = label === 'DIALOGUE' && !!dialogue && (s.shot_type === 'NATIVE_DIALOGUE' || tm !== 'speech_driven');
     if (label === 'VOCAL' && !refsOut.picture_1) refsOut.picture_1 = charIds[0] || null;
     if (label === 'VOCAL' && !refsOut.picture_1) label = 'B-ROLL';
     if (isMv) trim = k.trim_frames;
@@ -240,8 +243,12 @@ function assembleStoryboard(m, ctxs, skel, g, prev, instruction) {
     let p = stripCameraMove(fixPromptTags(String(s.prompt_en || s.summary_en || 'A quiet cinematic moment'), refsOut, look_bible.style_lock_en), camMove);
     const beforeSound = x => { const i = p.search(/\sSound:/); p = i < 0 ? p + ' ' + x : p.slice(0, i) + ' ' + x + p.slice(i); };
     if (label === 'VOCAL' && !p.includes('"')) beforeSound(`<Picture 1> sings "${quoteText(lyr)}" in sync with <Audio 1>.`);
-    if (label === 'DIALOGUE' && dialogue && !p.includes('"')) beforeSound(`<Picture 1> says "${quoteText(dialogue.line)}", lips in sync with <Audio 1>.`);
-    if (label === 'B-ROLL') p = p.split('<Audio 1>').join('the soundtrack');
+    if (native) {
+      p = p.replace(/\s*(,\s*)?(lips )?(in sync with|lip-?synced to) <Audio 1>/g, '').split('<Audio 1>').join('their own voice');
+      if (!/"[^"]{2,}"/.test(p)) beforeSound(`<Picture 1> says "${quoteText(dialogue.line)}" in a natural voice.`);
+      if (!/Sound:/.test(p)) p += " Sound: the spoken line in the character's own natural voice.";
+    } else if (label === 'DIALOGUE' && dialogue && !p.includes('"')) beforeSound(`<Picture 1> says "${quoteText(dialogue.line)}", lips in sync with <Audio 1>.`);
+    if (native) { /* ไม่มี <Audio 1> */ } else if (label === 'B-ROLL') p = p.split('<Audio 1>').join('the soundtrack');
     else if (!p.includes('<Audio 1>') || !/Sound:/.test(p)) p += label === 'VOCAL' ? ' Sound: the sung vocal from <Audio 1>.' : ' Sound: the spoken line from <Audio 1>.';
     p = p.replace(/\s{2,}/g, ' ').trim();
     if (p.length < 30) p = (p + ' Cinematic shot.').padEnd(30, '.');
@@ -259,9 +266,9 @@ function assembleStoryboard(m, ctxs, skel, g, prev, instruction) {
     if (carry && (trans !== 'continuous' && (!/^S[0-9]{2}$/.test(carry) || shotNo(carry) >= i + 1))) carry = null;
     if (trans !== 'continuous' && carry && shotNo(carry) >= i + 1) carry = null;
     return {
-      shot_id: k.shot_id, index: i + 1, section_id: null, label, start_frame: start, trim_frames: trim, render_frames: renderFramesFor(trim),
+      shot_id: k.shot_id, index: i + 1, section_id: null, label, shot_type: label === 'B-ROLL' ? 'B_ROLL' : (native ? 'NATIVE_DIALOGUE' : 'VOCAL_SYNC'), start_frame: start, trim_frames: trim, render_frames: renderFramesFor(trim),
       start_s: f2s(start), end_s: f2s(start + trim), duration_s: f2s(trim),
-      lyrics: lyr, dialogue, refs: refsOut, audio_ref: label === 'B-ROLL' ? null : '<Audio 1>', prompt_en: cut(p, 1200),
+      lyrics: lyr, dialogue, refs: refsOut, audio_ref: label === 'B-ROLL' || native ? null : '<Audio 1>', prompt_en: cut(p, 1200),
       camera_movement: camMove, prompt_override: null, subtitle_text: null,
       summary_th: cut(s.summary_th || p, 120), camera: cam,
       continuity: { time_of_day: pick(ct.time_of_day, TODS, 'night'), weather: pick(ct.weather, WEATHERS, 'clear'), wardrobe_en: ct.wardrobe_en ? cut(ct.wardrobe_en, 200) : null,
@@ -330,7 +337,7 @@ function assembleStoryboard(m, ctxs, skel, g, prev, instruction) {
   const lastEnd = shots[shots.length - 1].end_s;
   return {
     schema: 'rmb-autoflow/storyboard@1', project_id: m.project_id, rev, status: 'ready_for_review', author: 'gemini',
-    created_at: prev ? prev.created_at : t, updated_at: t, mode: m.mode, aspect: m.settings.aspect,
+    created_at: prev ? prev.created_at : t, updated_at: t, mode: m.mode, entry_type: entryType(m), timing_mode: tm, aspect: m.settings.aspect,
     language: { prompts: 'en', dialogue: m.mode === 'drama' ? 'th' : 'none', notes: 'th' },
     title_th: cut(g.title_th || m.title || projectName(m.project_id), 120), logline_th: cut(g.logline_th || '-', 300), synopsis_th: cut(g.synopsis_th || '-', 3000),
     subtitle_enabled: subtitleEnabled, look_bible,

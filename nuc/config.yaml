@@ -1,0 +1,71 @@
+# RMB AutoFlow · NUC worker · ค่าตั้งค่าจุดเดียว (ไม่มีความลับในไฟล์นี้)
+#
+# ลำดับความสำคัญ: ตัวแปรใน .env / environment  >  ไฟล์นี้  >  ค่าเริ่มต้นในโค้ด
+# ความลับ (NUC_SHARED_SECRET, IMAGE_PROXY_SECRET, BROKER_TOKEN, BROKER_SECRET) ใส่ใน .env เท่านั้น
+# ถ้าเผลอใส่ในไฟล์นี้ worker จะไม่อ่านและเตือนใน log
+# ใช้ไฟล์อื่นได้ด้วย NUC_CONFIG=C:\path\to\config.yaml
+
+paths:
+  rmb_root: ""                 # ว่าง = ใช้ RMB_ROOT ใน .env (เช่น G:\My Drive\RMB_AutoFlow)
+  work_dir: ""                 # ว่าง = %TEMP%\rmb_nuc
+  lut_path: ""                 # LUT .cube สำหรับไฟล์ตัวเต็ม (ไม่บังคับ)
+  font_path: ""                # ฟอนต์ไทยของภาพตาราง 3x3
+  subtitle_fonts_dir: ""       # โฟลเดอร์ฟอนต์ของซับ .ass
+
+server:
+  host: "127.0.0.1"
+  port: 8790
+  public_base_url: ""          # URL ของ Cloudflare Tunnel (ว่าง = ใช้ PUBLIC_BASE_URL ใน .env)
+  image_ttl_days: 7
+  request_max_skew_s: 300
+
+broker:
+  url: ""                      # Web App URL ของ state_broker.gs (token / secret อยู่ใน .env)
+  n8n_callback_url: ""
+
+ffmpeg:
+  ffmpeg_bin: "ffmpeg"
+  ffprobe_bin: "ffprobe"
+
+audio:
+  vocal_separation: "none"     # none | demucs
+  demucs_model: "htdemucs"
+  silence_threshold_db: -45    # ใช้กับ auto silence trim (ต่ำกว่านี้นับเป็นความเงียบ)
+  silence_keep_ms: 40          # เผื่อหัว/ท้ายหลังตัดความเงียบ
+
+final:
+  crf: 17
+  preset: "slow"
+  audio_bitrate: "320k"
+
+grid:
+  width: 1040
+  max_bytes: 500000            # LINE preview ต้องต่ำกว่า 500KB (สูงสุด 512000)
+
+timeouts:
+  drive_sync_s: 600            # รอไฟล์จาก Google Drive ซิงก์ลง NUC
+
+# ---- Feature Flags (ค่าเริ่มต้นปิดทั้งหมด เปิดทีละตัวเมื่อพร้อม)
+features:
+  enable_auto_silence_trim: false   # ตัดความเงียบหัว/ท้ายเสียงพากย์ (ต้องตั้ง settings.auto_trim_silence = true ในโปรเจกต์ด้วย)
+  enable_asr_qc: false              # ด่าน ASR (faster-whisper) เทียบคำพูด/เนื้อร้องกับบท (ติดตั้ง faster-whisper เพิ่มก่อนเปิด)
+  enable_audio_spike_check: false   # ด่าน RMS Audio Spike (หาเสียงกระชาก/ป๊อปในไฟล์)
+
+# ---- Plugin Hooks: รันตามลำดับหลังเรนเดอร์ไฟล์ตัวเต็ม (และงาน take_qc ของตัวร่าง)
+# ชื่อในตัว: audio_spike_check, asr_qc  ·  ปลั๊กอินเพิ่มเอง: "ชื่อโมดูล:ฟังก์ชัน" (วางไฟล์ใน nuc/hooks/)
+# hook ที่ Feature Flag ปิดอยู่จะถูกข้าม (status skipped) ไม่ทำให้งานหลักล้ม
+post_render_hooks:
+  - audio_spike_check
+  - asr_qc
+
+hooks:
+  audio_spike_check:
+    window_ms: 50
+    jump_db: 18                # RMS กระโดดเกินค่ามัธยฐานรอบข้างกี่ dB ถึงนับเป็น spike
+    min_level_db: -12          # และต้องดังกว่าระดับนี้
+    max_issues: 5
+  asr_qc:
+    model: "small"             # tiny | base | small | medium (CPU บน NUC แนะนำ small)
+    language: "th"
+    compute_type: "int8"
+    min_similarity: 0.55       # ต่ำกว่านี้แจ้งเตือนว่าคำพูด/เนื้อร้องไม่ตรงบท

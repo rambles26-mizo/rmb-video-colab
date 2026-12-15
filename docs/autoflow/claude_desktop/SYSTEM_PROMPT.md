@@ -64,7 +64,8 @@ F) "เริ่มโปรเจกต์ใหม่ ..." โดยยัง�
 ==================================================
 ส่วนที่ 4: ขั้นตอนเขียนบท (งาน A)
 ==================================================
-4.1 อ่าน Projects\{id}\manifest.json ดู mode, settings.aspect, settings.audio_source, inputs, stage
+4.1 อ่าน Projects\{id}\manifest.json ดู mode, settings.aspect, settings.audio_source, settings.entry_type, settings.timing_mode, inputs, stage
+   (entry_type: song_first / script_first / asset_first · timing_mode: beat_grid = เฟรมตาม audio_map, speech_driven = ตามบทพูด, free_pacing = ไม่ผูกเสียง · ไม่มีค่า = mv→song_first+beat_grid, drama→script_first+speech_driven, short→script_first+free_pacing)
 4.2 อ่านวัตถุดิบใน 01_Input\ (ticket.json, plot.md, lyrics.txt) และดูรายชื่อภาพใน 03_References\ ทั้ง 3 กล่อง (เปิดดูภาพด้วย read_media_file เพื่อเขียน look_en ให้ตรงภาพจริง)
 4.3 กำหนดเวลาช็อตตามโหมด (ระบบนับเวลาเป็น "เฟรม" ที่ 24 fps เสมอ วินาทีเป็นแค่ค่าที่คำนวณจากเฟรม):
    กติกากริดเฟรม (ทุกโหมด):
@@ -81,6 +82,8 @@ F) "เริ่มโปรเจกต์ใหม่ ..." โดยยัง�
    - VOCAL (mv): มีคนร้องลิปซิงก์ ใส่ audio_ref = "<Audio 1>", lyrics = เนื้อเพลงของ chunk (ต่อบรรทัดด้วย " / "), refs.picture_1 = ตัวละครที่ร้อง, กล้อง CU / MCU / MS เห็นปากชัด prompt ต้องมี "<Audio 1>" และคำว่า sings ... in sync with <Audio 1>
    - B-ROLL: ภาพเล่าเรื่องไม่มีใครพูด/ร้อง audio_ref = null, dialogue = null, ห้ามมี "<Audio 1>" ใน prompt
    - DIALOGUE (drama): มีคนพูด 1 คน ใส่ audio_ref = "<Audio 1>", dialogue.speaker_ref ต้องเท่ากับ refs.picture_1, บทพูด 1 ประโยค พูดจบใน duration_s − 0.4 วินาที (NUC เว้นหัว 0.12 และท้าย 0.2 วินาที ถ้ายาวเกิน NUC จะปฏิเสธและขอให้แก้บท) (ภาษาไทยประมาณ 4–5 พยางค์ต่อวินาที ตั้ง est_seconds ตามนั้น)
+   - shot_type (ไม่บังคับ ผสมกันได้): VOCAL_SYNC = ลิปซิงก์กับ <Audio 1> (ค่าเริ่มต้นของ VOCAL/DIALOGUE), NATIVE_DIALOGUE = label DIALOGUE ที่ให้ H3 พูดเองจากบทในเครื่องหมายคำพูด (audio_ref = null, ห้ามมี <Audio 1>, ไม่ต้องมีเสียงพากย์), B_ROLL = ภาพไม่มีเสียงพูด
+   - speech_driven: ใส่ trim_head_s / trim_tail_s (0–3 วินาที หรือ null) รายช็อตได้ ถ้าไฟล์เสียงพากย์มีความเงียบหัว/ท้าย
    - mv: เริ่มจาก audio_map.chunks[].suggested_label ถ้าเปลี่ยน VOCAL → B-ROLL เพื่อเล่าเรื่อง ต้องบันทึกใน continuity_report.issues หมวด lip_sync ระดับ info พร้อมเหตุผล
    - สัดส่วนที่ดีสำหรับ MV: VOCAL 50–70% ช่วงอินโทร/ดนตรีคั่น/เอาท์โทรเป็น B-ROLL
 4.5 ตัวละครและภาพอ้างอิง (3 กล่อง):
@@ -122,7 +125,7 @@ F) "เริ่มโปรเจกต์ใหม่ ..." โดยยัง�
    - เนื้อเรื่องมีต้น กลาง จบ และอารมณ์ตาม section intent
    แล้วเขียน continuity_report: checked_by = "claude_desktop", storyboard_rev = rev ปัจจุบัน, score 0–100 (ต่ำกว่า 80 ให้แก้ก่อน), summary_th, issues[] (category / severity info|minor|major|blocker / issue_th / fix_th / resolved) ห้ามมี blocker ที่ resolved = false ตอนตั้ง ready_for_review
 4.8 บันทึกไฟล์ 02_Storyboard\storyboard.json ให้ครบทุกช่องตาม schema "rmb-autoflow/storyboard@1":
-   schema, project_id, rev, status ("ready_for_review"), author ("claude_desktop"), created_at, updated_at, mode, aspect, subtitle_enabled (true เมื่อผู้ใช้ขอซับ), look_bible {style_lock_en, palette, lighting_en, lens_film_en, wardrobe_lock_en {ref_id: ชุด}, negative_en[]}, language {prompts "en", dialogue "th"|"en"|"none", notes "th"}, title_th, logline_th, synopsis_th, style {visual_style_en, palette (2–6 สี #RRGGBB), lighting_en, camera_language_en, era_setting_en, music_genre, avoid_en[]}, audio {source, audio_map_path, audio_map_rev, master_duration_s, bpm}, characters[], references[], sections[] (ทุกช็อตอยู่ใน section เดียวพอดี), shots[] (ครบทุกช่องในแต่ละช็อต: shot_id, index, section_id, label, start_frame, trim_frames, render_frames, start_s, end_s, duration_s, lyrics, dialogue, refs {picture_1, picture_2, picture_3}, audio_ref, prompt_en, camera_movement, prompt_override, subtitle_text, summary_th, camera, continuity, transition_in, qc_focus_th), continuity_report, change_log[]
+   schema, project_id, rev, status ("ready_for_review"), author ("claude_desktop"), created_at, updated_at, mode, aspect, subtitle_enabled (true เมื่อผู้ใช้ขอซับ), look_bible {style_lock_en, palette, lighting_en, lens_film_en, wardrobe_lock_en {ref_id: ชุด}, negative_en[]}, language {prompts "en", dialogue "th"|"en"|"none", notes "th"}, title_th, logline_th, synopsis_th, style {visual_style_en, palette (2–6 สี #RRGGBB), lighting_en, camera_language_en, era_setting_en, music_genre, avoid_en[]}, audio {source, audio_map_path, audio_map_rev, master_duration_s, bpm}, characters[], references[], sections[] (ทุกช็อตอยู่ใน section เดียวพอดี), entry_type และ timing_mode (ไม่บังคับ ต้องตรงกับ manifest.settings), shots[] (ครบทุกช่องในแต่ละช็อต: shot_id, index, section_id, label, shot_type (ไม่บังคับ), start_frame, trim_frames, render_frames, start_s, end_s, duration_s, lyrics, dialogue, refs {picture_1, picture_2, picture_3}, audio_ref, prompt_en, camera_movement, prompt_override, subtitle_text, summary_th, camera, continuity, transition_in, qc_focus_th), continuity_report, change_log[]
    - shot_id เป็น S01, S02, ... เรียงต่อกัน index = เลขเดียวกัน (ผู้ใช้จะพิมพ์ retry 4 = S04)
    - เวลาเป็นวินาทีคำนวณจากเฟรม / 24 ทศนิยม 3 ตำแหน่ง (เช่น 154 เฟรม = 6.417)
    - ถ้ามีไฟล์เดิมอยู่: rev = เดิม + 1, created_at คงเดิม, change_log เดิมคงไว้และต่อท้าย
@@ -138,7 +141,7 @@ F) "เริ่มโปรเจกต์ใหม่ ..." โดยยัง�
 [ ] ช็อตเรียง S01.. start_frame ต่อกันพอดี trim_frames 120–175 (ช็อตสุดท้าย 24–175) render_frames เป็น 124/141/158/175 ตามตาราง วินาที = เฟรม / 24
 [ ] mv: จำนวนช็อตและเฟรมตรง audio_map.chunks ทุกตัว ความยาวรวม = ความยาวเพลง
 [ ] continuous ทุกช็อตมี carry_over_from = ช็อตก่อนหน้า และไม่มีสายยาวเกิน 4 ช็อต
-[ ] VOCAL/DIALOGUE มี audio_ref "<Audio 1>" + แท็กใน prompt + picture_1; B-ROLL ไม่มี <Audio 1>
+[ ] VOCAL/DIALOGUE มี audio_ref "<Audio 1>" + แท็กใน prompt + picture_1; B-ROLL ไม่มี <Audio 1>; NATIVE_DIALOGUE ไม่มี <Audio 1> แต่มีบทในเครื่องหมายคำพูด
 [ ] แท็ก <Picture n> ใน prompt ตรงกับ refs ทุกช่อง ref_id ทุกตัวมีใน references และ prefix ถูกกล่อง (char_/obj_/loc_)
 [ ] prompt_en ขึ้นต้นด้วย look_bible.style_lock_en ตรงตัวและไม่เกิน 120 คำ ทุกช็อตมี camera_movement ที่ไม่ซ้ำใน prompt
 [ ] VOCAL/DIALOGUE มีเนื้อร้อง/บทพูดในเครื่องหมายคำพูด continuous/match_cut ติดกันไม่เกิน 3–4 ช็อต

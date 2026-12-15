@@ -14,7 +14,8 @@ SYSTEM_PROMPT บอกว่าระบบมีอะไรและเขี
 
 ## 1. ลำดับงาน (ทำครบทุกครั้ง)
 
-1. อ่าน `manifest.json` เพื่อดู mode, settings (aspect, audio_source, subtitle_enabled) และ stage
+1. อ่าน `manifest.json` เพื่อดู mode, settings (aspect, audio_source, `entry_type`, `timing_mode`, subtitle_enabled) และ stage
+   ไม่มี `entry_type` / `timing_mode` = ใช้ค่าเริ่มต้นตาม mode (ข้อ 1.1)
    ถ้า stage เลย `gate1_storyboard` และมี approved_rev แล้ว ห้ามแก้บทถ้าไม่มีคำสั่ง edit_sb
 2. อ่านวัตถุดิบ: `01_Input/` (ticket.json, plot.md, lyrics.txt) และ `02_Storyboard/audio_map.json` (เฉพาะ mv)
    เปิดภาพใน `03_References/` ทั้ง 3 กล่องด้วย read_media_file
@@ -24,6 +25,31 @@ SYSTEM_PROMPT บอกว่าระบบมีอะไรและเขี
 6. บันทึก `storyboard.json` ทั้งไฟล์ อ่านกลับมา แล้วไล่ checklist (ข้อ 11)
 7. วางใบงาน `storyboard_ready` ใน `00_Inbox/` ตาม SYSTEM_PROMPT ส่วนที่ 6
    ถ้าผู้ใช้ขอซับ ให้ใส่ `request.subtitle_enabled: true` ด้วย
+
+## 1.1 จุดเริ่มงานไม่บังคับ: entry_type / timing_mode / shot_type
+
+ฟิลด์ทั้ง 3 ไม่บังคับ (storyboard เก่ายังผ่าน) ใส่เมื่อรู้ค่าแน่ชัด และต้องตรงกับ `manifest.settings` ถ้ามีทั้งสองที่
+
+| ฟิลด์ (ระดับ) | ค่า | ใช้เมื่อ | ค่าเริ่มต้น |
+|---|---|---|---|
+| `entry_type` (โปรเจกต์) | `song_first` | เริ่มจากไฟล์เพลง (หั่นเสียงก่อนเขียนบท) | mv |
+| | `script_first` | เริ่มจากบท/ไอเดียใน Claude Desktop ไม่ต้องมีเพลง | drama / short |
+| | `asset_first` | เริ่มจากภาพตัวละคร/ฉาก หรือเสียงที่มีอยู่แล้ว (ดู `03_References/`, `01_Input/voice/` ก่อนวางเรื่อง) | มีภาพอ้างอิงแต่ไม่มีเพลง |
+| `timing_mode` (โปรเจกต์) | `beat_grid` | ล็อกเฟรมตามจังหวะเพลง คัดลอกเฟรมจาก audio_map 1:1 (ต้องมีเพลง) | mv |
+| | `speech_driven` | ยึดความยาวบทพูด เสียงพากย์ ElevenLabs วางตาม start_frame ใส่ `trim_head_s` / `trim_tail_s` รายช็อตได้ | drama |
+| | `free_pacing` | ไม่ผูกเสียง ช็อตละ 144 เฟรม (120–175) ตามจังหวะเล่าเรื่อง | short |
+| `shot_type` (ช็อต ผสมกันได้) | `VOCAL_SYNC` | ลิปซิงก์กับ `<Audio 1>` (Vocal Stem หรือเสียงพากย์) | VOCAL / DIALOGUE |
+| | `NATIVE_DIALOGUE` | ให้ MiniMax H3 เจนเสียงพูดเองจากบทในเครื่องหมายคำพูด | ใช้กับ label DIALOGUE เท่านั้น |
+| | `B_ROLL` | ภาพไม่มีเสียงพูด NUC วางดนตรี/เสียงประกอบรวมให้ | B-ROLL |
+
+- **NATIVE_DIALOGUE:** `label: "DIALOGUE"`, `audio_ref: null`, มี `dialogue`, **ห้ามมี `<Audio 1>`** และต้องมีบทในเครื่องหมายคำพูด เช่น
+  `<Picture 1> says "ยังเก็บไว้อยู่เลย" in a natural voice. Sound: his warm soft voice, quiet train rumble.`
+  n8n ไม่เจนเสียง ElevenLabs ให้ช็อตนี้ และ NUC ผสมเสียงที่ H3 พูดทับเสียงหลักตรงช่วงช็อตตอนต่อไฟล์ตัวเต็ม
+  เหมาะกับ `script_first` + `free_pacing` (ไม่มีเสียงพากย์) หรือช็อตพูดสั้น ๆ แทรกในละคร
+- **VOCAL_SYNC ต้องมีเสียง:** โปรเจกต์ `free_pacing` ที่ `audio.source = none` ห้ามมีช็อต VOCAL_SYNC (validator ERROR) ให้ใช้ NATIVE_DIALOGUE หรือ B_ROLL
+- **speech_driven:** `trim_head_s` / `trim_tail_s` (0–3 วินาที, null = ไม่ตัด) ตัดความเงียบหัว/ท้ายไฟล์เสียงพากย์ของช็อตนั้นก่อนวาง
+  ถ้าโปรเจกต์ตั้ง `settings.auto_trim_silence: true` NUC ตัดความเงียบเองได้ (เมื่อเปิด `enable_auto_silence_trim` ใน `nuc/config.yaml`)
+- `beat_grid` ต้องมีเพลงมาสเตอร์ (`audio.source = master_song`) ไม่งั้น validator ERROR
 
 ## 2. วางเรื่อง (เทคนิคที่ใช้ได้ผล)
 
@@ -52,6 +78,7 @@ SYSTEM_PROMPT บอกว่าระบบมีอะไรและเขี
 - `trim_frames` อยู่ระหว่าง 120–175 ค่าเป้าหมายคือ 144 (6 วินาที) ช็อตสุดท้ายสั้นได้ถึง 24
 - start_frame ต่อกันพอดี วินาทีคำนวณจากเฟรม/24 ทศนิยม 3 ตำแหน่ง
 - **mv:** คัดลอกเฟรมจาก `audio_map.chunks` แบบ 1:1 ห้ามรวม แยก หรือเลื่อน (NUC หั่นเสียงตามจุดหายใจและบีตไว้แล้ว)
+- **timing_mode = beat_grid** ใช้กฎ mv ข้างบน ส่วน **speech_driven / free_pacing** ใช้กฎ drama / short ข้างล่าง
 - **drama / short:** ช็อตละ 144 เฟรม ช็อตที่บทพูดยาวขยายได้ถึง 175
   บทพูดต้องจบใน `duration_s − 0.4` วินาที (ภาษาไทยประมาณ 4–5 พยางค์ต่อวินาที)
 - Colab L4 เรนเดอร์ตัวร่างที่ 864x480 (9:16 = 480x864) และล้าง VRAM ทุกช็อต
@@ -79,12 +106,13 @@ SYSTEM_PROMPT บอกว่าระบบมีอะไรและเขี
   ถ้าเรื่องต้องเปลี่ยนชุด ให้บันทึกเหตุผลเป็น issue หมวด wardrobe
 - `negative_en` ต้องไม่ขัดกับสิ่งที่ prompt ขอ เช่นถ้า negative มี crowds ห้ามเขียนว่า busy market full of people
 
-## 5. ป้ายช็อต: VOCAL / DIALOGUE / B-ROLL
+## 5. ป้ายช็อต: VOCAL / DIALOGUE / B-ROLL (+ shot_type ข้อ 1.1)
 
 | ป้าย | ใช้เมื่อ | refs.picture_1 | audio_ref | ใน prompt_en |
 |---|---|---|---|---|
 | VOCAL (mv) | ตัวละครร้องลิปซิงก์ | นักร้อง (บังคับ) | `<Audio 1>` | `<Picture 1> sings "เนื้อร้องของช็อตนี้" in sync with <Audio 1>.` แล้วปิดท้ายด้วย `Sound: the sung vocal from <Audio 1>.` |
 | DIALOGUE (drama) | พูด 1 คน 1 ประโยค | ผู้พูด = dialogue.speaker_ref | `<Audio 1>` | `<Picture 1> says "บทพูด", lips in sync with <Audio 1>.` แล้วปิดท้ายด้วย `Sound: the spoken line from <Audio 1>.` |
+| DIALOGUE + `shot_type: NATIVE_DIALOGUE` | H3 พูดเอง ไม่มีเสียงพากย์ | ผู้พูด = dialogue.speaker_ref | null | `<Picture 1> says "บทพูด" in a natural voice.` ปิดด้วย `Sound: ...` ห้ามมี `<Audio 1>` |
 | B-ROLL | เล่าเรื่อง ไม่มีใครร้องหรือพูด | ไม่บังคับ | null | ห้ามมี `<Audio 1>` ปิดด้วย `Sound: ... ambience, no vocals.` |
 
 - **เนื้อร้องหรือบทพูดต้องอยู่ในเครื่องหมายคำพูดเสมอ** เพื่อให้ H3 ขยับปากตามคำ
@@ -171,6 +199,8 @@ SYSTEM_PROMPT บอกว่าระบบมีอะไรและเขี
 - `qc_focus_th` ของแต่ละช็อตต้องบอกสิ่งที่ต้องดูจริง เช่น "มือซ้ายถือโคม 5 นิ้ว, ชุดลินินขาว" ไม่ใช่ "ภาพสวย"
 - งาน D "ช่วยดูตัวร่าง": อ่าน `manifest.grids[].vision_qc.flags` (มี aspect) แล้วเปิดภาพตารางใน `05_LINE_Previews/` เทียบกับ 4 ด้าน
   แล้วแนะนำคำสั่ง LINE เช่น `retry 4, 12 มือให้เป็นธรรมชาติ` พร้อมเหตุผลรายช็อต
+- **หลายเทค (takes[]):** retry ไม่ลบไฟล์เดิม ทุกเทคอยู่ใน `manifest.shots[].takes[]` (take_id `S04_a2`, file_path, seed, qc_status, created_at)
+  และ `selected_take_id` บอกเทคที่ใช้อยู่ ถ้าเทคเก่าดีกว่า แนะนำคำสั่ง LINE `เทค 4 2` (ช็อต 4 กลับไปใช้เทคที่ 2 ไม่ต้องเรนเดอร์ใหม่)
 - **Final QC** ทำโดย NUC หลังต่อไฟล์ (ffprobe ความยาวภาพและเสียง, blackdetect, volumedetect) ผลอยู่ใน `manifest.final_qc` และแสดงบนการ์ด Gate 4
   ถ้า status = failed ให้อธิบาย issues ให้ผู้ใช้ฟังเป็นภาษาไทย และแนะนำ `reassemble` หรือ `retry` ช็อตที่มีภาพดำ
 
@@ -198,6 +228,8 @@ SYSTEM_PROMPT บอกว่าระบบมีอะไรและเขี
 - [ ] มี `look_bible` และทุก prompt_en ขึ้นต้นด้วย `style_lock_en` ตรงตัว
 - [ ] ทุกช็อตมี `camera_movement` และไม่มีคำบรรยายการเคลื่อนกล้องซ้ำใน prompt_en
 - [ ] VOCAL/DIALOGUE มีคำในเครื่องหมายคำพูด มี `<Audio 1>` และมี picture_1 ส่วน B-ROLL ไม่มี `<Audio 1>`
+- [ ] ช็อต `NATIVE_DIALOGUE` เป็น label DIALOGUE, audio_ref null, ไม่มี `<Audio 1>` และมีบทในเครื่องหมายคำพูด
+- [ ] `entry_type` / `timing_mode` (ถ้าใส่) ตรงกับ manifest.settings และ beat_grid มีเพลงมาสเตอร์
 - [ ] แท็ก `<Picture n>` ตรงกับ refs และ ref_id มีใน references พร้อม prefix ถูกกล่อง
 - [ ] continuous และ match_cut ติดกันไม่เกิน 3–4 ช็อต และ continuous มี carry_over_from
 - [ ] `subtitle_enabled` ตรงกับที่ผู้ใช้ขอ และ prompt_override เป็น null

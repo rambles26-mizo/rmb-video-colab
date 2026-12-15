@@ -61,7 +61,7 @@ try:
 except ImportError:  # pragma: no cover
     load_dotenv = None
 
-__version__ = "2.0.0"
+__version__ = "2.1.0"
 
 HERE = Path(__file__).resolve().parent
 TZ_BKK = timezone(timedelta(hours=7))
@@ -90,6 +90,112 @@ log = logging.getLogger("nuc_worker")
 def _env(name: str, default: str | None = None) -> str | None:
     v = os.environ.get(name)
     return v if v not in (None, "") else default
+
+
+# ---- config.yaml (ค่าตั้งค่าจุดเดียว) + Feature Flags
+DEFAULT_FEATURES = {"enable_auto_silence_trim": False, "enable_asr_qc": False, "enable_audio_spike_check": False}
+_as_path = lambda v: Path(str(v))  # noqa: E731
+_strip_slash = lambda v: str(v).rstrip("/")  # noqa: E731
+# (ฟิลด์, คีย์ใน config.yaml, ตัวแปร env ที่ทับได้, แปลงชนิด)
+CONFIG_MAP = [
+    ("rmb_root", "paths.rmb_root", "RMB_ROOT", _as_path),
+    ("work_dir", "paths.work_dir", "NUC_WORK_DIR", _as_path),
+    ("lut_path", "paths.lut_path", "FINAL_LUT_PATH", str),
+    ("font_path", "paths.font_path", "FONT_PATH", str),
+    ("subtitle_fonts_dir", "paths.subtitle_fonts_dir", "SUBTITLE_FONTS_DIR", str),
+    ("host", "server.host", "NUC_HOST", str),
+    ("port", "server.port", "NUC_PORT", int),
+    ("public_base_url", "server.public_base_url", "PUBLIC_BASE_URL", _strip_slash),
+    ("image_ttl_days", "server.image_ttl_days", "IMAGE_URL_TTL_DAYS", int),
+    ("request_max_skew_s", "server.request_max_skew_s", "REQUEST_MAX_SKEW_S", int),
+    ("broker_url", "broker.url", "BROKER_URL", str),
+    ("n8n_callback_url", "broker.n8n_callback_url", "N8N_CALLBACK_URL", str),
+    ("ffmpeg", "ffmpeg.ffmpeg_bin", "FFMPEG_BIN", str),
+    ("ffprobe", "ffmpeg.ffprobe_bin", "FFPROBE_BIN", str),
+    ("vocal_separation", "audio.vocal_separation", "VOCAL_SEPARATION", str),
+    ("demucs_model", "audio.demucs_model", "DEMUCS_MODEL", str),
+    ("silence_threshold_db", "audio.silence_threshold_db", "SILENCE_THRESHOLD_DB", float),
+    ("silence_keep_ms", "audio.silence_keep_ms", "SILENCE_KEEP_MS", int),
+    ("final_crf", "final.crf", "FINAL_CRF", int),
+    ("final_preset", "final.preset", "FINAL_PRESET", str),
+    ("audio_bitrate", "final.audio_bitrate", "AUDIO_BITRATE", str),
+    ("grid_width", "grid.width", "GRID_WIDTH", int),
+    ("grid_max_bytes", "grid.max_bytes", "GRID_MAX_BYTES", int),
+    ("drive_sync_timeout_s", "timeouts.drive_sync_s", "DRIVE_SYNC_TIMEOUT_S", int),
+]
+SECRET_ENV = {"shared_secret": "NUC_SHARED_SECRET", "image_secret": "IMAGE_PROXY_SECRET",
+              "broker_token": "BROKER_TOKEN", "broker_secret": "BROKER_SECRET"}
+SECRET_YAML_KEYS = ["server.shared_secret", "server.image_secret", "broker.token", "broker.secret", "secrets"]
+
+
+def _dig(d: Any, dotted: str) -> Any:
+    for part in dotted.split("."):
+        if not isinstance(d, dict) or part not in d:
+            return None
+        d = d[part]
+    return d
+
+
+def load_yaml_config(path: Path) -> dict:
+    """อ่าน config.yaml (ไม่มีไฟล์ = {} ใช้ค่าเริ่มต้น/.env แบบเดิม)"""
+    if not path.is_file():
+        return {}
+    try:
+        import yaml  # PyYAML (เบา ไม่มี dependency อื่น)
+    except ImportError as e:  # pragma: no cover
+        raise SystemExit("อ่าน config.yaml ต้องติดตั้ง PyYAML: pip install -r requirements.txt") from e
+    with open(path, "r", encoding="utf-8-sig") as fh:
+        data = yaml.safe_load(fh) or {}
+    if not isinstance(data, dict):
+        raise SystemExit(f"{path} ต้องเป็น mapping (key: value)")
+    return data
+
+
+def trim_voice(data: np.ndarray, head_s: float | None, tail_s: float | None, auto: bool,
+               threshold_db: float = -45.0, keep_ms: int = 40) -> tuple[np.ndarray, dict]:
+    """ตัดหัว/ท้ายเสียงพากย์ 1 บรรทัด (int16 scale stereo) คืน (ข้อมูลใหม่, {head_s, tail_s, auto})
+    - ค่า trim_head_s / trim_tail_s ที่ระบุมา ใช้ก่อน (วินาที)
+    - auto = True: ตัดความเงียบที่เหลือ (RMS ช่วง 10 ms ต่ำกว่า threshold_db) เผื่อไว้ keep_ms"""
+    n = data.shape[0]
+    a = int(round(max(0.0, float(head_s or 0)) * SAMPLE_RATE))
+    b = n - int(round(max(0.0, float(tail_s or 0)) * SAMPLE_RATE))
+    a, b = min(a, n), max(min(b, n), 0)
+    if b - a < SAMPLE_RATE // 10:  # ตัดจนเหลือน้อยกว่า 0.1 วินาที = ค่าผิด ไม่ตัด
+        a, b = 0, n
+    if auto and b > a:
+        win = SAMPLE_RATE // 100
+        seg = data[a:b].astype(np.float64)
+        frames = (b - a) // win
+        if frames > 0:
+            x = seg[: frames * win].reshape(frames, win, -1)
+            rms = np.sqrt(np.mean(x * x, axis=(1, 2))) / 32768.0
+            db = 20 * np.log10(np.maximum(rms, 1e-9))
+            loud = np.nonzero(db > threshold_db)[0]
+            if len(loud):
+                keep = int(SAMPLE_RATE * keep_ms / 1000)
+                a2 = a + max(0, loud[0] * win - keep)
+                b2 = min(b, a + (loud[-1] + 1) * win + keep)
+                if b2 - a2 >= SAMPLE_RATE // 10:
+                    a, b = a2, b2
+    return data[a:b], {"head_s": round(a / SAMPLE_RATE, 3), "tail_s": round((n - b) / SAMPLE_RATE, 3), "auto": bool(auto)}
+
+
+def shot_type_of(s: dict) -> str:
+    """shot_type ของช็อต (manifest เก่าไม่มีฟิลด์ = อนุมานจาก label)"""
+    st = (s or {}).get("shot_type")
+    if st in ("VOCAL_SYNC", "NATIVE_DIALOGUE", "B_ROLL"):
+        return st
+    return "B_ROLL" if (s or {}).get("label") == "B-ROLL" else "VOCAL_SYNC"
+
+
+def selected_draft(s: dict) -> tuple[str | None, int | None]:
+    """ไฟล์ตัวร่างของเทคที่เลือก (selected_take_id) และขนาดไบต์ที่คาดไว้ ไม่มี takes[] = draft.path แบบเดิม"""
+    sel = s.get("selected_take_id")
+    for tk in s.get("takes") or []:
+        if tk.get("take_id") == sel:
+            return tk.get("file_path"), ((tk.get("probe") or {}).get("bytes"))
+    d = s.get("draft") or {}
+    return d.get("path"), ((d.get("probe") or {}).get("bytes"))
 
 
 @dataclass
@@ -121,46 +227,58 @@ class Config:
     drive_sync_timeout_s: int = 600
     request_max_skew_s: int = 300
     weights: dict = field(default_factory=lambda: dict(DEFAULT_WEIGHTS))
+    silence_threshold_db: float = -45.0
+    silence_keep_ms: int = 40
+    features: dict = field(default_factory=lambda: dict(DEFAULT_FEATURES))
+    post_render_hooks: list = field(default_factory=list)
+    hooks: dict = field(default_factory=dict)
+    config_path: str = ""
+
+    def feature(self, name: str) -> bool:
+        return bool((self.features or {}).get(name, False))
 
     @classmethod
     def from_env(cls) -> "Config":
+        """โหลด config.yaml (ค่าตั้งค่าจุดเดียว) แล้วให้ .env / environment ทับ (ความลับอ่านจาก env เท่านั้น)"""
         if load_dotenv:
             load_dotenv(HERE / ".env")
-        root = _env("RMB_ROOT")
-        if not root:
-            raise SystemExit("ต้องตั้ง RMB_ROOT ใน .env (เช่น G:\\My Drive\\RMB_AutoFlow)")
-        cfg = cls(
-            rmb_root=Path(root),
-            work_dir=Path(_env("NUC_WORK_DIR", str(Path(tempfile.gettempdir()) / "rmb_nuc"))),
-            host=_env("NUC_HOST", "127.0.0.1"),
-            port=int(_env("NUC_PORT", "8790")),
-            public_base_url=(_env("PUBLIC_BASE_URL", "") or "").rstrip("/"),
-            shared_secret=_env("NUC_SHARED_SECRET", "") or "",
-            image_secret=_env("IMAGE_PROXY_SECRET", "") or "",
-            image_ttl_days=int(_env("IMAGE_URL_TTL_DAYS", "7")),
-            broker_url=_env("BROKER_URL", "") or "",
-            broker_token=_env("BROKER_TOKEN", "") or "",
-            broker_secret=_env("BROKER_SECRET", "") or "",
-            n8n_callback_url=_env("N8N_CALLBACK_URL", "") or "",
-            ffmpeg=_env("FFMPEG_BIN", "ffmpeg"),
-            ffprobe=_env("FFPROBE_BIN", "ffprobe"),
-            vocal_separation=_env("VOCAL_SEPARATION", "none"),
-            demucs_model=_env("DEMUCS_MODEL", "htdemucs"),
-            final_crf=int(_env("FINAL_CRF", "17")),
-            final_preset=_env("FINAL_PRESET", "slow"),
-            audio_bitrate=_env("AUDIO_BITRATE", "320k"),
-            lut_path=_env("FINAL_LUT_PATH", "") or "",
-            grid_width=int(_env("GRID_WIDTH", "1040")),
-            grid_max_bytes=int(_env("GRID_MAX_BYTES", "500000")),
-            font_path=_env("FONT_PATH", "") or "",
-            subtitle_fonts_dir=_env("SUBTITLE_FONTS_DIR", "") or "",
-            drive_sync_timeout_s=int(_env("DRIVE_SYNC_TIMEOUT_S", "600")),
-            request_max_skew_s=int(_env("REQUEST_MAX_SKEW_S", "300")),
-        )
+        path = Path(_env("NUC_CONFIG", str(HERE / "config.yaml")))
+        y = load_yaml_config(path)
+        kw: dict[str, Any] = {}
+        for fld, ykey, envname, cast in CONFIG_MAP:
+            v = _env(envname) if envname else None
+            if v is None and ykey:
+                v = _dig(y, ykey)
+                if v in ("", None):
+                    v = None
+            if v is not None:
+                kw[fld] = cast(v)
+        if "rmb_root" not in kw:
+            raise SystemExit("ต้องตั้ง RMB_ROOT ใน .env หรือ paths.rmb_root ใน config.yaml (เช่น G:\\My Drive\\RMB_AutoFlow)")
+        kw.setdefault("work_dir", Path(tempfile.gettempdir()) / "rmb_nuc")
+        for secret_field, envname in SECRET_ENV.items():
+            kw[secret_field] = _env(envname, "") or ""
+        leaked = [k for k in SECRET_YAML_KEYS if _dig(y, k) not in (None, "")]
+        if leaked:
+            log.warning("ไม่อ่านความลับจาก config.yaml (%s) ให้ย้ายไป .env", ", ".join(leaked))
+        feats = dict(DEFAULT_FEATURES)
+        feats.update({k: bool(v) for k, v in ((y.get("features") or {}) if isinstance(y, dict) else {}).items()})
+        for name in list(feats):
+            ev = _env(name.upper())
+            if ev is not None:
+                feats[name] = ev.strip().lower() in ("1", "true", "yes", "on")
+        kw["features"] = feats
+        kw["post_render_hooks"] = [str(x) for x in (y.get("post_render_hooks") or [])] if isinstance(y, dict) else []
+        kw["hooks"] = dict(y.get("hooks") or {}) if isinstance(y, dict) else {}
+        kw["config_path"] = str(path) if path.is_file() else ""
+        cfg = cls(**kw)
         cfg.validate()
         return cfg
 
     def validate(self) -> None:
+        unknown = set(self.features or {}) - set(DEFAULT_FEATURES)
+        if unknown:
+            log.warning("Feature Flag ที่ไม่รู้จักใน config.yaml: %s", ", ".join(sorted(unknown)))
         if self.vocal_separation not in ("none", "demucs"):
             raise SystemExit("VOCAL_SEPARATION ต้องเป็น none หรือ demucs")
         for name in ("shared_secret", "image_secret"):
@@ -222,19 +340,22 @@ class DriveIO:
             raise JobError("BAD_INPUT", f"path ไม่ปลอดภัย: {rel!r}")
         return self.project_dir(project_id).joinpath(*rel.split("/"))
 
-    def wait_for(self, path: Path, timeout_s: int | None = None, min_bytes: int = 1) -> Path:
-        """รอให้ไฟล์ซิงก์ลงเครื่องครบ (มีอยู่ ขนาดคงที่ 2 รอบติดกัน และไม่ใช่ .part)"""
+    def wait_for(self, path: Path, timeout_s: int | None = None, min_bytes: int = 1,
+                 expect_bytes: int | None = None) -> Path:
+        """รอให้ไฟล์ซิงก์ลงเครื่องครบ (มีอยู่ ขนาดคงที่ 2 รอบติดกัน และไม่ใช่ .part)
+        expect_bytes = ขนาดจริงที่ Colab บันทึกใน probe.bytes: รอจนตรง กันอ่านไฟล์ที่ Drive ซิงก์มาไม่ครบ"""
         timeout_s = self.cfg.drive_sync_timeout_s if timeout_s is None else timeout_s
         deadline = time.time() + timeout_s
         last = -1
         while time.time() < deadline:
             if path.is_file():
                 size = path.stat().st_size
-                if size >= min_bytes and size == last:
+                if size >= min_bytes and size == last and (not expect_bytes or size == expect_bytes):
                     return path
                 last = size
             time.sleep(1.5)
-        raise JobError("DRIVE_SYNC", f"ไฟล์ยังไม่ซิงก์ลง NUC ภายใน {timeout_s} วินาที: {path}")
+        extra = f" (ขนาด {last} ไม่ตรง {expect_bytes} ไบต์)" if expect_bytes and last >= 0 else ""
+        raise JobError("DRIVE_SYNC", f"ไฟล์ยังไม่ซิงก์ลง NUC ภายใน {timeout_s} วินาที: {path}{extra}")
 
     def read_json(self, path: Path) -> Any:
         with open(path, "r", encoding="utf-8-sig") as fh:
@@ -773,6 +894,7 @@ class Worker:
             "ref_previews": self.job_ref_previews,
             "assemble": self.job_assemble,
             "cleanup": self.job_cleanup,
+            "take_qc": self.job_take_qc,
         }
         self._thread: threading.Thread | None = None
 
@@ -1010,10 +1132,15 @@ class Worker:
 
     # ------------------------------------------------------------------ job: build_voice_master (ละคร)
     def job_build_voice_master(self, a: dict, key: str) -> dict:
-        """args: {project_id, lines: [{shot_id, path: "01_Input/voice/S03.mp3"}], lead_in_s: 0.12, tail_s: 0.2}
+        """args: {project_id, lines: [{shot_id, path: "01_Input/voice/S03.mp3", trim_head_s?, trim_tail_s?}],
+                  lead_in_s: 0.12, tail_s: 0.2, auto_trim_silence: false}
         วางเสียงพากย์แต่ละบรรทัดในช่องเวลาของช็อตตาม storyboard (ไม่คร่อมช็อต) แล้วรวมเป็น 01_Input/voice_master.wav
+        timing_mode = speech_driven: ตัดหัว/ท้ายตาม trim_head_s / trim_tail_s ของบรรทัด (หรือของช็อตใน storyboard)
+        และถ้า auto_trim_silence = true + config features.enable_auto_silence_trim = true ตัดความเงียบหัว/ท้ายอัตโนมัติ
         ถ้าบรรทัดไหนยาวเกินช่อง คืน error พร้อมรายการ ให้ n8n ขอ Claude/Gemini แก้บทให้สั้นลง"""
         pid = a["project_id"]
+        auto_trim = bool(a.get("auto_trim_silence")) and self.cfg.feature("enable_auto_silence_trim")
+        trims: dict[str, dict] = {}
         lead = int(round(float(a.get("lead_in_s", 0.12)) * SAMPLE_RATE))
         tail = int(round(float(a.get("tail_s", 0.2)) * SAMPLE_RATE))
         sb = self.drive.read_json(self.drive.wait_for(self.drive.abs(pid, "02_Storyboard/storyboard.json")))
@@ -1032,6 +1159,12 @@ class Worker:
                 wav = tmp / f"{sid}.wav"
                 self.ff.decode_wav(src, wav)
                 data = load_stereo(wav).astype(np.float32)
+                head = ln.get("trim_head_s", s.get("trim_head_s"))
+                tail_cut = ln.get("trim_tail_s", s.get("trim_tail_s"))
+                data, info = trim_voice(data, head, tail_cut, auto_trim, self.cfg.silence_threshold_db,
+                                        self.cfg.silence_keep_ms)
+                if info["head_s"] or info["tail_s"]:
+                    trims[sid] = info
                 slot = s["trim_frames"] * SAMPLES_PER_FRAME
                 if lead + data.shape[0] + tail > slot:
                     too_long.append({"shot_id": sid, "line_s": round(data.shape[0] / SAMPLE_RATE, 2),
@@ -1045,7 +1178,8 @@ class Worker:
             out = tmp / "voice_master.wav"
             sf.write(str(out), np.clip(mix, -32768, 32767).astype(np.int16), SAMPLE_RATE, subtype="PCM_16")
             self.drive.copy_atomic(out, self.drive.abs(pid, "01_Input/voice_master.wav"))
-            return {"path": "01_Input/voice_master.wav", "placed": placed, "duration_s": round(total / SAMPLE_RATE, 3)}
+            return {"path": "01_Input/voice_master.wav", "placed": placed, "duration_s": round(total / SAMPLE_RATE, 3),
+                    "trimmed": trims, "auto_trim_silence": auto_trim}
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
@@ -1176,13 +1310,19 @@ class Worker:
         allow_drafts = bool(a.get("allow_drafts"))
         recipe = m["settings"]["upscale"]["recipe"]
         sources = []
+        has_audio: list[bool] = []
         for s in m["shots"]:
             path = s["upscale"]["path"] if recipe != "none" and s["status"] == "done" else None
-            if path is None and (recipe == "none" or allow_drafts) and s["draft"].get("path") and s["status"] in ("done", "review", "pending_upscale"):
-                path = s["draft"]["path"]
+            probe = s["upscale"].get("probe") if path else None
+            dpath, dbytes = selected_draft(s)
+            if path is None and (recipe == "none" or allow_drafts) and dpath and s["status"] in ("done", "review", "pending_upscale"):
+                path, probe = dpath, {"bytes": dbytes, "has_audio": ((s["draft"].get("probe") or {}).get("has_audio"))}
             if path is None:
                 raise JobError("BAD_STATE", f"{s['shot_id']} ยังไม่พร้อม (status {s['status']})")
-            sources.append((s, self.drive.wait_for(self.drive.abs(pid, path))))
+            # Drive sync: รอจนขนาดตรงกับที่ Colab บันทึก (กันไฟล์ซิงก์ไม่ครบ)
+            local = self.drive.wait_for(self.drive.abs(pid, path), expect_bytes=(probe or {}).get("bytes"))
+            sources.append((s, local))
+            has_audio.append(self.ff.video_probe(local)["has_audio"])
         if not sources:
             raise JobError("BAD_STATE", "ไม่มีช็อต")
         self._patch_final(pid, {"final.status": "assembling"}, f"nuc:assemble-start:{key}")
@@ -1264,12 +1404,16 @@ class Worker:
                 else:
                     filters.append(a_chain + "[aout]")
                 map_audio = ["-map", "[aout]"]
+                # ช็อต NATIVE_DIALOGUE (H3 พูดเอง) ผสมเสียงของช็อตนั้นทับเสียงมาสเตอร์ตรงตำแหน่งบนกริดเฟรม
+                native = [i for i, (s, _) in enumerate(sources) if shot_type_of(s) == "NATIVE_DIALOGUE" and has_audio[i]]
+                if native:
+                    filters[-1] = filters[-1][: -len("[aout]")] + "[amaster]"
+                    parts = self._shot_audio_parts(sources, has_audio, filters, only=set(native), tag="n")
+                    filters.append("".join(parts) + f"concat=n={len(parts)}:v=0:a=1[anative]")
+                    filters.append("[amaster][anative]amix=inputs=2:duration=first:normalize=0[aout]")
+                map_audio = ["-map", "[aout]"]
             elif audio_source == "ai_generated":
-                parts = []
-                for i, (s, _) in enumerate(sources):
-                    n = s["timing"]["trim_frames"] * SAMPLES_PER_FRAME
-                    filters.append(f"[{i}:a]aresample={SAMPLE_RATE},atrim=end_sample={n},asetpts=PTS-STARTPTS[a{i}]")
-                    parts.append(f"[a{i}]")
+                parts = self._shot_audio_parts(sources, has_audio, filters, only=None, tag="a")
                 filters.append("".join(parts) + f"concat=n={len(parts)}:v=0:a=1[aout]")
                 map_audio = ["-map", "[aout]"]
             out_local = tmp / "final.mp4"
@@ -1303,6 +1447,45 @@ class Worker:
             raise
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
+
+    @staticmethod
+    def _shot_audio_parts(sources: list, has_audio: list, filters: list, only: set | None, tag: str) -> list[str]:
+        """เสียงรายช็อตตัดด้วยเลขตัวอย่าง (trim_frames x 2000) ช็อตที่ไม่มีเสียงหรือไม่ได้เลือก = ความเงียบยาวเท่ากัน
+        (เดิม [i:a] ของไฟล์ที่ไม่มีเสียงทำให้ FFmpeg ล้มทั้งงาน)"""
+        parts = []
+        for i, (s, _) in enumerate(sources):
+            n = s["timing"]["trim_frames"] * SAMPLES_PER_FRAME
+            if has_audio[i] and (only is None or i in only):
+                filters.append(f"[{i}:a]aresample={SAMPLE_RATE},aformat=channel_layouts=stereo,apad,"
+                               f"atrim=end_sample={n},asetpts=PTS-STARTPTS[{tag}{i}]")
+            else:
+                filters.append(f"anullsrc=r={SAMPLE_RATE}:cl=stereo,atrim=end_sample={n},asetpts=PTS-STARTPTS[{tag}{i}]")
+            parts.append(f"[{tag}{i}]")
+        return parts
+
+    # ------------------------------------------------------------------ job: take_qc (post_render_hooks กับตัวร่าง)
+    def job_take_qc(self, a: dict, key: str) -> dict:
+        """args: {project_id, shot_ids?: [...]} รัน post_render_hooks กับเทคที่เลือกของแต่ละช็อต (สถานะ review)
+        แล้วส่งผลเข้า takes[].qc_status ผ่าน Broker (take_qc) hook ที่ Feature Flag ปิด = ข้าม"""
+        if not hasattr(self, "run_hooks"):
+            raise JobError("CONFIG", "ไม่มี nuc_worker_patch.py / hooks")
+        pid = a["project_id"]
+        m = self.broker.get_manifest(pid)
+        want = set(a.get("shot_ids") or [])
+        out = []
+        for s in m["shots"]:
+            if (want and s["shot_id"] not in want) or s["status"] != "review" or not s.get("selected_take_id"):
+                continue
+            path, nbytes = selected_draft(s)
+            local = self.drive.wait_for(self.drive.abs(pid, path), expect_bytes=nbytes)
+            verdict, notes, results = self.run_hooks(pid, m, local, scope="take", shot=s)
+            if verdict != "pending":
+                self.broker.call_or_outbox("take_qc", {"project_id": pid, "shot_id": s["shot_id"], "take_id": s["selected_take_id"],
+                                                       "qc_status": verdict, "notes": notes[:10]},
+                                           f"nuc:takeqc:{s['selected_take_id']}:{key}"[:128])
+            out.append({"shot_id": s["shot_id"], "take_id": s["selected_take_id"], "qc_status": verdict,
+                        "hooks": [r.summary() for r in results]})
+        return {"checked": len(out), "takes": out}
 
     def _patch_final(self, pid: str, values: dict, key: str) -> None:
         self.broker.patch(pid, [{"path": k, "value": v} for k, v in values.items()], key)
@@ -1511,6 +1694,15 @@ def cmd_check(worker: Worker) -> int:
         line(False, f"เรียก ffmpeg ไม่ได้: {e}")
     line(cfg.rmb_root.is_dir(), f"โฟลเดอร์ Drive: {cfg.rmb_root}")
     line((cfg.rmb_root / "_System").is_dir(), "มีโฟลเดอร์ _System")
+    on = [k for k, v in (cfg.features or {}).items() if v]
+    line(True, f"config.yaml: {cfg.config_path or '(ไม่มีไฟล์ ใช้ .env / ค่าเริ่มต้น)'} · Feature Flags เปิด: {', '.join(on) or 'ไม่มี'}"
+               f" · post_render_hooks: {', '.join(cfg.post_render_hooks) or '-'}")
+    if cfg.feature("enable_asr_qc"):
+        try:
+            import faster_whisper  # noqa: F401
+            line(True, "faster-whisper พร้อมใช้ (enable_asr_qc)")
+        except ImportError:
+            line(False, "เปิด enable_asr_qc แต่ยังไม่ได้ติดตั้ง faster-whisper (pip install faster-whisper)")
     line(bool(cfg.public_base_url.startswith("https://")), f"PUBLIC_BASE_URL เป็น https (LINE ต้องการ): {cfg.public_base_url or '-'}")
     if worker.broker.enabled:
         try:

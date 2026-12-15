@@ -537,6 +537,201 @@ def run(tmp):
     except SystemExit:
         ok(True, "secret สั้นกว่า 32 ตัวถูกปฏิเสธ")
 
+    # ---------------------------------------------------------------- 9. config.yaml + Feature Flags
+    import nuc_worker_patch as npatch2  # noqa: F401
+    import hooks as hk
+    keep_env = {k: os.environ.get(k) for k in ("NUC_CONFIG", "RMB_ROOT", "NUC_SHARED_SECRET", "IMAGE_PROXY_SECRET", "NUC_WORK_DIR",
+                                               "FINAL_CRF", "ENABLE_ASR_QC", "NUC_PORT")}
+    real_dotenv = nw.load_dotenv
+    nw.load_dotenv = None
+    try:
+        os.environ.update({"NUC_CONFIG": str(nw.HERE / "config.yaml"), "RMB_ROOT": str(root), "NUC_WORK_DIR": str(work),
+                           "NUC_SHARED_SECRET": "s" * 40, "IMAGE_PROXY_SECRET": "i" * 40})
+        for k in ("FINAL_CRF", "ENABLE_ASR_QC", "NUC_PORT"):
+            os.environ.pop(k, None)
+        c1 = nw.Config.from_env()
+        ok(c1.features == {"enable_auto_silence_trim": False, "enable_asr_qc": False, "enable_audio_spike_check": False}
+           and c1.post_render_hooks == ["audio_spike_check", "asr_qc"] and c1.final_crf == 17 and c1.port == 8790
+           and c1.hooks["asr_qc"]["model"] == "small" and c1.config_path.endswith("config.yaml"),
+           "nuc/config.yaml: ค่าตั้งค่าจุดเดียว Feature Flag ทั้ง 3 ตัวปิดเป็นค่าเริ่มต้น")
+        ycfg = Path(tmp) / "custom.yaml"
+        ycfg.write_text("final:\n  crf: 19\nserver:\n  port: 8800\n  shared_secret: \"leaked-secret-should-be-ignored-000000\"\n"
+                        "features:\n  enable_audio_spike_check: true\npost_render_hooks: [audio_spike_check]\n", encoding="utf-8")
+        os.environ.update({"NUC_CONFIG": str(ycfg), "FINAL_CRF": "21", "ENABLE_ASR_QC": "true"})
+        c2 = nw.Config.from_env()
+        ok(c2.final_crf == 21 and c2.port == 8800 and c2.shared_secret == "s" * 40 and c2.feature("enable_audio_spike_check")
+           and c2.feature("enable_asr_qc") and not c2.feature("enable_auto_silence_trim"),
+           "ลำดับ: env > config.yaml > ค่าเริ่มต้น · ความลับใน yaml ไม่ถูกอ่าน · เปิด flag ได้ทั้ง yaml และ env")
+    finally:
+        nw.load_dotenv = real_dotenv
+        for k, v in keep_env.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+    # ---------------------------------------------------------------- 10. speech_driven: ตัดหัว/ท้ายเสียงพากย์
+    sr = nw.SAMPLE_RATE
+    tone = (0.3 * np.sin(2 * math.pi * 220 * np.arange(sr) / sr) * 32767)
+    padded = np.concatenate([np.zeros(int(0.5 * sr)), tone, np.zeros(int(0.8 * sr))])
+    st2 = np.stack([padded, padded], axis=1).astype(np.float32)
+    d1, i1 = nw.trim_voice(st2, 0.2, 0.3, False)
+    ok(d1.shape[0] == st2.shape[0] - int(0.5 * sr) and i1 == {"head_s": 0.2, "tail_s": 0.3, "auto": False}, "trim_head_s / trim_tail_s ตัดตามวินาทีที่ระบุ")
+    d2, i2 = nw.trim_voice(st2, None, None, True, -45, 40)
+    ok(abs(i2["head_s"] - 0.46) < 0.02 and abs(i2["tail_s"] - 0.76) < 0.02, f"auto_trim_silence ตัดความเงียบหัว/ท้าย (เหลือเผื่อ 40ms) {i2}")
+    d3, i3 = nw.trim_voice(st2, 5, 5, False)
+    ok(d3.shape[0] == st2.shape[0] and i3["head_s"] == 0, "ค่า trim ที่ตัดจนไม่เหลือเสียง = ไม่ตัด (กันข้อมูลผิด)")
+    first = next(s for s in sbd["shots"] if s.get("dialogue"))
+    vp = dr / "01_Input" / "voice" / f"{first['shot_id']}.wav"
+    sf.write(str(vp), (np.concatenate([np.zeros(int(0.6 * sr)), tone[: int(1.2 * sr)], np.zeros(int(0.5 * sr))])).astype(np.int16), sr)
+    lines2 = [dict(x) for x in lines]
+    w.cfg.features["enable_auto_silence_trim"] = False
+    r_off = w.job_build_voice_master({"project_id": DR_ID, "lines": lines2, "auto_trim_silence": True}, "vm-trim-off1")
+    vm_off, _ = sf.read(str(dr / "01_Input" / "voice_master.wav"), dtype="int16", always_2d=True)
+    w.cfg.features["enable_auto_silence_trim"] = True
+    r_on = w.job_build_voice_master({"project_id": DR_ID, "lines": lines2, "auto_trim_silence": True}, "vm-trim-on01")
+    vm_on, _ = sf.read(str(dr / "01_Input" / "voice_master.wav"), dtype="int16", always_2d=True)
+    w.cfg.features["enable_auto_silence_trim"] = False
+    a0 = first["start_frame"] * 2000
+    onset = lambda v: int(np.argmax(np.abs(v[a0:a0 + sr * 2, 0]) > 1000)) / sr  # noqa: E731
+    ok(r_off["auto_trim_silence"] is False and abs(onset(vm_off) - 0.57) < 0.03,
+       f"flag enable_auto_silence_trim ปิด: ไม่ตัดอัตโนมัติ ตัดเฉพาะ trim_head_s 0.15 ใน storyboard (เริ่มพูด {onset(vm_off):.2f}s)")
+    ok(r_on["auto_trim_silence"] is True and first["shot_id"] in r_on["trimmed"] and abs(onset(vm_on) - 0.16) < 0.03,
+       f"flag เปิด + auto_trim_silence: เสียงพูดเริ่มหลัง lead-in 0.12s (เริ่มพูด {onset(vm_on):.2f}s)")
+    lines3 = [dict(x, trim_head_s=0.5) if x["shot_id"] == first["shot_id"] else dict(x) for x in lines]
+    w.job_build_voice_master({"project_id": DR_ID, "lines": lines3}, "vm-trim-head1")
+    vm_h, _ = sf.read(str(dr / "01_Input" / "voice_master.wav"), dtype="int16", always_2d=True)
+    ok(abs(onset(vm_h) - 0.22) < 0.03, f"trim_head_s 0.5 ของช็อตตัดหัวตามที่ระบุ (เริ่มพูด {onset(vm_h):.2f}s)")
+
+    # ---------------------------------------------------------------- 11. post_render_hooks
+    spike_wav = Path(tmp) / "spike.wav"
+    base = 0.05 * np.sin(2 * math.pi * 300 * np.arange(4 * sr) / sr)
+    base[2 * sr:2 * sr + 1440] = 0.95 * np.sign(np.sin(2 * math.pi * 50 * np.arange(1440) / sr))
+    sf.write(str(spike_wav), (base * 32767).astype(np.int16), sr)
+    spike_mp4 = Path(tmp) / "spike.mp4"
+    subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "color=c=gray:size=320x180:rate=24",
+                    "-i", str(spike_wav), "-t", "4", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac",
+                    "-b:a", "192k", str(spike_mp4)], check=True)
+    mm = load(mv / "manifest.json")
+    hctx = hk.HookContext(scope="final", project_id=MV_ID, video_path=spike_mp4, manifest=mm, settings={"jump_db": 18, "min_level_db": -12},
+                          shot_starts=[("S01", 0.0), ("S02", 1.5), ("S03", 3.0)])
+    off = hk.run_post_render_hooks(hctx, ["audio_spike_check", "asr_qc"], {})
+    ok([r.status for r in off] == ["skipped", "skipped"], "Feature Flag ปิด (ค่าเริ่มต้น): hook ถูกข้าม ไม่รันงานหนัก")
+    on = hk.run_post_render_hooks(hctx, ["audio_spike_check"], {"enable_audio_spike_check": True})[0]
+    ok(on.status == "warn" and on.issues and on.issues[0]["code"] == "AUDIO_SPIKE" and on.issues[0]["shot_id"] == "S02"
+       and "2.0" in on.issues[0]["message_th"], f"RMS Audio Spike Check เจอเสียงกระชากที่ 2.0s ช็อต S02 {on.issues[:1]}")
+    clean = hk.run_post_render_hooks(hk.HookContext(scope="take", project_id=MV_ID, video_path=mv / "06_Final" / "FINAL_RainyBangkok.mp4"
+                                                    if (mv / "06_Final" / "FINAL_RainyBangkok.mp4").is_file() else spike_mp4,
+                                                    manifest=mm, shot_id="S01"),
+                                     ["audio_spike_check"], {"enable_audio_spike_check": True})[0]
+    ok(clean.status in ("passed", "warn") and clean.duration_s is not None, "hook รันกับไฟล์ตัวเต็มจริงได้และบันทึกเวลา")
+    asr_ctx = hk.HookContext(scope="final", project_id=MV_ID, video_path=spike_mp4, manifest=mm,
+                             settings={"min_similarity": 0.6, "_segments": [{"start": 0.1, "end": 1.4, "text": "ฝนตกที่บางกอก"},
+                                                                             {"start": 1.6, "end": 2.9, "text": "something else"}]},
+                             expected_lines=[{"shot_id": "S01", "start_s": 0.0, "end_s": 1.5, "text": "ฝนตกที่บางกอก"},
+                                             {"shot_id": "S02", "start_s": 1.5, "end_s": 3.0, "text": "คิดถึงเธอทุกคืน"}])
+    ar = hk.run_post_render_hooks(asr_ctx, ["asr_qc"], {"enable_asr_qc": True})[0]
+    ok(ar.status == "warn" and [i["shot_id"] for i in ar.issues] == ["S02"] and ar.metrics["scores"]["S01"] == 1.0,
+       "ASR QC (ช่องเสียบ faster-whisper) เทียบคำที่ได้ยินกับบทรายช็อต แจ้ง ASR_MISMATCH เฉพาะช็อตที่ไม่ตรง")
+    no_lib = hk.run_post_render_hooks(hk.HookContext(scope="final", project_id=MV_ID, video_path=spike_mp4, manifest=mm,
+                                                     expected_lines=asr_ctx.expected_lines), ["asr_qc"], {"enable_asr_qc": True})[0]
+    ok(no_lib.status in ("skipped", "passed", "warn"), f"ไม่มี faster-whisper = skipped ไม่ล้ม ({no_lib.status}: {no_lib.message_th})")
+    (nw.HERE / "hooks" / "_test_plugin.py").write_text("FLAG = None\n\ndef boom(ctx):\n    raise RuntimeError('x')\n\n"
+                                                       "def fine(ctx):\n    return {'status': 'passed', 'metrics': {'ok': 1}}\n", encoding="utf-8")
+    try:
+        pr = hk.run_post_render_hooks(hctx, ["_test_plugin:fine", "_test_plugin:boom", "nope"], {})
+    finally:
+        (nw.HERE / "hooks" / "_test_plugin.py").unlink()
+    ok([r.status for r in pr] == ["passed", "error", "error"] and pr[1].issues[0]["code"] == "HOOK_ERROR",
+       "ปลั๊กอินเพิ่มเอง (โมดูล:ฟังก์ชัน) ใช้ได้ · hook ล้ม/ไม่รู้จัก = error ระดับ warn ไม่ทำให้งานหลักล้ม")
+    qc0 = {"status": "passed", "checked_at": nw.now_iso(), "video_s": 4.0, "audio_s": 4.0, "delta_s": 0.0, "black_segments": [],
+           "mean_volume_db": -20.0, "max_volume_db": -3.0, "issues": []}
+    merged = hk.merge_into_qc(qc0, [on, ar] + pr)
+    mm["final_qc"] = merged
+    qc_errs = [e for e in va.validate_document(mm, "manifest").errors if "final_qc" in e]
+    ok(merged["status"] == "warn" and len(merged["hooks"]) == 5 and not qc_errs,
+       f"รวมผล hook เข้า final_qc (status warn) ผ่าน schema {qc_errs[:2]}")
+    ok(hk.take_verdict(off)[0] == "pending" and hk.take_verdict([on])[0] == "pass"
+       and hk.take_verdict([hk.HookResult("x", "failed", [{"code": "X", "severity": "fail", "message_th": "bad"}])])[0] == "fail",
+       "สรุปผลเทค: ทุก hook ข้าม = pending, มีแต่ warn = pass, มี fail = fail")
+
+    # ---------------------------------------------------------------- 12. takes[] + NATIVE_DIALOGUE ตอนต่อไฟล์ตัวเต็ม
+    m = load(mv / "manifest.json")
+    m["final_qc"] = None
+    m["settings"]["upscale"]["recipe"] = "none"
+    for s in m["shots"]:
+        s["status"] = "done"
+        n = s["index"]
+        s["takes"] = [{"take_id": f"{s['shot_id']}_a{k}", "attempt": k, "file_path": f"04_Chunks/drafts_480p/{s['shot_id']}_a{k}_864x480.mp4",
+                       "seed": 100 + k, "qc_status": "pending", "created_at": nw.now_iso()} for k in (1, 2)]
+        s["selected_take_id"] = f"{s['shot_id']}_a1"
+        s["draft"]["attempt"] = 2
+        s["draft"]["path"] = f"04_Chunks/drafts_480p/{s['shot_id']}_a1_864x480.mp4"
+        s["draft"]["probe"] = None
+        r, g, b = shot_color(n)
+        for k in (1, 2):
+            p = mv / f"04_Chunks/drafts_480p/{s['shot_id']}_a{k}_864x480.mp4"
+            if s["shot_id"] == "S05" and k == 1:
+                make_video(p, s["timing"]["render_frames"], with_audio=False, color=f"color=c=0x{r:02x}{g:02x}{b:02x}:size=864x480:rate=24")
+            elif s["shot_id"] == "S03" and k == 1:
+                p.parent.mkdir(parents=True, exist_ok=True)
+                subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i",
+                                f"color=c=0x{r:02x}{g:02x}{b:02x}:size=864x480:rate=24", "-f", "lavfi", "-t",
+                                f"{s['timing']['render_frames'] / 24:.3f}", "-i", "sine=frequency=3000:sample_rate=48000",
+                                "-frames:v", str(s["timing"]["render_frames"]), "-c:v", "libx264", "-preset", "ultrafast",
+                                "-pix_fmt", "yuv420p", "-c:a", "aac", str(p)], check=True)
+            else:
+                make_video(p, s["timing"]["render_frames"], with_audio=True,
+                           color="color=c=black:size=864x480:rate=24" if k == 2 else f"color=c=0x{r:02x}{g:02x}{b:02x}:size=864x480:rate=24")
+    m["shots"][2]["shot_type"] = "NATIVE_DIALOGUE"
+    m["shots"][2]["label"] = "DIALOGUE"
+    with open(mv / "manifest.json", "w", encoding="utf-8") as fh:
+        json.dump(m, fh, ensure_ascii=False, indent=2)
+    w.cfg.post_render_hooks = ["audio_spike_check"]
+    w.cfg.features["enable_audio_spike_check"] = True
+    res = w.job_assemble({"project_id": MV_ID}, "test-assemble-takes1")
+    w.cfg.features["enable_audio_spike_check"] = False
+    fq = load(mv / "manifest.json")["final_qc"]
+    ok(res["path"] and fq["hooks"][0]["name"] == "audio_spike_check" and fq["hooks"][0]["status"] in ("passed", "warn"),
+       "ต่อไฟล์ได้แม้ช็อต S05 ไม่มีเสียง (ใส่ความเงียบแทน) และ final_qc มีผล post_render_hooks")
+    s3 = m["shots"][2]
+    snap = Path(tmp) / "mid.png"
+    mid3 = (s3["timing"]["start_frame"] + s3["timing"]["trim_frames"] // 2) / 24
+    subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-ss", f"{mid3:.3f}", "-i", str(final), "-frames:v", "1", str(snap)], check=True)
+    px = Image.open(snap).convert("RGB").getpixel((100, 100))
+    ok(all(abs(px[i] - shot_color(3)[i]) < 30 for i in range(3)), f"ใช้ไฟล์ของเทคที่เลือก (S03_a1 สี {px}) ไม่ใช่เทคล่าสุด (a2 สีดำ)")
+    raw = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-i", str(final), "-vn", "-ac", "1", "-ar", "48000", "-f", "s16le", "-"],
+                         capture_output=True, check=True).stdout
+    au = np.frombuffer(raw, dtype=np.int16).astype(np.float32)
+
+    def band(t0, t1, f=3000):
+        x = au[int(t0 * sr):int(t1 * sr)]
+        spec = np.abs(np.fft.rfft(x * np.hanning(len(x))))
+        fr = np.fft.rfftfreq(len(x), 1 / sr)
+        near_ = spec[((fr > f - 600) & (fr < f - 200)) | ((fr > f + 200) & (fr < f + 600))].mean()
+        return spec[(fr > f - 30) & (fr < f + 30)].max() / (near_ + 1e-9)
+    s4 = m["shots"][3]
+    b3 = band(s3["timing"]["start_frame"] / 24 + 0.5, s3["timing"]["start_frame"] / 24 + 2.5)
+    b4 = band(s4["timing"]["start_frame"] / 24 + 0.5, s4["timing"]["start_frame"] / 24 + 2.5)
+    ok(b3 > 10 and b3 > 5 * b4, f"NATIVE_DIALOGUE: เสียงที่ H3 เจนของช็อตนั้นถูกผสมทับเพลงมาสเตอร์ตรงช่วงช็อต ({b3:.1f} vs {b4:.2f})")
+
+    # take_qc: post_render_hooks กับเทคที่เลือก ส่งผลเข้า takes[] ผ่าน Broker
+    m = load(mv / "manifest.json")
+    for s in m["shots"]:
+        s["status"] = "review"
+    with open(mv / "manifest.json", "w", encoding="utf-8") as fh:
+        json.dump(m, fh, ensure_ascii=False, indent=2)
+    w.cfg.features["enable_audio_spike_check"] = True
+    n_calls = len(w.broker.calls)
+    tq = w.job_take_qc({"project_id": MV_ID, "shot_ids": ["S01", "S02"]}, "test-takeqc-0001")
+    w.cfg.features["enable_audio_spike_check"] = False
+    sent = [c for c in w.broker.calls[n_calls:] if c[0] == "take_qc"]
+    ok(tq["checked"] == 2 and len(sent) == 2 and sent[0][1]["take_id"] == "S01_a1" and sent[0][1]["qc_status"] in ("pass", "fail"),
+       "งาน take_qc รัน hook กับเทคที่เลือกแล้วส่ง take_qc ให้ Broker")
+    tq2 = w.job_take_qc({"project_id": MV_ID, "shot_ids": ["S01"]}, "test-takeqc-0002")
+    ok(tq2["takes"][0]["qc_status"] == "pending" and not [c for c in w.broker.calls[n_calls + len(sent):] if c[0] == "take_qc"],
+       "hook ปิดหมด: take_qc ไม่เปลี่ยนสถานะเทค (pending)")
+
 
 if __name__ == "__main__":
     main()

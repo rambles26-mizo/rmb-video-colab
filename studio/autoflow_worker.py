@@ -455,6 +455,8 @@ class AutoflowWorker:
         shot = dict(sb_shots[sid])
         shot["prompt_override"] = overrides.get(sid) or ms.get("prompt_override") or shot.get("prompt_override")
         shot["camera_movement"] = shot.get("camera_movement") or ms.get("camera_movement")
+        shot["shot_type"] = shot.get("shot_type") or ms.get("shot_type")
+        shot_type = ap.shot_type_of(shot)
         t_start = time.time()
         try:
             seed = ap.pick_seed(m["settings"]["draft"].get("seed_base", 1), ms["index"], attempt,
@@ -489,9 +491,10 @@ class AutoflowWorker:
                     raise ShotError("MISSING_FILE", f"ไม่พบภาพอ้างอิง {rid} ({r and r.get('path')})")
                 chars.append({"name": rid, "image": self._stage_input(pid, src), "lora": "", "strength": 1.0})
                 ref_sha.append(self._sha(src))
-            # ---- เสียง: VOCAL/DIALOGUE ใช้ vocal stem เป็น <Audio 1>; B-ROLL ไม่ส่งเสียงอ้างอิง
+            # ---- เสียงตาม shot_type: VOCAL_SYNC ใช้ vocal stem / เสียงพากย์เป็น <Audio 1>;
+            #      NATIVE_DIALOGUE ให้ H3 เจนเสียงพูดเองจากบทในเครื่องหมายคำพูด; B_ROLL ไม่ส่งเสียงอ้างอิง
             audio_rel, audio_sha, ref_audios, guide_audio = None, None, [], None
-            if shot["label"] in ("VOCAL", "DIALOGUE"):
+            if shot_type == "VOCAL_SYNC":
                 tm = ms["timing"]
                 a = tm.get("vocal_path") or tm.get("audio_path")
                 if not a or not os.path.exists(os.path.join(self.pdir(pid), a)):
@@ -507,6 +510,8 @@ class AutoflowWorker:
                                            "bridge": ref_sha[-1] if use_bridge_ref else (self._sha(os.path.join(self.ctx.input_dir, bridge_png)) if bridge_png else None)})
             name = f"{sid}_a{attempt}_{width}x{height}.mp4"
             rel = f"04_Chunks/drafts_480p/{name}"
+            # takes[]: Broker ไม่รีเซ็ต attempt ชื่อไฟล์ {sid}_a{attempt} จึงไม่ทับไฟล์ของเทคก่อนหน้า
+            #          (Broker ปฏิเสธผลที่ชื่อไฟล์ไม่ตรง attempt ปัจจุบัน)
             dst = os.path.join(self.pdir(pid), rel)
             cache = os.path.join(self.pdir(pid), "04_Chunks", "drafts_480p", ".cache", f"{chash}.json")
             hit = await asyncio.to_thread(self._read_json, cache)
@@ -528,7 +533,7 @@ class AutoflowWorker:
                 cond = wb.find(prompt, "RMB:cond")
                 if int(prompt[cond]["inputs"]["length"]) != render_frames:
                     raise ShotError("VALIDATION", f"จำนวนเฟรม {prompt[cond]['inputs']['length']} ไม่ตรง render_frames {render_frames}")
-                self._log(f"{sid}: เรนเดอร์ {shot['label']} {width}x{height} {render_frames} เฟรม seed {seed}"
+                self._log(f"{sid}: เรนเดอร์ {shot['label']}/{shot_type} {width}x{height} {render_frames} เฟรม seed {seed}"
                           + (f" · เสียง {self.audio_mode}" if audio_rel else "") + (" · เชื่อมเฟรม" if bridge_png else ""))
                 try:
                     outputs, load_s, render_s = await self._comfy_run(prompt)

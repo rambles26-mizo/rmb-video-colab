@@ -249,6 +249,32 @@
             "null"
           ],
           "description": "ฝังซับเนื้อร้อง/บทพูดในไฟล์ตัวเต็ม (null = ค่าเริ่มต้นของ n8n)"
+        },
+        "entry_type": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "song_first",
+            "script_first",
+            "asset_first",
+            null
+          ],
+          "description": "จุดเริ่มงานของโปรเจกต์: song_first = เริ่มจากไฟล์เพลง (หั่นเสียงก่อนเขียนบท), script_first = เริ่มจากบท/ไอเดีย (Claude Desktop) ไม่ต้องมีเพลงตั้งต้น, asset_first = เริ่มจากภาพตัวละคร/ฉากหรือเสียงที่มีอยู่แล้ว (ค่าเริ่มต้น: mv = song_first, มีภาพอ้างอิงแต่ไม่มีเสียง = asset_first, อื่น ๆ = script_first)"
+        },
+        "timing_mode": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "beat_grid",
+            "speech_driven",
+            "free_pacing",
+            null
+          ],
+          "description": "วิธีวางเวลาช็อต: beat_grid = ล็อกเฟรมตามจังหวะเพลง (17k+5 บนกริดเพลงมาสเตอร์), speech_driven = ยึดความยาวบทพูด (NUC วางเสียงพากย์ตาม start_frame รองรับ trim_head_s / trim_tail_s และ auto_trim_silence), free_pacing = ไม่ผูกเสียง ใช้ความยาว 17k+5 ตามที่บทกำหนด (ค่าเริ่มต้น: mv = beat_grid, drama = speech_driven, short = free_pacing)"
         }
       },
       "allOf": [

@@ -21,7 +21,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-PATCH_VERSION = "1.0.0"
+PATCH_VERSION = "1.1.0"
 FPS = 24
 TZ_BKK = timezone(timedelta(hours=7))
 
@@ -232,15 +232,53 @@ def install(worker_cls: Any, ns: dict) -> None:
             flt += f":fontsdir='{_ffmpeg_filter_path(Path(fonts))}'"
         return flt, "06_Final/subtitles.ass", len(events)
 
+    def run_hooks(self, pid: str, m: dict, video: Path, scope: str = "final", shot: dict | None = None):
+        """post_render_hooks ตาม nuc/config.yaml คืน (verdict ของเทค, notes, results)"""
+        try:
+            import hooks as _hooks  # nuc/hooks/
+        except ImportError as e:  # pragma: no cover
+            log.warning("โหลด nuc/hooks ไม่ได้: %s", e)
+            return "pending", [], []
+        sb = None
+        sb_path = self.drive.abs(pid, "02_Storyboard/storyboard.json")
+        if sb_path.is_file():
+            try:
+                sb = self.drive.read_json(sb_path)
+            except (OSError, ValueError):
+                sb = None
+        expected = [e for e in subtitle_events(m, sb, None)]
+        if scope == "take" and shot is not None:
+            t0 = float(shot["timing"]["audio_in_s"])
+            expected = [dict(e, start_s=e["start_s"] - t0, end_s=e["end_s"] - t0) for e in expected if e["shot_id"] == shot["shot_id"]]
+        names = list(getattr(self.cfg, "post_render_hooks", []) or [])
+        hook_cfg = getattr(self.cfg, "hooks", {}) or {}
+        results = []
+        for name in names:
+            settings = dict(hook_cfg.get(name) or hook_cfg.get(name.split(":")[-1]) or {})
+            ctx = _hooks.HookContext(scope=scope, project_id=pid, video_path=Path(video), manifest=m, ffmpeg=self.cfg.ffmpeg,
+                                     ffprobe=self.cfg.ffprobe, settings=settings, expected_lines=expected,
+                                     shot_starts=[(s["shot_id"], float(s["timing"]["audio_in_s"])) for s in m.get("shots", [])],
+                                     shot_id=shot["shot_id"] if shot else None)
+            results += _hooks.run_post_render_hooks(ctx, [name], getattr(self.cfg, "features", {}) or {})
+        verdict, notes = _hooks.take_verdict(results)
+        return verdict, notes, results
+
     def run_final_qc(self, pid: str, m: dict, out_local: Path, total_frames: int, subtitles: bool) -> dict:
         try:
-            return final_qc(out_local, expected_frames=total_frames, audio_expected=m["settings"]["audio_source"] != "none",
-                            subtitles=subtitles, shots=m.get("shots"), ffmpeg=self.cfg.ffmpeg, ffprobe=self.cfg.ffprobe)
+            qc = final_qc(out_local, expected_frames=total_frames, audio_expected=m["settings"]["audio_source"] != "none",
+                          subtitles=subtitles, shots=m.get("shots"), ffmpeg=self.cfg.ffmpeg, ffprobe=self.cfg.ffprobe)
         except (RuntimeError, OSError, subprocess.SubprocessError) as e:
             raise JobError("FFPROBE", f"Final QC ล้ม: {e}") from e
+        names = list(getattr(self.cfg, "post_render_hooks", []) or [])
+        if not names:
+            return qc
+        import hooks as _hooks
+        _, _, results = self.run_hooks(pid, m, out_local, scope="final")
+        return _hooks.merge_into_qc(qc, results)
 
     worker_cls.subtitle_filter = subtitle_filter
     worker_cls.run_final_qc = run_final_qc
+    worker_cls.run_hooks = run_hooks
     worker_cls.patch_version = PATCH_VERSION
 
 

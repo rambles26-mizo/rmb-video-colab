@@ -133,7 +133,7 @@ async function replyStatus(ev, dest) {
   return { handled: 'status' };
 }
 
-const GATE_TH = { ok_sb: 'อนุมัติบท', edit_sb: 'ส่งคำสั่งแก้บท', ok_ref: 'อนุมัติภาพอ้างอิง', regen: 'สั่งเจนภาพใหม่', retry: 'สั่งเรนเดอร์ใหม่', upscale: 'สั่งอัพสเกล',
+const GATE_TH = { ok_sb: 'อนุมัติบท', edit_sb: 'ส่งคำสั่งแก้บท', ok_ref: 'อนุมัติภาพอ้างอิง', regen: 'สั่งเจนภาพใหม่', retry: 'สั่งเรนเดอร์ใหม่', upscale: 'สั่งอัพสเกล', take: 'สลับเทค',
   ok_final: 'อนุมัติไฟล์ตัวเต็ม', reassemble: 'สั่งต่อไฟล์ใหม่', pause: 'หยุดคิว Colab ชั่วคราว', resume: 'เริ่มคิว Colab ต่อ', cancel: 'ยกเลิกงาน' };
 
 async function runGateCommand(ev, dest, cmd, tag) {
@@ -150,7 +150,7 @@ async function runGateCommand(ev, dest, cmd, tag) {
   if (cmd.command === 'retry' && !(args.shot_ids && args.shot_ids.length)) {
     await lineSend(ev, dest.to, text(`พิมพ์เลขช็อตที่จะเรนเดอร์ใหม่ เช่น retry #${projectName(pid)} 4, 12 ฝนน้อยลง`)); return { invalid: 'retry-no-ids' };
   }
-  if (cmd.command === 'retry') {
+  if (cmd.command === 'retry' || cmd.command === 'take') {
     const bad = args.shot_ids.filter(id => !m.shots.some(s => s.shot_id === id));
     if (bad.length) { await lineSend(ev, dest.to, text(`ไม่มีช็อต ${bad.join(', ')} ในงานนี้ (มี ${m.shots.length} ช็อต)`)); return { invalid: 'retry-bad-ids' }; }
   }
@@ -184,6 +184,7 @@ async function runGateCommand(ev, dest, cmd, tag) {
   if (cmd.command === 'cancel') await broker('set_stage', { project_id: pid, stage: 'cancelled', note: 'ยกเลิกจาก LINE', expected_rev: null }, 'cancel:' + (ev.webhookEventId || pid));
   let ack = `✅ ${GATE_TH[cmd.command] || cmd.command} ${tg}`;
   if (cmd.command === 'retry') ack += `\nช็อต ${(d.effect && d.effect.retry || args.shot_ids).map(shotNo).join(', ')} เข้าคิวเรนเดอร์ใหม่ (seed ใหม่)`;
+  if (cmd.command === 'take' && d.effect && d.effect.take) ack += `\nช็อต ${shotNo(d.effect.take.shot_id)} ใช้เทค ${d.effect.take.selected_take_id} (ไฟล์เดิม ไม่เรนเดอร์ใหม่)`;
   if (cmd.command === 'upscale') ack += `\n${(d.effect && d.effect.upscale || []).length} ช็อตเข้าคิวอัพสเกล ${(RECIPES[args.recipe || m.settings.upscale.recipe] || RECIPES.none).th}`;
   if (cmd.command === 'edit_sb') ack += '\nกำลังแก้บท จะส่งการ์ดฉบับใหม่ให้';
   if (cmd.command === 'regen') ack += '\nกำลังเตรียมเจนภาพใหม่';
@@ -198,6 +199,7 @@ function cleanArgs(command, a) {
   if (a.ref_ids) o.ref_ids = a.ref_ids;
   if (a.shot_ids) o.shot_ids = a.shot_ids;
   if (a.prompt_overrides && Object.keys(a.prompt_overrides).length) o.prompt_overrides = a.prompt_overrides;
+  if (command === 'take' && a.take_id) o.take_id = String(a.take_id).slice(0, 12);
   return o;
 }
 

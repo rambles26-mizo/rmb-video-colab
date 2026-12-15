@@ -26,6 +26,7 @@ notepad .env
 .venv\Scripts\python -c "import secrets;print(secrets.token_hex(32))"
 ```
 
+   ค่าตั้งค่าอื่นทั้งหมดอยู่ใน [`config.yaml`](config.yaml) จุดเดียว (path, พอร์ต, FFmpeg, CRF, กริด, timeout, Feature Flags, hooks) ตัวแปรใน `.env` ทับค่าใน `config.yaml` ได้ ส่วนความลับใส่ใน `.env` เท่านั้น
 5. ตรวจระบบ: `.venv\Scripts\python nuc_worker.py check` ต้องได้ ✅ ทุกบรรทัด
 6. รันทดสอบ: `.venv\Scripts\python nuc_worker.py serve` แล้วเปิด `http://127.0.0.1:8790/health`
 
@@ -94,10 +95,11 @@ return [{ json: { body, headers: { 'X-RMB-Timestamp': ts, 'X-RMB-Signature': sig
 | Endpoint | args | ทำอะไร |
 |---|---|---|
 | `POST /jobs/slice_audio` | `project_id`, `source_path` (`01_Input/...`), `analysis` (ผล Gemini ตาม schema หรือ null), `kind` (`master_song`/`voiceover_tts`), `grid` (`auto`/`storyboard`), `separate_vocals` | ถอดเป็น WAV 48 kHz, (Demucs), librosa หาบีต/จุดลงห้อง, พลังงานเสียงร้องรายเฟรม, ขยับขอบท่อนของ Gemini ไปที่จุดลงห้อง, DP เลือกจุดตัด 120–175 เฟรม, ตัดเสียงตรงตัวอย่าง, เขียน `audio_map.json` (rev+1, ตรวจด้วย validator) แล้ว patch `files.audio_map`, `inputs.master_audio` |
-| `POST /jobs/build_voice_master` | `project_id`, `lines: [{shot_id, path}]`, `lead_in_s`, `tail_s` | ละคร: วางเสียงพากย์แต่ละบรรทัดในช่องของช็อต → `01_Input/voice_master.wav` บรรทัดที่ยาวเกินช่อง = `VALIDATION` พร้อมรายการช็อต |
+| `POST /jobs/build_voice_master` | `project_id`, `lines: [{shot_id, path, trim_head_s?, trim_tail_s?}]`, `lead_in_s`, `tail_s`, `auto_trim_silence` | `timing_mode = speech_driven`: ตัดหัว/ท้ายตาม `trim_head_s` / `trim_tail_s` (บรรทัดหรือช็อตใน storyboard) และตัดความเงียบอัตโนมัติเมื่อ `auto_trim_silence` + `features.enable_auto_silence_trim` เปิดทั้งคู่ แล้ววางเสียงพากย์ในช่องของช็อต → `01_Input/voice_master.wav` บรรทัดที่ยาวเกินช่อง = `VALIDATION` พร้อมรายการช็อต |
 | `POST /jobs/contact_sheet` | `project_id`, `round`, `flags` (ผล Vision QC), `qc_model`, `shot_ids` | ภาพตาราง 3x3 กว้าง 1040px ติดเลข `#NN` เลขรวม กรอบแดง/ส้มตามธง JPEG < 500KB + preview 240px บันทึก `grids` (ตรวจ rev กันชน) คืน URL ที่มีลายเซ็น |
 | `POST /jobs/ref_previews` | `project_id`, `ref_ids` | ย่อภาพอ้างอิงสำหรับ Gate 2 |
-| `POST /jobs/assemble` | `project_id`, `allow_drafts` | ต่อทุกช็อตตัดด้วย `trim_frames`, ขยาย/ครอปเต็มเฟรม (1080p = 1920x1080, 2K = 2560x1440), dissolve 12 เฟรมโดยไม่ทำให้เวลาเลื่อน, LUT (ถ้ามี), วางเสียงมาสเตอร์ไฟล์เดียว (ทิ้งเสียง H3) หรือต่อเสียง H3 (`ai_generated`), x264 CRF 17 slow +faststart AAC 320k, ตรวจจำนวนเฟรม แล้ว patch `final` |
+| `POST /jobs/assemble` | `project_id`, `allow_drafts` | ต่อทุกช็อต (ใช้ไฟล์ของเทคที่เลือก `selected_take_id` รอจนขนาดไฟล์ตรง `probe.bytes` กัน Drive ซิงก์ไม่ครบ) ตัดด้วย `trim_frames`, ขยาย/ครอปเต็มเฟรม (1080p = 1920x1080, 2K = 2560x1440), dissolve 12 เฟรมโดยไม่ทำให้เวลาเลื่อน, LUT (ถ้ามี), วางเสียงมาสเตอร์ไฟล์เดียว (ทิ้งเสียง H3) หรือต่อเสียง H3 (`ai_generated`) · ช็อต `NATIVE_DIALOGUE` ผสมเสียงพูดที่ H3 เจนทับเสียงมาสเตอร์ตรงช่วงช็อต · ช็อตที่ไม่มีเสียงใช้ความเงียบแทน (ไม่ล้มทั้งงาน), x264 CRF 17 slow +faststart AAC 320k, ตรวจจำนวนเฟรม แล้ว patch `final` |
+| `POST /jobs/take_qc` | `project_id`, `shot_ids` | รัน `post_render_hooks` กับเทคที่เลือก (`selected_take_id`) ของช็อตสถานะ review แล้วส่ง `take_qc` (pass / fail + notes) ให้ Broker เก็บใน `takes[]` (hook ปิดหมด = ไม่เปลี่ยนสถานะ) |
 | `POST /jobs/cleanup` | `project_id`, `force` | ลบไฟล์ใต้ `04_Chunks/` หลัง `final` พร้อม (เก็บ `06_Final/`) |
 | `POST /sign` | `project_id`, `paths`, `ttl_days` | ออก Image Proxy URL ให้ไฟล์ใน `05_LINE_Previews/` หรือ `03_References/` |
 | `GET /img/<project_id>/<path>?exp=&sig=` | | ให้ LINE ดึงรูป ตรวจลายเซ็นและวันหมดอายุ (ค่าเริ่มต้น 7 วัน) เสิร์ฟจาก cache ของ NUC ก่อน แล้วจึง Drive |
@@ -109,6 +111,12 @@ return [{ json: { body, headers: { 'X-RMB-Timestamp': ts, 'X-RMB-Signature': sig
 - **ซับ**: ถ้า `settings.subtitle_enabled` / `storyboard.subtitle_enabled` = true สร้าง `06_Final/subtitles.ass` จากเนื้อร้อง (VOCAL ตาม `lyrics_lines` ที่ตกในช่วง audio_in–audio_out ของช็อต) และบทพูด (DIALOGUE เริ่ม +0.12 วินาที ยาวตาม est_seconds) ใช้ `subtitle_text` แทนได้รายช็อต (`""` = ปิด) ฟอนต์ Noto Sans Thai (`SUBTITLE_FONTS_DIR`) แล้วฝังด้วยฟิลเตอร์ `ass` ในการเข้ารหัสครั้งเดียว
 - **Final QC** ก่อนการ์ด Gate 4: `ffprobe` ความยาวภาพ/เสียง (ต่าง > 0.05 วิ = warn, > 0.5 วิ = fail), `blackdetect` (ภาพดำรวม > 2 วิ = fail ไม่นับ fade-in ≤ 0.6 วิ), `volumedetect` (พีค ≥ −0.1 dB = clipping, เฉลี่ย < −35 dB = เบาเกิน) บันทึก `manifest.final_qc` (passed / warn / failed + issues ภาษาไทย)
 - ใช้เดี่ยวได้: `python nuc/nuc_worker_patch.py qc <ไฟล์.mp4> [--frames N] [--no-audio]` และ `python nuc/nuc_worker_patch.py ass <manifest.json> <storyboard.json> <ออก.ass> [--audio-map audio_map.json]`
+
+### `config.yaml` + Feature Flags + `hooks/` (post_render_hooks)
+- Feature Flags ค่าเริ่มต้น `false` ทั้งหมด: `enable_auto_silence_trim`, `enable_asr_qc`, `enable_audio_spike_check` (เปิดใน `config.yaml` หรือ env ชื่อเดียวกันตัวพิมพ์ใหญ่ เช่น `ENABLE_ASR_QC=true`)
+- `post_render_hooks` รันตามลำดับหลัง Final QC (และในงาน `take_qc`) ผลรวมเข้า `final_qc.issues` + `final_qc.hooks` hook ที่ flag ปิด = `skipped` hook ที่ล้ม = `error` ระดับ warn ไม่ทำให้งานหลักล้ม
+- ในตัว: `audio_spike_check` (RMS ทีละ 50 ms หาเสียงกระชาก ใช้แค่ numpy + FFmpeg) และ `asr_qc` (ช่องเสียบ faster-whisper เทียบคำที่ได้ยินกับเนื้อร้อง/บทพูดรายช็อต ติดตั้ง `pip install faster-whisper` ก่อนเปิด)
+- เพิ่มปลั๊กอินเอง: วางไฟล์ `hooks/my_check.py` ที่มี `def run(ctx): return {"status": "passed", "issues": [], "metrics": {}}` แล้วใส่ `my_check:run` ใน `post_render_hooks` (ค่าตั้งค่าใส่ใต้ `hooks.my_check`)
 
 ## เมื่อ State Broker ล่ม
 

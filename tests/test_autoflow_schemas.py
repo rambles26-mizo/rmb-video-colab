@@ -67,6 +67,49 @@ def main():
     q = load(os.path.join(EX, "_System", "active_queue.json"))
     tk = load(glob.glob(os.path.join(EX, "00_Inbox", "*rmb_music_button*.ticket.json"))[0])
 
+    # ---------- entry_type / timing_mode / shot_type (v1.3)
+    dsb = load(os.path.join(DR, "02_Storyboard", "storyboard.json"))
+    nat = next(s for s in dsb["shots"] if s.get("shot_type") == "NATIVE_DIALOGUE")
+    ok(nat["audio_ref"] is None and "<Audio 1>" not in nat["prompt_en"] and '"' in nat["prompt_en"],
+       "ตัวอย่างละครมีช็อต NATIVE_DIALOGUE (ไม่มี <Audio 1> มีบทในเครื่องหมายคำพูด) ผสมกับ VOCAL_SYNC")
+    i_nat = dsb["shots"].index(nat)
+    x = copy.deepcopy(dsb)
+    x["shots"][i_nat]["prompt_en"] += " Sound: <Audio 1>."
+    expect_error(x, f"[schema] shots/{i_nat}", "NATIVE_DIALOGUE ห้ามมี <Audio 1>")
+    x = copy.deepcopy(dsb)
+    x["shots"][i_nat]["prompt_en"] = x["shots"][i_nat]["prompt_en"].replace('"', "'")
+    expect_error(x, f"[schema] shots/{i_nat}", "NATIVE_DIALOGUE ต้องมีบทในเครื่องหมายคำพูดให้ H3 พูด")
+    x = copy.deepcopy(dsb)
+    x["shots"][0]["shot_type"] = "NATIVE_DIALOGUE"
+    expect_error(x, "[schema] shots/0", "NATIVE_DIALOGUE ใช้กับ label DIALOGUE เท่านั้น")
+    x = copy.deepcopy(dsb)
+    x["shots"][i_nat]["shot_type"] = "B_ROLL"
+    expect_error(x, f"[schema] shots/{i_nat}", "shot_type B_ROLL ต้องเป็น label B-ROLL")
+    x = copy.deepcopy(dsb)
+    x["timing_mode"] = "beat_grid"
+    expect_error(x, "beat_grid ต้องมีเพลงมาสเตอร์", "timing_mode beat_grid โดยไม่มีเพลงมาสเตอร์ถูกปฏิเสธ")
+    x = copy.deepcopy(dsb)
+    x["timing_mode"] = "warp"
+    expect_error(x, "[schema] timing_mode", "timing_mode นอก enum ถูกปฏิเสธ")
+    x = copy.deepcopy(sb)
+    for k in ("entry_type", "timing_mode"):
+        x.pop(k, None)
+    for s in x["shots"]:
+        s.pop("shot_type", None)
+    ok(not errors_of(x), "storyboard เก่า (ไม่มี entry_type / timing_mode / shot_type) ยังผ่าน")
+    x = copy.deepcopy(m)
+    s0 = next(s for s in x["shots"] if s["takes"])
+    s0["selected_take_id"] = s0["shot_id"] + "_a9"
+    expect_error(x, "ไม่มีใน takes", "selected_take_id ต้องชี้เทคที่มีอยู่")
+    x = copy.deepcopy(m)
+    s0 = next(s for s in x["shots"] if s["takes"])
+    s0["takes"].append(dict(s0["takes"][0], take_id=s0["shot_id"] + "_a2", attempt=2))
+    expect_error(x, "ต้องชื่อ", "เทคต้องชี้ไฟล์ของ attempt ตัวเอง (ไม่ใช้ไฟล์ร่วมกัน)")
+    x = copy.deepcopy(m)
+    s0 = next(s for s in x["shots"] if s["takes"])
+    s0["takes"][0]["qc_status"] = "maybe"
+    expect_error(x, "qc_status", "qc_status ของเทคต้องอยู่ใน enum")
+
     # ---------- storyboard: กติกา VOCAL / B-ROLL / แท็ก
     x = copy.deepcopy(sb)
     x["shots"][0]["prompt_en"] += " Sound: <Audio 1>."

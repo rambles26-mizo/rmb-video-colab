@@ -5,7 +5,7 @@ State Broker เป็นผู้เขียนคนเดียวของ 
 ## ขั้นตอน (ประมาณ 10 นาที)
 
 1. เปิด [script.google.com](https://script.google.com) ด้วยบัญชีที่เป็นเจ้าของโฟลเดอร์ `RMB_AutoFlow` → **New project** → ตั้งชื่อ `RMB AutoFlow Broker`
-2. ลบโค้ดเดิมใน `Code.gs` แล้ววางเนื้อหาทั้งหมดจาก [`state_broker.gs`](state_broker.gs) (v1.2.0) → กด 💾 (ชื่อไฟล์ใน Apps Script เป็นอะไรก็ได้)
+2. ลบโค้ดเดิมใน `Code.gs` แล้ววางเนื้อหาทั้งหมดจาก [`state_broker.gs`](state_broker.gs) (v1.3.0) → กด 💾 (ชื่อไฟล์ใน Apps Script เป็นอะไรก็ได้)
 3. ⚙ **Project Settings**
    - Time zone: `(GMT+07:00) Bangkok`
    - **Script properties** → Add: `ROOT_FOLDER_ID` = id ของโฟลเดอร์ `RMB_AutoFlow` (ส่วนท้ายของ URL `https://drive.google.com/drive/folders/<id>`)
@@ -30,6 +30,7 @@ State Broker เป็นผู้เขียนคนเดียวของ 
 ถ้าตั้ง `BROKER_SECRET` ใน Apps Script ต้องใส่ค่าเดียวกันให้ทุกเครื่องก่อน ไม่งั้นทุกคำขอจะได้ `UNAUTHORIZED` (Colab ทั้ง 3 repo รองรับแล้ว: ใส่ `RMB_BROKER_SECRET` ใน Colab Secrets)
 
 อัปเดตจากเวอร์ชันก่อน: วางโค้ด `state_broker.gs` ใหม่ → รัน `setupTokens` อีกครั้ง (ได้ `TOKEN_COLAB_MUSIC`) → **Deploy → Manage deployments → Edit → New version** (URL เดิม)
+v1.3.0 ไม่ต้องเพิ่ม token หรือ Script property ใหม่ (manifest เดิมใช้ต่อได้ ช็อตที่ไม่มี `takes[]` / `shot_type` ทำงานแบบเดิม)
 
 7. ทดสอบ: เปิด `{Web app URL}?action=health` ในเบราว์เซอร์ ต้องได้ `{"ok":true,...}` และจาก NUC: `python nuc/nuc_worker.py check`
 
@@ -65,7 +66,9 @@ Content-Type: application/json
 | `ingest_events` | n8n | นำเข้าไฟล์เหตุการณ์สำรองใน `_System/events/` |
 | `enqueue` | n8n | เพิ่มงาน (กันซ้ำด้วย `idempotency_key`) |
 | `register_worker`, `unregister_worker`, `claim`, `heartbeat`, `job_done` | Colab | รับงานและต่ออายุ lease |
-| `transition` | Colab, n8n | เปลี่ยนสถานะช็อตตามตาราง (ตรวจ `from`, สิทธิ์, lease, seed ซ้ำ, ล้าง VRAM) |
+| `transition` | Colab, n8n | เปลี่ยนสถานะช็อตตามตาราง (ตรวจ `from`, สิทธิ์, lease, seed ซ้ำ, ล้าง VRAM) ตัวร่างเสร็จ → เพิ่มเทคใน `takes[]` (ชื่อไฟล์ต้องมี `_a{attempt}_` ของรอบนี้ กันทับเทคเก่า) `draft.attempt` ไม่รีเซ็ต |
+| `select_take` | n8n (LINE `เทค 4 2` ผ่าน `gate_command` คำสั่ง `take`) | เลือกเทคเก่ากลับมาใช้: คืน `draft.path/seed/content_hash/probe` จาก `takes[]` ตั้ง `selected_take_id` (ช็อตที่ pending_draft / failed กลับเป็น review ไม่ต้องเรนเดอร์ใหม่) |
+| `take_qc` | n8n, NUC | บันทึกผลตรวจของเทค (`qc_status` pass / fail / pending + `qc_notes`) จาก Vision QC หรือ `post_render_hooks` |
 | `patch` | n8n, NUC, colab_image | แก้เฉพาะส่วนที่ได้รับอนุญาต (NUC: `grids`, `final.*`, `cleanup.*`, `files.audio_map`, `inputs.master_audio`) |
 
 ## เมื่อ Broker ล่ม (outbox)

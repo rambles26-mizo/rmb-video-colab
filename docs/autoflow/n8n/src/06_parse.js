@@ -1,6 +1,6 @@
 // ===================================================================== 06_parse: แปลงข้อความ / postback จาก LINE เป็นคำสั่ง
 
-const CMD_GATE = { ok_sb: 1, edit_sb: 1, ok_ref: 2, regen: 2, retry: 3, upscale: 3, ok_final: 4, reassemble: 4 };
+const CMD_GATE = { ok_sb: 1, edit_sb: 1, ok_ref: 2, regen: 2, retry: 3, upscale: 3, take: 3, ok_final: 4, reassemble: 4 };
 const RECIPE_WORDS = { '1080p': 'flashvsr', flashvsr: 'flashvsr', fhd: 'flashvsr', seedvr2: 'seedvr2', seedvr: 'seedvr2',
   '2k': 'seedvr2_flashvsr', seedvr2_flashvsr: 'seedvr2_flashvsr', smart: 'smart', 'สมาร์ท': 'smart', none: 'none', 'ไม่อัพ': 'none', 'ไม่อัพสเกล': 'none' };
 
@@ -72,6 +72,12 @@ function parseText(input) {
     if (!ids.length) return out('invalid', 'retry', { hint: 'ระบุเลขช็อต เช่น retry 4, 12 หรือ retry 3-5' });
     const note = m[2].trim();
     return out('gate', 'retry', Object.assign({ shot_ids: ids }, note ? { text: note } : {}));
+  }
+  if (['take', 'เทค', 'ใช้เทค', 'เลือกเทค'].includes(first)) {
+    // "เทค 4 2" = ช็อต 4 กลับไปใช้เทค (attempt) 2 ที่เคยเรนเดอร์ไว้
+    const m = rest.match(/^S?(\d{1,2})\s*(?:[,/ ]\s*|_?a)(\d{1,2})\s*$/i);
+    if (!m) return out('invalid', 'take', { hint: 'ระบุช็อตและเทค เช่น เทค 4 2 (ช็อต 4 ใช้เทคที่ 2)' });
+    return out('gate', 'take', { shot_ids: [sid(Number(m[1]))], take_id: `${sid(Number(m[1]))}_a${Number(m[2])}` });
   }
   if (['upscale', 'อัพสเกล', 'อัปสเกล'].includes(first)) {
     const w = (rest.split(' ')[0] || '').toLowerCase();

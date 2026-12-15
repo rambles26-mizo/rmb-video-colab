@@ -62,7 +62,8 @@ function cfg() {
     cuLow: Number(env('RMB_CU_LOW_THRESHOLD', '20')),
     gateRemindHours: Number(env('RMB_GATE_REMIND_HOURS', '24')),
     driveRootUrl: env('RMB_DRIVE_ROOT_URL', ''),
-    subtitlesDefault: env('RMB_DEFAULT_SUBTITLES', 'false') === 'true'
+    subtitlesDefault: env('RMB_DEFAULT_SUBTITLES', 'false') === 'true',
+    autoTrimSilence: env('RMB_AUTO_TRIM_SILENCE', 'false') === 'true'
   };
 }
 
@@ -92,6 +93,35 @@ function renderFramesFor(trim) {
 }
 function clamp(x, lo, hi) { return Math.min(hi, Math.max(lo, x)); }
 function cut(s, n) { s = String(s == null ? '' : s); return s.length > n ? s.slice(0, n - 1) + '…' : s; }
+// ----- จุดเริ่มงาน / วิธีวางเวลา / ชนิดช็อต (v1.3 ทุกฟิลด์ไม่บังคับ มีค่าเริ่มต้นจาก mode)
+const ENTRY_TYPES = ['song_first', 'script_first', 'asset_first'];
+const TIMING_MODES = ['beat_grid', 'speech_driven', 'free_pacing'];
+const SHOT_TYPES = ['VOCAL_SYNC', 'NATIVE_DIALOGUE', 'B_ROLL'];
+function defaultTimingMode(mode) { return mode === 'mv' ? 'beat_grid' : mode === 'drama' ? 'speech_driven' : 'free_pacing'; }
+function timingMode(m) {
+  const t = m && m.settings && m.settings.timing_mode;
+  return TIMING_MODES.includes(t) ? t : defaultTimingMode(m && m.mode);
+}
+function entryType(m) {
+  const e = m && m.settings && m.settings.entry_type;
+  return ENTRY_TYPES.includes(e) ? e : (m && m.mode === 'mv' ? 'song_first' : 'script_first');
+}
+/** shot_type ของช็อต (ไม่มีฟิลด์ = อนุมานจาก label) */
+function shotType(s) {
+  if (s && SHOT_TYPES.includes(s.shot_type)) return s.shot_type;
+  return s && s.label === 'B-ROLL' ? 'B_ROLL' : 'VOCAL_SYNC';
+}
+/** ค่าเริ่มต้นจากใบงาน: entry_type / timing_mode ที่ส่งมา หรือเดาจาก mode และไฟล์แนบ */
+function flowFromTicket(ticket) {
+  const r = (ticket && ticket.request) || {};
+  const mode = r.mode || 'short';
+  const roles = ((ticket && ticket.files) || []).map(f => f.role);
+  const hasSong = roles.includes('master_audio');
+  const hasAsset = roles.some(x => /^ref_|source_image|voice_audio/.test(x));
+  const entry = ENTRY_TYPES.includes(r.entry_type) ? r.entry_type : (mode === 'mv' || hasSong ? 'song_first' : hasAsset ? 'asset_first' : 'script_first');
+  const timing = TIMING_MODES.includes(r.timing_mode) ? r.timing_mode : defaultTimingMode(mode);
+  return { entry_type: entry, timing_mode: timing };
+}
 function shotNo(sid) { return parseInt(String(sid).slice(1), 10); }
 function sid(n) { return 'S' + pad(n); }
 function projectName(pid) { return String(pid).split('_').slice(1).join('_'); }
@@ -581,14 +611,14 @@ async function storyContext(m) {
   const ticket = await readJsonFile(m.project_id, '01_Input/ticket.json', true);
   const plot = await readFile(m.project_id, '01_Input/plot.md', true);
   const lyrics = await readFile(m.project_id, '01_Input/lyrics.txt', true);
-  const am = m.mode === 'mv' ? await readJsonFile(m.project_id, '02_Storyboard/audio_map.json', false) : null;
+  const am = timingMode(m) === 'beat_grid' ? await readJsonFile(m.project_id, '02_Storyboard/audio_map.json', false) : null;
   const req = (ticket && ticket.request) || {};
   return { ticket, req, plot: plot && plot.text, lyrics: (lyrics && lyrics.text) || (req.music && req.music.lyrics_text) || null, am };
 }
 
 /** โครงเวลาของช็อต: mv ใช้ audio_map, drama/short ช็อตละ 144 เฟรม */
 function shotSkeleton(m, ctxs) {
-  if (m.mode === 'mv') {
+  if (timingMode(m) === 'beat_grid') {
     return ctxs.am.chunks.map(c => ({ shot_id: c.shot_id, start_frame: c.start_frame, trim_frames: c.trim_frames, section_id: c.section_id,
       suggested_label: c.suggested_label, lyrics: (ctxs.am.analysis ? ctxs.am.analysis.lyrics_lines : []).filter(l => c.lyrics_line_nos.includes(l.line_no)).map(l => l.text).join(' / ') || null }));
   }
@@ -666,8 +696,9 @@ function compactStoryboard(sb) {
 /** ประกอบ storyboard.json ฉบับเต็มจากผลของ Gemini + เวลาที่ระบบคำนวณเอง (Gemini ไม่ได้กำหนดเฟรม) */
 function assembleStoryboard(m, ctxs, skel, g, prev, instruction) {
   const t = nowIso();
-  const isMv = m.mode === 'mv';
-  const audioSource = isMv ? 'master_song' : (m.mode === 'drama' ? 'voiceover_tts' : (m.settings.audio_source === 'none' ? 'none' : 'ai_generated'));
+  const tm = timingMode(m);
+  const isMv = tm === 'beat_grid';
+  const audioSource = isMv ? 'master_song' : (tm === 'speech_driven' ? 'voiceover_tts' : (m.settings.audio_source === 'none' ? 'none' : 'ai_generated'));
   // ----- style
   const st = g.style || {};
   const visual = cut(String(st.visual_style_en || 'Cinematic photorealistic film look, natural color grading').trim(), 300);
@@ -751,6 +782,8 @@ function assembleStoryboard(m, ctxs, skel, g, prev, instruction) {
                      est_seconds: Math.round(Math.min(est, f2s(trim) - 0.4) * 100) / 100 };
       }
     }
+    // NATIVE_DIALOGUE: H3 พูดเองจากบทในเครื่องหมายคำพูด (Gemini ขอเอง หรือโปรเจกต์ไม่มีเสียงพากย์ = free_pacing)
+    const native = label === 'DIALOGUE' && !!dialogue && (s.shot_type === 'NATIVE_DIALOGUE' || tm !== 'speech_driven');
     if (label === 'VOCAL' && !refsOut.picture_1) refsOut.picture_1 = charIds[0] || null;
     if (label === 'VOCAL' && !refsOut.picture_1) label = 'B-ROLL';
     if (isMv) trim = k.trim_frames;
@@ -765,8 +798,12 @@ function assembleStoryboard(m, ctxs, skel, g, prev, instruction) {
     let p = stripCameraMove(fixPromptTags(String(s.prompt_en || s.summary_en || 'A quiet cinematic moment'), refsOut, look_bible.style_lock_en), camMove);
     const beforeSound = x => { const i = p.search(/\sSound:/); p = i < 0 ? p + ' ' + x : p.slice(0, i) + ' ' + x + p.slice(i); };
     if (label === 'VOCAL' && !p.includes('"')) beforeSound(`<Picture 1> sings "${quoteText(lyr)}" in sync with <Audio 1>.`);
-    if (label === 'DIALOGUE' && dialogue && !p.includes('"')) beforeSound(`<Picture 1> says "${quoteText(dialogue.line)}", lips in sync with <Audio 1>.`);
-    if (label === 'B-ROLL') p = p.split('<Audio 1>').join('the soundtrack');
+    if (native) {
+      p = p.replace(/\s*(,\s*)?(lips )?(in sync with|lip-?synced to) <Audio 1>/g, '').split('<Audio 1>').join('their own voice');
+      if (!/"[^"]{2,}"/.test(p)) beforeSound(`<Picture 1> says "${quoteText(dialogue.line)}" in a natural voice.`);
+      if (!/Sound:/.test(p)) p += " Sound: the spoken line in the character's own natural voice.";
+    } else if (label === 'DIALOGUE' && dialogue && !p.includes('"')) beforeSound(`<Picture 1> says "${quoteText(dialogue.line)}", lips in sync with <Audio 1>.`);
+    if (native) { /* ไม่มี <Audio 1> */ } else if (label === 'B-ROLL') p = p.split('<Audio 1>').join('the soundtrack');
     else if (!p.includes('<Audio 1>') || !/Sound:/.test(p)) p += label === 'VOCAL' ? ' Sound: the sung vocal from <Audio 1>.' : ' Sound: the spoken line from <Audio 1>.';
     p = p.replace(/\s{2,}/g, ' ').trim();
     if (p.length < 30) p = (p + ' Cinematic shot.').padEnd(30, '.');
@@ -784,9 +821,9 @@ function assembleStoryboard(m, ctxs, skel, g, prev, instruction) {
     if (carry && (trans !== 'continuous' && (!/^S[0-9]{2}$/.test(carry) || shotNo(carry) >= i + 1))) carry = null;
     if (trans !== 'continuous' && carry && shotNo(carry) >= i + 1) carry = null;
     return {
-      shot_id: k.shot_id, index: i + 1, section_id: null, label, start_frame: start, trim_frames: trim, render_frames: renderFramesFor(trim),
+      shot_id: k.shot_id, index: i + 1, section_id: null, label, shot_type: label === 'B-ROLL' ? 'B_ROLL' : (native ? 'NATIVE_DIALOGUE' : 'VOCAL_SYNC'), start_frame: start, trim_frames: trim, render_frames: renderFramesFor(trim),
       start_s: f2s(start), end_s: f2s(start + trim), duration_s: f2s(trim),
-      lyrics: lyr, dialogue, refs: refsOut, audio_ref: label === 'B-ROLL' ? null : '<Audio 1>', prompt_en: cut(p, 1200),
+      lyrics: lyr, dialogue, refs: refsOut, audio_ref: label === 'B-ROLL' || native ? null : '<Audio 1>', prompt_en: cut(p, 1200),
       camera_movement: camMove, prompt_override: null, subtitle_text: null,
       summary_th: cut(s.summary_th || p, 120), camera: cam,
       continuity: { time_of_day: pick(ct.time_of_day, TODS, 'night'), weather: pick(ct.weather, WEATHERS, 'clear'), wardrobe_en: ct.wardrobe_en ? cut(ct.wardrobe_en, 200) : null,
@@ -855,7 +892,7 @@ function assembleStoryboard(m, ctxs, skel, g, prev, instruction) {
   const lastEnd = shots[shots.length - 1].end_s;
   return {
     schema: 'rmb-autoflow/storyboard@1', project_id: m.project_id, rev, status: 'ready_for_review', author: 'gemini',
-    created_at: prev ? prev.created_at : t, updated_at: t, mode: m.mode, aspect: m.settings.aspect,
+    created_at: prev ? prev.created_at : t, updated_at: t, mode: m.mode, entry_type: entryType(m), timing_mode: tm, aspect: m.settings.aspect,
     language: { prompts: 'en', dialogue: m.mode === 'drama' ? 'th' : 'none', notes: 'th' },
     title_th: cut(g.title_th || m.title || projectName(m.project_id), 120), logline_th: cut(g.logline_th || '-', 300), synopsis_th: cut(g.synopsis_th || '-', 3000),
     subtitle_enabled: subtitleEnabled, look_bible,
@@ -1121,7 +1158,7 @@ const HELP_TH = [
   'Gate (กดปุ่มบนการ์ดได้เลย หรือพิมพ์)',
   '1 บท: ok_sb / แก้บท ข้อความ',
   '2 ภาพอ้างอิง: ok_ref / เจนใหม่ char|obj|loc|ref_id ข้อความ',
-  '3 ตัวร่าง: retry 4, 12 [ข้อความ] / upscale [1080p|2k|seedvr2|none]',
+  '3 ตัวร่าง: retry 4, 12 [ข้อความ] / เทค 4 1 (กลับไปใช้เทคเก่า) / upscale [1080p|2k|seedvr2|none]',
   '4 ตัวเต็ม: ok_final / reassemble',
   '',
   'อื่น ๆ: สถานะ · pause · resume · cancel #ชื่องาน',
@@ -1130,7 +1167,7 @@ const HELP_TH = [
 
 // ===================================================================== 06_parse: แปลงข้อความ / postback จาก LINE เป็นคำสั่ง
 
-const CMD_GATE = { ok_sb: 1, edit_sb: 1, ok_ref: 2, regen: 2, retry: 3, upscale: 3, ok_final: 4, reassemble: 4 };
+const CMD_GATE = { ok_sb: 1, edit_sb: 1, ok_ref: 2, regen: 2, retry: 3, upscale: 3, take: 3, ok_final: 4, reassemble: 4 };
 const RECIPE_WORDS = { '1080p': 'flashvsr', flashvsr: 'flashvsr', fhd: 'flashvsr', seedvr2: 'seedvr2', seedvr: 'seedvr2',
   '2k': 'seedvr2_flashvsr', seedvr2_flashvsr: 'seedvr2_flashvsr', smart: 'smart', 'สมาร์ท': 'smart', none: 'none', 'ไม่อัพ': 'none', 'ไม่อัพสเกล': 'none' };
 
@@ -1202,6 +1239,12 @@ function parseText(input) {
     if (!ids.length) return out('invalid', 'retry', { hint: 'ระบุเลขช็อต เช่น retry 4, 12 หรือ retry 3-5' });
     const note = m[2].trim();
     return out('gate', 'retry', Object.assign({ shot_ids: ids }, note ? { text: note } : {}));
+  }
+  if (['take', 'เทค', 'ใช้เทค', 'เลือกเทค'].includes(first)) {
+    // "เทค 4 2" = ช็อต 4 กลับไปใช้เทค (attempt) 2 ที่เคยเรนเดอร์ไว้
+    const m = rest.match(/^S?(\d{1,2})\s*(?:[,/ ]\s*|_?a)(\d{1,2})\s*$/i);
+    if (!m) return out('invalid', 'take', { hint: 'ระบุช็อตและเทค เช่น เทค 4 2 (ช็อต 4 ใช้เทคที่ 2)' });
+    return out('gate', 'take', { shot_ids: [sid(Number(m[1]))], take_id: `${sid(Number(m[1]))}_a${Number(m[2])}` });
   }
   if (['upscale', 'อัพสเกล', 'อัปสเกล'].includes(first)) {
     const w = (rest.split(' ')[0] || '').toLowerCase();
@@ -1335,6 +1378,8 @@ async function sendGateCard(m, gate, previews, build) {
 function newManifest(ticket, pid, opts = {}) {
   const r = ticket.request || {};
   const mode = r.mode || 'short';
+  const flow = flowFromTicket(ticket);
+  const tm = flow.timing_mode;
   const aspect = r.aspect || cfg().defaultAspect;
   const portrait = aspect === '9:16';
   const recipe = r.upscale_recipe || cfg().defaultRecipe;
@@ -1349,12 +1394,13 @@ function newManifest(ticket, pid, opts = {}) {
     created_at: t, updated_at: t, updated_by: 'n8n', rev: 1, applied_keys: [], stage: 'intake',
     stage_history: [{ stage: 'intake', at: t, by: 'n8n', note: `ใบงาน ${ticket.ticket_id}` }],
     settings: {
-      aspect, audio_source: mode === 'mv' ? 'master_song' : mode === 'drama' ? 'voiceover_tts' : 'none',
+      aspect, audio_source: tm === 'beat_grid' ? 'master_song' : tm === 'speech_driven' ? 'voiceover_tts' : (mode === 'short' ? 'none' : 'ai_generated'),
+      entry_type: flow.entry_type, timing_mode: tm, auto_trim_silence: tm === 'speech_driven' && !!cfg().autoTrimSilence,
       draft: { preset: 'h3_ref2va_singularity_turbo', width: w, height: h, target_seconds: 6, fps: FPS, frame_rule: '17k+5',
         render_frames_allowed: RENDER_FRAMES.slice(), trim_frames_range: [TRIM_MIN, TRIM_MAX], seed_base: crypto.randomBytes(4).readUInt32BE(0) >>> 1,
         chain_max: 4, steps: 4, upscale_in_draft: false, free_vram_after_each_shot: true },
       upscale: { recipe, target_label: R.label, target_width: recipe === 'none' ? null : w * R.scale, target_height: recipe === 'none' ? null : h * R.scale, tool_tag: R.tag },
-      voice: mode === 'drama' ? { provider: 'elevenlabs', model_id: 'eleven_multilingual_v2', output_format: 'pcm_48000', bgm_path: null, bgm_gain_db: -18 } : null,
+      voice: tm === 'speech_driven' ? { provider: 'elevenlabs', model_id: 'eleven_multilingual_v2', output_format: 'pcm_48000', bgm_path: null, bgm_gain_db: -18 } : null,
       timezone: 'Asia/Bangkok', cu_budget: null,
       subtitle_enabled: typeof r.subtitle_enabled === 'boolean' ? r.subtitle_enabled : !!cfg().subtitlesDefault
     },
@@ -1434,7 +1480,7 @@ const STAGES = {
   // ----- รับงาน: เช็กไฟล์ที่จำเป็นแล้วเลือกเส้นทาง
   async intake(m) {
     const tk = await readJsonFile(m.project_id, '01_Input/ticket.json', true);
-    if (m.mode === 'mv') {
+    if (timingMode(m) === 'beat_grid') {
       const ins = tk ? ticketInputs(tk) : {};
       if (!ins.master_audio && !(m.inputs.master_audio)) {
         await projectError(m, 'intake', 'MISSING_FILE', 'งาน MV ต้องมีไฟล์เพลง ส่งไฟล์เพลงในแชตแล้วพิมพ์ /mv ใหม่');
@@ -1474,7 +1520,7 @@ const STAGES = {
 
   async audio_slicing(m) {
     const pid = m.project_id;
-    if (m.mode === 'mv') {
+    if (timingMode(m) === 'beat_grid') {
       const job = await nucByKey(`slice:${pid}:${countStage(m, 'audio_analysis')}`);
       if (!job) { await setStage(m, 'audio_analysis', 'ไม่พบงานหั่นเสียง เริ่มใหม่'); return 'again'; }
       if (job.status === 'failed') {
@@ -1525,7 +1571,7 @@ const STAGES = {
         await broker('approve_storyboard', { project_id: pid, storyboard_rev: rev, expected_rev: m.rev }, `n8n:${pid}:approve:${rev}`);
         return 'again';
       }
-      if (m.mode === 'drama') { await setStage(m, 'voice_tts', 'ElevenLabs สร้างเสียงพากย์'); return 'again'; }
+      if (timingMode(m) === 'speech_driven') { await setStage(m, 'voice_tts', 'ElevenLabs สร้างเสียงพากย์'); return 'again'; }
       await initShotsAndGo(m);
       return 'again';
     }
@@ -1569,7 +1615,8 @@ const STAGES = {
         const chars = {};
         sb.characters.forEach(c => { chars[c.ref_id] = c; });
         const lines = [];
-        for (const s of sb.shots.filter(x => x.label === 'DIALOGUE' && x.dialogue)) {
+        // เฉพาะ VOCAL_SYNC ที่มีบทพูด (NATIVE_DIALOGUE ให้ H3 พูดเอง ไม่ต้องเจนเสียง ElevenLabs)
+        for (const s of sb.shots.filter(x => x.label === 'DIALOGUE' && x.dialogue && shotType(x) === 'VOCAL_SYNC')) {
           const path = `01_Input/voice/${s.shot_id}.wav`;
           const fi = (await broker('file_info', { project_id: pid, path })).data;
           if (!fi.exists) {
@@ -1580,11 +1627,11 @@ const STAGES = {
             const wav = await elevenTts(s.dialogue.line, chars[s.dialogue.speaker_ref] && chars[s.dialogue.speaker_ref].voice, m.settings.voice && m.settings.voice.model_id, speed);
             await broker('write_file', { project_id: pid, path, base64: wav.toString('base64'), mime: 'audio/wav' }, `n8n:${pid}:tts:${s.shot_id}:${sbRev}`);
           }
-          lines.push({ shot_id: s.shot_id, path });
+          lines.push({ shot_id: s.shot_id, path, trim_head_s: s.trim_head_s == null ? null : s.trim_head_s, trim_tail_s: s.trim_tail_s == null ? null : s.trim_tail_s });
         }
         if (!lines.length) { await initShotsAndGo(m); return 'again'; }
         if (prev && !once('nucretry:' + key, 20)) return 'wait';
-        await nucJob('build_voice_master', { project_id: pid, lines, lead_in_s: 0.12, tail_s: 0.2 }, key);
+        await nucJob('build_voice_master', { project_id: pid, lines, lead_in_s: 0.12, tail_s: 0.2, auto_trim_silence: !!m.settings.auto_trim_silence }, key);
       } finally { await unlock(lk, owner); }
       return 'wait';
     }
@@ -1963,7 +2010,7 @@ async function replyStatus(ev, dest) {
   return { handled: 'status' };
 }
 
-const GATE_TH = { ok_sb: 'อนุมัติบท', edit_sb: 'ส่งคำสั่งแก้บท', ok_ref: 'อนุมัติภาพอ้างอิง', regen: 'สั่งเจนภาพใหม่', retry: 'สั่งเรนเดอร์ใหม่', upscale: 'สั่งอัพสเกล',
+const GATE_TH = { ok_sb: 'อนุมัติบท', edit_sb: 'ส่งคำสั่งแก้บท', ok_ref: 'อนุมัติภาพอ้างอิง', regen: 'สั่งเจนภาพใหม่', retry: 'สั่งเรนเดอร์ใหม่', upscale: 'สั่งอัพสเกล', take: 'สลับเทค',
   ok_final: 'อนุมัติไฟล์ตัวเต็ม', reassemble: 'สั่งต่อไฟล์ใหม่', pause: 'หยุดคิว Colab ชั่วคราว', resume: 'เริ่มคิว Colab ต่อ', cancel: 'ยกเลิกงาน' };
 
 async function runGateCommand(ev, dest, cmd, tag) {
@@ -1980,7 +2027,7 @@ async function runGateCommand(ev, dest, cmd, tag) {
   if (cmd.command === 'retry' && !(args.shot_ids && args.shot_ids.length)) {
     await lineSend(ev, dest.to, text(`พิมพ์เลขช็อตที่จะเรนเดอร์ใหม่ เช่น retry #${projectName(pid)} 4, 12 ฝนน้อยลง`)); return { invalid: 'retry-no-ids' };
   }
-  if (cmd.command === 'retry') {
+  if (cmd.command === 'retry' || cmd.command === 'take') {
     const bad = args.shot_ids.filter(id => !m.shots.some(s => s.shot_id === id));
     if (bad.length) { await lineSend(ev, dest.to, text(`ไม่มีช็อต ${bad.join(', ')} ในงานนี้ (มี ${m.shots.length} ช็อต)`)); return { invalid: 'retry-bad-ids' }; }
   }
@@ -2014,6 +2061,7 @@ async function runGateCommand(ev, dest, cmd, tag) {
   if (cmd.command === 'cancel') await broker('set_stage', { project_id: pid, stage: 'cancelled', note: 'ยกเลิกจาก LINE', expected_rev: null }, 'cancel:' + (ev.webhookEventId || pid));
   let ack = `✅ ${GATE_TH[cmd.command] || cmd.command} ${tg}`;
   if (cmd.command === 'retry') ack += `\nช็อต ${(d.effect && d.effect.retry || args.shot_ids).map(shotNo).join(', ')} เข้าคิวเรนเดอร์ใหม่ (seed ใหม่)`;
+  if (cmd.command === 'take' && d.effect && d.effect.take) ack += `\nช็อต ${shotNo(d.effect.take.shot_id)} ใช้เทค ${d.effect.take.selected_take_id} (ไฟล์เดิม ไม่เรนเดอร์ใหม่)`;
   if (cmd.command === 'upscale') ack += `\n${(d.effect && d.effect.upscale || []).length} ช็อตเข้าคิวอัพสเกล ${(RECIPES[args.recipe || m.settings.upscale.recipe] || RECIPES.none).th}`;
   if (cmd.command === 'edit_sb') ack += '\nกำลังแก้บท จะส่งการ์ดฉบับใหม่ให้';
   if (cmd.command === 'regen') ack += '\nกำลังเตรียมเจนภาพใหม่';
@@ -2028,6 +2076,7 @@ function cleanArgs(command, a) {
   if (a.ref_ids) o.ref_ids = a.ref_ids;
   if (a.shot_ids) o.shot_ids = a.shot_ids;
   if (a.prompt_overrides && Object.keys(a.prompt_overrides).length) o.prompt_overrides = a.prompt_overrides;
+  if (command === 'take' && a.take_id) o.take_id = String(a.take_id).slice(0, 12);
   return o;
 }
 

@@ -776,6 +776,12 @@
           }
         }
       }
+    },
+    "entry_type": {
+      "$ref": "#/$defs/entry_type"
+    },
+    "timing_mode": {
+      "$ref": "#/$defs/timing_mode"
     }
   },
   "allOf": [
@@ -905,7 +911,7 @@
             "B-ROLL",
             "DIALOGUE"
           ],
-          "description": "VOCAL = ช็อตร้องลิปซิงก์ ใส่ <Audio 1>, B-ROLL = ภาพประกอบ ไม่ใส่เสียงร้อง, DIALOGUE = ละครมีบทพูด ใส่ <Audio 1> เป็นเสียงพากย์ของช็อต"
+          "description": "VOCAL = ช็อตร้องลิปซิงก์ ใส่ <Audio 1>, B-ROLL = ภาพประกอบ ไม่ใส่เสียงร้อง, DIALOGUE = ละครมีบทพูด ใส่ <Audio 1> เป็นเสียงพากย์ของช็อต (DIALOGUE + shot_type NATIVE_DIALOGUE = ไม่ใส่ <Audio 1> ให้ H3 พูดเองจากบทในเครื่องหมายคำพูด)"
         },
         "start_frame": {
           "type": "integer",
@@ -1247,6 +1253,27 @@
           ],
           "maxLength": 200,
           "description": "ข้อความซับของช็อต (null = ใช้ lyrics / dialogue.line)"
+        },
+        "shot_type": {
+          "$ref": "#/$defs/shot_type"
+        },
+        "trim_head_s": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 3,
+          "description": "ตัดความเงียบหัวไฟล์เสียงพากย์ของช็อตนี้ (วินาที) ก่อนวางบนเส้นเวลา ใช้กับ timing_mode = speech_driven (null = ไม่ตัด / ให้ auto_trim_silence ตัดเอง)"
+        },
+        "trim_tail_s": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 3,
+          "description": "ตัดความเงียบท้ายไฟล์เสียงพากย์ของช็อตนี้ (วินาที) ก่อนวางบนเส้นเวลา ใช้กับ timing_mode = speech_driven (null = ไม่ตัด / ให้ auto_trim_silence ตัดเอง)"
         }
       },
       "allOf": [
@@ -1309,6 +1336,16 @@
               "label": {
                 "const": "DIALOGUE"
               }
+            },
+            "not": {
+              "properties": {
+                "shot_type": {
+                  "const": "NATIVE_DIALOGUE"
+                }
+              },
+              "required": [
+                "shot_type"
+              ]
             }
           },
           "then": {
@@ -1331,8 +1368,113 @@
               }
             }
           }
+        },
+        {
+          "if": {
+            "properties": {
+              "shot_type": {
+                "const": "NATIVE_DIALOGUE"
+              }
+            },
+            "required": [
+              "shot_type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "label": {
+                "const": "DIALOGUE"
+              },
+              "audio_ref": {
+                "const": null
+              },
+              "dialogue": {
+                "type": "object"
+              },
+              "prompt_en": {
+                "allOf": [
+                  {
+                    "not": {
+                      "pattern": "<Audio 1>"
+                    }
+                  },
+                  {
+                    "pattern": "\"[^\"]{2,}\""
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "shot_type": {
+                "const": "B_ROLL"
+              }
+            },
+            "required": [
+              "shot_type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "label": {
+                "const": "B-ROLL"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "shot_type": {
+                "const": "VOCAL_SYNC"
+              }
+            },
+            "required": [
+              "shot_type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "label": {
+                "enum": [
+                  "VOCAL",
+                  "DIALOGUE"
+                ]
+              }
+            }
+          }
         }
       ]
+    },
+    "entry_type": {
+      "type": "string",
+      "enum": [
+        "song_first",
+        "script_first",
+        "asset_first"
+      ],
+      "description": "จุดเริ่มงานของโปรเจกต์: song_first = เริ่มจากไฟล์เพลง (หั่นเสียงก่อนเขียนบท), script_first = เริ่มจากบท/ไอเดีย (Claude Desktop) ไม่ต้องมีเพลงตั้งต้น, asset_first = เริ่มจากภาพตัวละคร/ฉากหรือเสียงที่มีอยู่แล้ว (ค่าเริ่มต้น: mv = song_first, มีภาพอ้างอิงแต่ไม่มีเสียง = asset_first, อื่น ๆ = script_first)"
+    },
+    "timing_mode": {
+      "type": "string",
+      "enum": [
+        "beat_grid",
+        "speech_driven",
+        "free_pacing"
+      ],
+      "description": "วิธีวางเวลาช็อต: beat_grid = ล็อกเฟรมตามจังหวะเพลง (17k+5 บนกริดเพลงมาสเตอร์), speech_driven = ยึดความยาวบทพูด (NUC วางเสียงพากย์ตาม start_frame รองรับ trim_head_s / trim_tail_s และ auto_trim_silence), free_pacing = ไม่ผูกเสียง ใช้ความยาว 17k+5 ตามที่บทกำหนด (ค่าเริ่มต้น: mv = beat_grid, drama = speech_driven, short = free_pacing)"
+    },
+    "shot_type": {
+      "type": "string",
+      "enum": [
+        "VOCAL_SYNC",
+        "NATIVE_DIALOGUE",
+        "B_ROLL"
+      ],
+      "description": "ชนิดช็อต (ผสมกันได้ในโปรเจกต์เดียว): VOCAL_SYNC = ลิปซิงก์กับ <Audio 1> จาก Vocal Stem หรือเสียงพากย์ ElevenLabs, NATIVE_DIALOGUE = ให้ MiniMax H3 เจนเสียงพูดเองจากข้อความในเครื่องหมายคำพูดใน prompt (ไม่มี <Audio 1>), B_ROLL = ภาพไม่มีเสียงพูด NUC วางดนตรี/เสียงประกอบรวมให้ (ค่าเริ่มต้นตาม label: VOCAL/DIALOGUE = VOCAL_SYNC, B-ROLL = B_ROLL)"
     }
   }
 }

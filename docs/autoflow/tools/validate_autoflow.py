@@ -60,6 +60,8 @@ ALLOWED_TRANSITIONS = {
     ("upscaling", "failed"),
     ("failed", "pending_draft"),            # สั่ง retry เอง
     ("failed", "pending_upscale"),
+    ("pending_draft", "review"),            # select_take: เลือกเทคเก่ากลับมาใช้
+    ("failed", "review"),                   # select_take
 }
 TAG_RE = re.compile(r"<Picture ([1-9])>")
 _validators: dict[str, Draft202012Validator] = {}
@@ -121,6 +123,18 @@ def render_frames_for(trim: int) -> int:
 
 def f2s(frames: int) -> float:
     return round(frames / FPS, 3)
+
+
+def shot_type_of(s: dict) -> str:
+    """shot_type ของช็อต (ไฟล์เก่าที่ไม่มีฟิลด์นี้ อนุมานจาก label)"""
+    st = s.get("shot_type")
+    if st:
+        return st
+    return "B_ROLL" if s.get("label") == "B-ROLL" else "VOCAL_SYNC"
+
+
+def default_timing_mode(mode: str) -> str:
+    return {"mv": "beat_grid", "drama": "speech_driven"}.get(mode, "free_pacing")
 
 
 def check_frame_grid(items: list, where: str, rep: "Report", name: str) -> None:
@@ -218,7 +232,7 @@ def check_storyboard(sb: dict, where: str, rep: Report) -> None:
         cm = s.get("camera_movement")
         if cm and cm.lower() in s["prompt_en"].lower():
             rep.warn(w, "camera_movement ซ้ำอยู่ใน prompt_en (แยกฟิลด์แล้ว ระบบต่อท้ายให้เอง)")
-        if s["label"] in ("VOCAL", "DIALOGUE") and lb and '"' not in s["prompt_en"]:
+        if shot_type_of(s) == "VOCAL_SYNC" and lb and '"' not in s["prompt_en"]:
             rep.warn(w, "ช็อตลิปซิงก์ควรใส่เนื้อร้อง/บทพูดในเครื่องหมายคำพูดใน prompt_en")
         po = s.get("prompt_override")
         if po:
@@ -226,6 +240,18 @@ def check_storyboard(sb: dict, where: str, rep: Report) -> None:
             for slot in ("1", "2", "3"):
                 if (s["refs"][f"picture_{slot}"] is not None) != (slot in used_o):
                     rep.err(w, f"prompt_override ใช้แท็ก <Picture {slot}> ไม่ตรงกับ refs")
+    # entry_type / timing_mode / shot_type (v1.3 ไม่บังคับ)
+    tm = sb.get("timing_mode") or default_timing_mode(sb["mode"])
+    if tm == "beat_grid" and sb["audio"]["source"] != "master_song":
+        rep.err(where, "timing_mode = beat_grid ต้องมีเพลงมาสเตอร์ (audio.source = master_song)")
+    if sb.get("entry_type") == "song_first" and sb["audio"]["source"] != "master_song":
+        rep.warn(where, "entry_type = song_first แต่ audio.source ไม่ใช่ master_song")
+    for s in shots:
+        w = f"{where} {s['shot_id']}"
+        if (s.get("trim_head_s") or s.get("trim_tail_s")) and tm != "speech_driven":
+            rep.warn(w, "trim_head_s / trim_tail_s ใช้ได้เฉพาะ timing_mode = speech_driven (จะถูกข้าม)")
+        if shot_type_of(s) == "VOCAL_SYNC" and tm == "free_pacing" and sb["audio"]["source"] == "none":
+            rep.err(w, "ช็อต VOCAL_SYNC ต้องมีเสียง (<Audio 1>) แต่โปรเจกต์ไม่มีแหล่งเสียง ให้ใช้ NATIVE_DIALOGUE หรือ B_ROLL")
     # references / characters
     refs = {r["ref_id"]: r for r in sb["references"]}
     if len(refs) != len(sb["references"]):
@@ -370,10 +396,30 @@ def check_manifest(m: dict, where: str, rep: Report) -> None:
             rep.err(w, f"ตัวร่างมี {dr['probe']['frames']} เฟรม ไม่ตรง render_frames {s['timing']['render_frames']}")
         if dr["attempt"] > dr["max_attempts"]:
             rep.err(w, "attempt เกิน max_attempts")
+        takes = s.get("takes") or []
+        sel_id = s.get("selected_take_id")
+        sel = next((tk for tk in takes if tk["take_id"] == sel_id), None)
+        if sel_id and not sel:
+            rep.err(w, f"selected_take_id {sel_id} ไม่มีใน takes")
+        take_ids = [tk["take_id"] for tk in takes]
+        if len(set(take_ids)) != len(take_ids):
+            rep.err(w, "takes มี take_id ซ้ำ")
+        for tk in takes:
+            exp_t = f"04_Chunks/drafts_480p/{s['shot_id']}_a{tk['attempt']}_{size}.mp4"
+            if tk["take_id"] != f"{s['shot_id']}_a{tk['attempt']}" or tk["file_path"] != exp_t:
+                rep.err(w, f"เทค {tk['take_id']} ต้องชื่อ {s['shot_id']}_a{tk['attempt']} และไฟล์ {exp_t}")
+            if tk["attempt"] > dr["attempt"]:
+                rep.err(w, f"เทค {tk['take_id']} มี attempt มากกว่า draft.attempt")
         if dr["path"]:
-            exp = f"04_Chunks/drafts_480p/{s['shot_id']}_a{dr['attempt']}_{size}.mp4"
-            if dr["path"] != exp:
-                rep.err(w, f"draft.path ควรเป็น {exp}")
+            if sel:
+                if dr["path"] != sel["file_path"]:
+                    rep.err(w, f"draft.path ต้องชี้ไฟล์ของเทคที่เลือก ({sel['file_path']})")
+            else:
+                exp = f"04_Chunks/drafts_480p/{s['shot_id']}_a{dr['attempt']}_{size}.mp4"
+                if dr["path"] != exp:
+                    rep.err(w, f"draft.path ควรเป็น {exp}")
+        if s["status"] in ("review", "pending_upscale", "upscaling", "done") and takes and not sel:
+            rep.err(w, "ช็อตที่ผ่านตัวร่างแล้วต้องมี selected_take_id")
         if dr["probe"] and (dr["probe"]["width"], dr["probe"]["height"]) != (d["width"], d["height"]):
             rep.err(w, f"ขนาดตัวร่างจริง {dr['probe']['width']}x{dr['probe']['height']} ไม่ตรง {size}")
         if dr["seed"] is not None and dr["seed"] in dr["seed_history"]:
@@ -398,8 +444,9 @@ def check_manifest(m: dict, where: str, rep: Report) -> None:
                 if u["path"] != exp:
                     rep.err(w, f"upscale.path ควรเป็น {exp} (Smart Output Naming)")
         if s["status"] in ("pending_upscale", "upscaling", "done") and up["recipe"] != "none":
-            if s["status"] != "pending_upscale" and u["source_draft_attempt"] != dr["attempt"]:
-                rep.err(w, "upscale.source_draft_attempt ต้องเท่ากับ draft.attempt ที่ผ่าน Gate 3")
+            want = sel["attempt"] if sel else dr["attempt"]
+            if s["status"] != "pending_upscale" and u["source_draft_attempt"] != want:
+                rep.err(w, "upscale.source_draft_attempt ต้องเท่ากับ attempt ของเทคที่เลือกตอนผ่าน Gate 3")
         rv = s["review"]
         if rv["grid_page"] is not None and (rv["grid_page"], rv["grid_cell"]) != (math.ceil(n / 9), (n - 1) % 9 + 1):
             rep.err(w, f"ตำแหน่งในตาราง 3x3 ต้องเป็นหน้า {math.ceil(n / 9)} ช่อง {(n - 1) % 9 + 1}")
@@ -432,8 +479,9 @@ def check_manifest(m: dict, where: str, rep: Report) -> None:
         rep.err(where, f"stage {m['stage']} ต้องมี shots แล้ว")
     if m["stage"] in order[1:] and any(r["status"] != "ready" for r in m["references"]):
         rep.warn(where, "ผ่าน Gate 2 แล้วแต่ยังมีภาพอ้างอิงที่ไม่ ready")
-    if m["mode"] == "drama" and m["settings"]["voice"] is None:
-        rep.err(where, "โหมด drama ต้องตั้งค่า settings.voice")
+    tm_m = m["settings"].get("timing_mode") or default_timing_mode(m["mode"])
+    if tm_m == "speech_driven" and m["settings"]["voice"] is None:
+        rep.err(where, "timing_mode = speech_driven (ละครเสียงพากย์) ต้องตั้งค่า settings.voice")
     if m["final"]["status"] == "delivered" and not m["final"]["share_url"]:
         rep.err(where, "ส่งมอบแล้วต้องมี final.share_url")
 
@@ -470,6 +518,9 @@ def check_manifest_project(m: dict, proj_dir: str, rep: Report) -> None:
             rep.err(where, "storyboard.project_id ไม่ตรง")
         if sb["mode"] != m["mode"] or sb["aspect"] != m["settings"]["aspect"]:
             rep.err(where, "mode/aspect ของ storyboard ไม่ตรงกับ manifest")
+        for fld in ("entry_type", "timing_mode"):
+            if sb.get(fld) and m["settings"].get(fld) and sb[fld] != m["settings"][fld]:
+                rep.err(where, f"{fld} ของ storyboard ({sb[fld]}) ไม่ตรงกับ manifest.settings ({m['settings'][fld]})")
         if m["shots"]:
             if [s["shot_id"] for s in m["shots"]] != [s["shot_id"] for s in sb["shots"]]:
                 rep.err(where, "รายการช็อตใน manifest ไม่ตรงกับ storyboard")
@@ -477,6 +528,8 @@ def check_manifest_project(m: dict, proj_dir: str, rep: Report) -> None:
                 for ms, ss in zip(m["shots"], sb["shots"]):
                     if ms["label"] != ss["label"]:
                         rep.err(where, f"{ms['shot_id']} label ไม่ตรงกับ storyboard")
+                    if shot_type_of(ms) != shot_type_of(ss):
+                        rep.err(where, f"{ms['shot_id']} shot_type ไม่ตรงกับ storyboard")
                     t = ms["timing"]
                     if (t["start_frame"], t["trim_frames"], t["render_frames"]) != (
                             ss["start_frame"], ss["trim_frames"], ss["render_frames"]):

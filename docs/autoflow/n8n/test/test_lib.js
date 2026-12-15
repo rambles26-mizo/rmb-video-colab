@@ -95,9 +95,19 @@ ok(!errs.length, 'manifest ใหม่ผ่าน schema', errs);
 ok(nm.settings.upscale.target_width === 1728 && nm.settings.draft.width === 864 && nm.settings.draft.free_vram_after_each_shot === true, 'ตัวร่าง 864x480 + ล้าง VRAM ทุกช็อต, FlashVSR -> 1728x960');
 const tk2 = JSON.parse(JSON.stringify(tk));
 Object.assign(tk2.request, { mode: 'drama', aspect: '9:16', upscale_recipe: 'seedvr2_flashvsr' });
+delete tk2.request.entry_type; delete tk2.request.timing_mode;   // ใบงานละครทั่วไป: ใช้ค่าเริ่มต้นตาม mode
 const nm2 = rmb.newManifest(tk2, '20261220_Drama');
 errs = validate(nm2, 'manifest_drama.json');
 ok(!errs.length && nm2.settings.draft.width === 480 && nm2.settings.upscale.target_height === 2592 && nm2.settings.voice.output_format === 'pcm_48000', 'manifest ละคร 9:16 2K ผ่าน schema', errs);
+ok(nm.settings.entry_type === 'song_first' && nm.settings.timing_mode === 'beat_grid' && nm2.settings.timing_mode === 'speech_driven' && rmb.newManifest(Object.assign({}, tk2, { files: [] }), '20261220_Drama2').settings.entry_type === 'script_first',
+   'entry_type / timing_mode: จากใบงาน (RMB Music) หรือค่าเริ่มต้นตาม mode (ละคร = script_first + speech_driven)');
+const tk3 = JSON.parse(JSON.stringify(tk2));
+Object.assign(tk3.request, { timing_mode: 'free_pacing' });
+const nm3 = rmb.newManifest(tk3, '20261220_Native');
+ok(nm3.settings.audio_source === 'ai_generated' && nm3.settings.voice === null && !validate(nm3, 'manifest_native.json').length,
+   'ละคร free_pacing (H3 พูดเอง ไม่มีเสียงพากย์): audio_source ai_generated ไม่ต้องตั้ง voice');
+const P2 = rmb.parseText('เทค 4 2');
+ok(P2.command === 'take' && P2.args.shot_ids[0] === 'S04' && P2.args.take_id === 'S04_a2', 'LINE "เทค 4 2" = สลับไปใช้เทค S04_a2');
 
 // ------------------------------------------------------------------ assembleStoryboard (mv จาก audio_map ตัวอย่าง)
 const PRJ = path.join(AF, 'examples', 'Projects', '20261215_RainyBangkok');

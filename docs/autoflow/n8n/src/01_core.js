@@ -59,7 +59,8 @@ function cfg() {
     cuLow: Number(env('RMB_CU_LOW_THRESHOLD', '20')),
     gateRemindHours: Number(env('RMB_GATE_REMIND_HOURS', '24')),
     driveRootUrl: env('RMB_DRIVE_ROOT_URL', ''),
-    subtitlesDefault: env('RMB_DEFAULT_SUBTITLES', 'false') === 'true'
+    subtitlesDefault: env('RMB_DEFAULT_SUBTITLES', 'false') === 'true',
+    autoTrimSilence: env('RMB_AUTO_TRIM_SILENCE', 'false') === 'true'
   };
 }
 
@@ -89,6 +90,35 @@ function renderFramesFor(trim) {
 }
 function clamp(x, lo, hi) { return Math.min(hi, Math.max(lo, x)); }
 function cut(s, n) { s = String(s == null ? '' : s); return s.length > n ? s.slice(0, n - 1) + '…' : s; }
+// ----- จุดเริ่มงาน / วิธีวางเวลา / ชนิดช็อต (v1.3 ทุกฟิลด์ไม่บังคับ มีค่าเริ่มต้นจาก mode)
+const ENTRY_TYPES = ['song_first', 'script_first', 'asset_first'];
+const TIMING_MODES = ['beat_grid', 'speech_driven', 'free_pacing'];
+const SHOT_TYPES = ['VOCAL_SYNC', 'NATIVE_DIALOGUE', 'B_ROLL'];
+function defaultTimingMode(mode) { return mode === 'mv' ? 'beat_grid' : mode === 'drama' ? 'speech_driven' : 'free_pacing'; }
+function timingMode(m) {
+  const t = m && m.settings && m.settings.timing_mode;
+  return TIMING_MODES.includes(t) ? t : defaultTimingMode(m && m.mode);
+}
+function entryType(m) {
+  const e = m && m.settings && m.settings.entry_type;
+  return ENTRY_TYPES.includes(e) ? e : (m && m.mode === 'mv' ? 'song_first' : 'script_first');
+}
+/** shot_type ของช็อต (ไม่มีฟิลด์ = อนุมานจาก label) */
+function shotType(s) {
+  if (s && SHOT_TYPES.includes(s.shot_type)) return s.shot_type;
+  return s && s.label === 'B-ROLL' ? 'B_ROLL' : 'VOCAL_SYNC';
+}
+/** ค่าเริ่มต้นจากใบงาน: entry_type / timing_mode ที่ส่งมา หรือเดาจาก mode และไฟล์แนบ */
+function flowFromTicket(ticket) {
+  const r = (ticket && ticket.request) || {};
+  const mode = r.mode || 'short';
+  const roles = ((ticket && ticket.files) || []).map(f => f.role);
+  const hasSong = roles.includes('master_audio');
+  const hasAsset = roles.some(x => /^ref_|source_image|voice_audio/.test(x));
+  const entry = ENTRY_TYPES.includes(r.entry_type) ? r.entry_type : (mode === 'mv' || hasSong ? 'song_first' : hasAsset ? 'asset_first' : 'script_first');
+  const timing = TIMING_MODES.includes(r.timing_mode) ? r.timing_mode : defaultTimingMode(mode);
+  return { entry_type: entry, timing_mode: timing };
+}
 function shotNo(sid) { return parseInt(String(sid).slice(1), 10); }
 function sid(n) { return 'S' + pad(n); }
 function projectName(pid) { return String(pid).split('_').slice(1).join('_'); }

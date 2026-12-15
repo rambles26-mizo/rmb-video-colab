@@ -234,7 +234,7 @@ const HELP_TH = [
   'Gate (กดปุ่มบนการ์ดได้เลย หรือพิมพ์)',
   '1 บท: ok_sb / แก้บท ข้อความ',
   '2 ภาพอ้างอิง: ok_ref / เจนใหม่ char|obj|loc|ref_id ข้อความ',
-  '3 ตัวร่าง: retry 4, 12 [ข้อความ] / upscale [1080p|2k|seedvr2|none]',
+  '3 ตัวร่าง: retry 4, 12 [ข้อความ] / เทค 4 1 (กลับไปใช้เทคเก่า) / upscale [1080p|2k|seedvr2|none]',
   '4 ตัวเต็ม: ok_final / reassemble',
   '',
   'อื่น ๆ: สถานะ · pause · resume · cancel #ชื่องาน',
