@@ -2,13 +2,13 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/rambles26-mizo/rmb-video-colab/docs/autoflow/schemas/storyboard.schema.json",
   "title": "RMB AutoFlow · storyboard.json",
-  "description": "บทและรายการช็อตของ 1 โปรเจกต์ อยู่ที่ /RMB_AutoFlow/Projects/{project_id}/02_Storyboard/storyboard.json เขียนโดย Claude Desktop (Showrunner ผ่าน Filesystem MCP) หรือ Gemini ใน n8n (งานด่วนจาก LINE) 1 ช็อต = ตัวร่าง 6 วินาที ใช้แท็ก <Picture 1> (Character), <Picture 2> (Object), <Picture 3> (Location), <Audio 1> (ท่อนเสียงของช็อต) ตามหน้า Studio เดิม",
+  "description": "บทและรายการช็อตของ 1 โปรเจกต์ อยู่ที่ /RMB_AutoFlow/Projects/{project_id}/02_Storyboard/storyboard.json เขียนโดย Claude Desktop (Showrunner ผ่าน Filesystem MCP) หรือ Gemini ใน n8n (งานด่วนจาก LINE) 1 ช็อต = ตัวร่างประมาณ 6 วินาที (ความยาวจริงตาม trim_frames บนกริดเฟรม 24 fps และเรนเดอร์ render_frames = 17k+5) ใช้แท็ก <Picture 1> (Character), <Picture 2> (Object), <Picture 3> (Location), <Audio 1> (ท่อนเสียงของช็อต) ตามหน้า Studio เดิม",
   "type": "object",
   "additionalProperties": false,
   "required": [
     "schema",
     "project_id",
-    "revision",
+    "rev",
     "status",
     "author",
     "created_at",
@@ -36,19 +36,28 @@
       "type": "string",
       "pattern": "^[0-9]{8}_[A-Za-z0-9][A-Za-z0-9_-]{0,47}$"
     },
-    "revision": {
+    "rev": {
       "type": "integer",
       "minimum": 1,
-      "description": "เพิ่มขึ้น 1 ทุกครั้งที่แก้บท (รวมรอบ edit_sb) manifest.files.storyboard.approved_revision ชี้ revision ที่ผ่าน Gate 1"
+      "description": "เพิ่มขึ้น 1 ทุกครั้งที่แก้บท (รวมรอบ edit_sb) manifest.files.storyboard.approved_rev ชี้ rev ที่ผ่าน Gate 1"
     },
     "status": {
       "type": "string",
-      "enum": ["draft", "ready_for_review", "approved", "superseded"],
+      "enum": [
+        "draft",
+        "ready_for_review",
+        "approved",
+        "superseded"
+      ],
       "description": "draft = กำลังเขียน, ready_for_review = ผู้เขียนเขียนเสร็จ รอ n8n ส่ง Gate 1, approved = ผู้ใช้ตอบ ok_sb แล้ว (n8n เป็นคนตั้งค่านี้เท่านั้น), superseded = ถูกแทนด้วยบทใหม่"
     },
     "author": {
       "type": "string",
-      "enum": ["claude_desktop", "gemini", "user_manual"]
+      "enum": [
+        "claude_desktop",
+        "gemini",
+        "user_manual"
+      ]
     },
     "created_at": {
       "$ref": "#/$defs/datetime"
@@ -58,16 +67,27 @@
     },
     "mode": {
       "type": "string",
-      "enum": ["mv", "drama", "short"]
+      "enum": [
+        "mv",
+        "drama",
+        "short"
+      ]
     },
     "aspect": {
       "type": "string",
-      "enum": ["16:9", "9:16"]
+      "enum": [
+        "16:9",
+        "9:16"
+      ]
     },
     "language": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["prompts", "dialogue", "notes"],
+      "required": [
+        "prompts",
+        "dialogue",
+        "notes"
+      ],
       "properties": {
         "prompts": {
           "const": "en",
@@ -75,7 +95,11 @@
         },
         "dialogue": {
           "type": "string",
-          "enum": ["th", "en", "none"],
+          "enum": [
+            "th",
+            "en",
+            "none"
+          ],
           "description": "ภาษาของบทพูด/เนื้อเพลง"
         },
         "notes": {
@@ -104,7 +128,15 @@
     "style": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["visual_style_en", "palette", "lighting_en", "camera_language_en", "era_setting_en", "music_genre", "avoid_en"],
+      "required": [
+        "visual_style_en",
+        "palette",
+        "lighting_en",
+        "camera_language_en",
+        "era_setting_en",
+        "music_genre",
+        "avoid_en"
+      ],
       "description": "ไบเบิลภาพรวม ใช้ประโยคเดียวกันขึ้นต้นทุก prompt เพื่อความต่อเนื่อง",
       "properties": {
         "visual_style_en": {
@@ -135,7 +167,10 @@
           "maxLength": 200
         },
         "music_genre": {
-          "type": ["string", "null"],
+          "type": [
+            "string",
+            "null"
+          ],
           "maxLength": 80
         },
         "avoid_en": {
@@ -152,11 +187,22 @@
     "audio": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["source", "audio_map_path", "audio_map_revision", "master_duration_s", "bpm"],
+      "required": [
+        "source",
+        "audio_map_path",
+        "audio_map_rev",
+        "master_duration_s",
+        "bpm"
+      ],
       "properties": {
         "source": {
           "type": "string",
-          "enum": ["master_song", "voiceover_tts", "ai_generated", "none"]
+          "enum": [
+            "master_song",
+            "voiceover_tts",
+            "ai_generated",
+            "none"
+          ]
         },
         "audio_map_path": {
           "description": "02_Storyboard/audio_map.json (mv ต้องมีก่อนเขียนบท; drama จะมีหลังสร้างเสียงพากย์)",
@@ -169,20 +215,29 @@
             }
           ]
         },
-        "audio_map_revision": {
-          "type": ["integer", "null"],
-          "minimum": 1,
-          "description": "revision ของ audio_map ที่ใช้อ้างอิงตอนเขียนบท (ถ้า audio_map เปลี่ยน ต้องตรวจเวลาช็อตใหม่)"
-        },
         "master_duration_s": {
-          "type": ["number", "null"],
+          "type": [
+            "number",
+            "null"
+          ],
           "exclusiveMinimum": 0,
           "maximum": 330
         },
         "bpm": {
-          "type": ["number", "null"],
+          "type": [
+            "number",
+            "null"
+          ],
           "minimum": 30,
           "maximum": 260
+        },
+        "audio_map_rev": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "description": "rev ของ audio_map ที่ใช้อ้างอิงตอนเขียนบท"
         }
       },
       "allOf": [
@@ -199,11 +254,11 @@
               "audio_map_path": {
                 "const": "02_Storyboard/audio_map.json"
               },
-              "audio_map_revision": {
-                "type": "integer"
-              },
               "master_duration_s": {
                 "type": "number"
+              },
+              "audio_map_rev": {
+                "type": "integer"
               }
             }
           }
@@ -217,7 +272,15 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["ref_id", "name", "role_th", "look_en", "wardrobe_en", "personality_th", "voice"],
+        "required": [
+          "ref_id",
+          "name",
+          "role_th",
+          "look_en",
+          "wardrobe_en",
+          "personality_th",
+          "voice"
+        ],
         "properties": {
           "ref_id": {
             "type": "string",
@@ -256,7 +319,12 @@
               {
                 "type": "object",
                 "additionalProperties": false,
-                "required": ["voice_id", "style_th", "stability", "similarity_boost"],
+                "required": [
+                  "voice_id",
+                  "style_th",
+                  "stability",
+                  "similarity_boost"
+                ],
                 "properties": {
                   "voice_id": {
                     "type": "string",
@@ -291,7 +359,15 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["ref_id", "box", "tag", "file", "required", "description_th", "ideogram_prompt_en"],
+        "required": [
+          "ref_id",
+          "box",
+          "tag",
+          "file",
+          "required",
+          "description_th",
+          "ideogram_prompt_en"
+        ],
         "properties": {
           "ref_id": {
             "type": "string",
@@ -299,11 +375,19 @@
           },
           "box": {
             "type": "string",
-            "enum": ["Character", "Object", "Location"]
+            "enum": [
+              "Character",
+              "Object",
+              "Location"
+            ]
           },
           "tag": {
             "type": "string",
-            "enum": ["<Picture 1>", "<Picture 2>", "<Picture 3>"]
+            "enum": [
+              "<Picture 1>",
+              "<Picture 2>",
+              "<Picture 3>"
+            ]
           },
           "file": {
             "type": "string",
@@ -402,7 +486,15 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["section_id", "type", "label_th", "start_s", "end_s", "shot_ids", "intent_th"],
+        "required": [
+          "section_id",
+          "type",
+          "label_th",
+          "start_s",
+          "end_s",
+          "shot_ids",
+          "intent_th"
+        ],
         "properties": {
           "section_id": {
             "type": "string",
@@ -410,7 +502,22 @@
           },
           "type": {
             "type": "string",
-            "enum": ["intro", "verse", "pre_chorus", "chorus", "bridge", "instrumental", "outro", "interlude", "act1", "act2", "act3", "hook", "body", "cta"]
+            "enum": [
+              "intro",
+              "verse",
+              "pre_chorus",
+              "chorus",
+              "bridge",
+              "instrumental",
+              "outro",
+              "interlude",
+              "act1",
+              "act2",
+              "act3",
+              "hook",
+              "body",
+              "cta"
+            ]
           },
           "label_th": {
             "type": "string",
@@ -443,7 +550,7 @@
       "type": "array",
       "minItems": 1,
       "maxItems": 60,
-      "description": "รายการช็อตเรียงตามเวลา ช็อตละ 1 ตัวร่าง 6 วินาที (2-5 นาที = 20-50 ช็อต)",
+      "description": "รายการช็อตเรียงตามเวลา ช็อตละประมาณ 6 วินาทีบนกริดเฟรม 17k+5 (2-5 นาที = 20-50 ช็อต)",
       "items": {
         "$ref": "#/$defs/shot"
       }
@@ -457,18 +564,24 @@
         {
           "type": "object",
           "additionalProperties": false,
-          "required": ["checked_at", "checked_by", "storyboard_revision", "score", "summary_th", "issues"],
+          "required": [
+            "checked_at",
+            "checked_by",
+            "storyboard_rev",
+            "score",
+            "summary_th",
+            "issues"
+          ],
           "properties": {
             "checked_at": {
               "$ref": "#/$defs/datetime"
             },
             "checked_by": {
               "type": "string",
-              "enum": ["claude_desktop", "gemini"]
-            },
-            "storyboard_revision": {
-              "type": "integer",
-              "minimum": 1
+              "enum": [
+                "claude_desktop",
+                "gemini"
+              ]
             },
             "score": {
               "type": "integer",
@@ -486,7 +599,14 @@
               "items": {
                 "type": "object",
                 "additionalProperties": false,
-                "required": ["shot_ids", "category", "severity", "issue_th", "fix_th", "resolved"],
+                "required": [
+                  "shot_ids",
+                  "category",
+                  "severity",
+                  "issue_th",
+                  "fix_th",
+                  "resolved"
+                ],
                 "properties": {
                   "shot_ids": {
                     "type": "array",
@@ -496,11 +616,30 @@
                   },
                   "category": {
                     "type": "string",
-                    "enum": ["wardrobe", "props", "location", "time_of_day", "weather", "screen_direction", "character_look", "lip_sync", "timing", "story_logic", "prompt_tag", "safety", "other"]
+                    "enum": [
+                      "wardrobe",
+                      "props",
+                      "location",
+                      "time_of_day",
+                      "weather",
+                      "screen_direction",
+                      "character_look",
+                      "lip_sync",
+                      "timing",
+                      "story_logic",
+                      "prompt_tag",
+                      "safety",
+                      "other"
+                    ]
                   },
                   "severity": {
                     "type": "string",
-                    "enum": ["info", "minor", "major", "blocker"]
+                    "enum": [
+                      "info",
+                      "minor",
+                      "major",
+                      "blocker"
+                    ]
                   },
                   "issue_th": {
                     "type": "string",
@@ -515,6 +654,10 @@
                   }
                 }
               }
+            },
+            "storyboard_rev": {
+              "type": "integer",
+              "minimum": 1
             }
           }
         }
@@ -528,9 +671,16 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["revision", "at", "by", "request_th", "summary_th", "changed_shot_ids"],
+        "required": [
+          "rev",
+          "at",
+          "by",
+          "request_th",
+          "summary_th",
+          "changed_shot_ids"
+        ],
         "properties": {
-          "revision": {
+          "rev": {
             "type": "integer",
             "minimum": 1
           },
@@ -539,10 +689,18 @@
           },
           "by": {
             "type": "string",
-            "enum": ["claude_desktop", "gemini", "user_manual", "n8n"]
+            "enum": [
+              "claude_desktop",
+              "gemini",
+              "user_manual",
+              "n8n"
+            ]
           },
           "request_th": {
-            "type": ["string", "null"],
+            "type": [
+              "string",
+              "null"
+            ],
             "maxLength": 2000,
             "description": "คำสั่งของผู้ใช้ที่ทำให้เกิดการแก้ (null สำหรับ revision แรก)"
           },
@@ -565,7 +723,10 @@
       "if": {
         "properties": {
           "status": {
-            "enum": ["ready_for_review", "approved"]
+            "enum": [
+              "ready_for_review",
+              "approved"
+            ]
           }
         }
       },
@@ -647,10 +808,12 @@
         "index",
         "section_id",
         "label",
+        "start_frame",
+        "trim_frames",
+        "render_frames",
         "start_s",
         "end_s",
         "duration_s",
-        "render_seconds",
         "lyrics",
         "dialogue",
         "refs",
@@ -677,29 +840,56 @@
         },
         "label": {
           "type": "string",
-          "enum": ["VOCAL", "B-ROLL", "DIALOGUE"],
+          "enum": [
+            "VOCAL",
+            "B-ROLL",
+            "DIALOGUE"
+          ],
           "description": "VOCAL = ช็อตร้องลิปซิงก์ ใส่ <Audio 1>, B-ROLL = ภาพประกอบ ไม่ใส่เสียงร้อง, DIALOGUE = ละครมีบทพูด ใส่ <Audio 1> เป็นเสียงพากย์ของช็อต"
+        },
+        "start_frame": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 7920,
+          "description": "เฟรมเริ่มของช็อตบนเส้นเวลาเสียงมาสเตอร์ (24 fps) start_s = start_frame / 24"
+        },
+        "trim_frames": {
+          "type": "integer",
+          "minimum": 24,
+          "maximum": 175,
+          "description": "จำนวนเฟรมที่ใช้จริงในไฟล์ตัวเต็ม (= ความยาวท่อนเสียง x 24) NUC ตัดคลิปด้วยเลขเฟรมนี้ ปกติ 120-175 (5.0-7.29 วินาที) เป้าหมาย 144 (6.0 วินาที) ท่อนสุดท้ายสั้นได้ถึง 24"
+        },
+        "render_frames": {
+          "type": "integer",
+          "enum": [
+            124,
+            141,
+            158,
+            175
+          ],
+          "description": "จำนวนเฟรมที่ H3 เรนเดอร์จริง ตามกฎ 17k+5 ที่ 24 fps (k = 7, 8, 9, 10) = ค่า 17k+5 ที่เล็กที่สุดที่ >= trim_frames และไม่ต่ำกว่า 124"
         },
         "start_s": {
           "type": "number",
           "minimum": 0,
-          "description": "เวลาเริ่มบนเสียงมาสเตอร์ (ต้องตรงกับ audio_map.chunks)"
+          "description": "เวลาเริ่มบนเสียงมาสเตอร์ = start_frame / 24 (ทศนิยม 3 ตำแหน่ง ต้องตรง audio_map.chunks)"
         },
         "end_s": {
           "type": "number",
-          "exclusiveMinimum": 0
+          "exclusiveMinimum": 0,
+          "description": "= (start_frame + trim_frames) / 24"
         },
         "duration_s": {
           "type": "number",
           "minimum": 1.0,
-          "maximum": 6.5
-        },
-        "render_seconds": {
-          "const": 6,
-          "description": "ตัวร่างเรนเดอร์ 6 วินาทีเสมอ (158 เฟรม) แล้วตัดเหลือ duration_s ตอนต่อไฟล์"
+          "maximum": 7.292,
+          "description": "= trim_frames / 24"
         },
         "lyrics": {
-          "type": ["string", "null"],
+          "type": [
+            "string",
+            "null"
+          ],
           "maxLength": 400,
           "description": "เนื้อเพลงช่วงนี้ (mv) null ถ้าไม่มีเสียงร้อง"
         },
@@ -712,7 +902,12 @@
             {
               "type": "object",
               "additionalProperties": false,
-              "required": ["speaker_ref", "line", "delivery_th", "est_seconds"],
+              "required": [
+                "speaker_ref",
+                "line",
+                "delivery_th",
+                "est_seconds"
+              ],
               "properties": {
                 "speaker_ref": {
                   "type": "string",
@@ -732,7 +927,7 @@
                 "est_seconds": {
                   "type": "number",
                   "exclusiveMinimum": 0,
-                  "maximum": 6.5,
+                  "maximum": 7.292,
                   "description": "ความยาวพูดโดยประมาณ (ไทยประมาณ 4-5 พยางค์ต่อวินาที)"
                 }
               }
@@ -742,7 +937,11 @@
         "refs": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["picture_1", "picture_2", "picture_3"],
+          "required": [
+            "picture_1",
+            "picture_2",
+            "picture_3"
+          ],
           "description": "ref_id ที่ใส่ในแต่ละช่อง (null = ไม่ใช้ช่องนั้น) picture_1 ต้องเป็น char_, picture_2 ต้องเป็น obj_, picture_3 ต้องเป็น loc_",
           "properties": {
             "picture_1": {
@@ -781,8 +980,14 @@
           }
         },
         "audio_ref": {
-          "type": ["string", "null"],
-          "enum": ["<Audio 1>", null]
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "<Audio 1>",
+            null
+          ]
         },
         "prompt_en": {
           "type": "string",
@@ -799,41 +1004,114 @@
         "camera": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["shot_size", "movement", "angle", "lens_mm"],
+          "required": [
+            "shot_size",
+            "movement",
+            "angle",
+            "lens_mm"
+          ],
           "properties": {
             "shot_size": {
               "type": "string",
-              "enum": ["ECU", "CU", "MCU", "MS", "MLS", "LS", "ELS", "OTS", "POV", "INSERT"]
+              "enum": [
+                "ECU",
+                "CU",
+                "MCU",
+                "MS",
+                "MLS",
+                "LS",
+                "ELS",
+                "OTS",
+                "POV",
+                "INSERT"
+              ]
             },
             "movement": {
               "type": "string",
-              "enum": ["static", "push_in", "pull_out", "pan_left", "pan_right", "tilt_up", "tilt_down", "dolly_left", "dolly_right", "tracking", "orbit", "handheld", "crane_up", "crane_down", "whip_pan"]
+              "enum": [
+                "static",
+                "push_in",
+                "pull_out",
+                "pan_left",
+                "pan_right",
+                "tilt_up",
+                "tilt_down",
+                "dolly_left",
+                "dolly_right",
+                "tracking",
+                "orbit",
+                "handheld",
+                "crane_up",
+                "crane_down",
+                "whip_pan"
+              ]
             },
             "angle": {
               "type": "string",
-              "enum": ["eye_level", "low", "high", "overhead", "dutch"]
+              "enum": [
+                "eye_level",
+                "low",
+                "high",
+                "overhead",
+                "dutch"
+              ]
             },
             "lens_mm": {
               "type": "integer",
-              "enum": [14, 18, 24, 35, 50, 85, 135]
+              "enum": [
+                14,
+                18,
+                24,
+                35,
+                50,
+                85,
+                135
+              ]
             }
           }
         },
         "continuity": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["time_of_day", "weather", "wardrobe_en", "props_en", "screen_direction", "carry_over_from"],
+          "required": [
+            "time_of_day",
+            "weather",
+            "wardrobe_en",
+            "props_en",
+            "screen_direction",
+            "carry_over_from"
+          ],
           "properties": {
             "time_of_day": {
               "type": "string",
-              "enum": ["dawn", "morning", "noon", "afternoon", "golden_hour", "dusk", "blue_hour", "night"]
+              "enum": [
+                "dawn",
+                "morning",
+                "noon",
+                "afternoon",
+                "golden_hour",
+                "dusk",
+                "blue_hour",
+                "night"
+              ]
             },
             "weather": {
               "type": "string",
-              "enum": ["clear", "cloudy", "light_rain", "heavy_rain", "after_rain", "fog", "indoor"]
+              "enum": [
+                "clear",
+                "cloudy",
+                "light_rain",
+                "heavy_rain",
+                "after_rain",
+                "fog",
+                "indoor"
+              ]
             },
             "wardrobe_en": {
-              "type": ["string", "null"],
+              "type": [
+                "string",
+                "null"
+              ],
               "maxLength": 200,
               "description": "สภาพชุดในช็อตนี้ (เช่น 'yellow raincoat, soaked') null = ไม่มีคนในภาพ"
             },
@@ -848,7 +1126,13 @@
             },
             "screen_direction": {
               "type": "string",
-              "enum": ["left_to_right", "right_to_left", "toward_camera", "away_from_camera", "neutral"],
+              "enum": [
+                "left_to_right",
+                "right_to_left",
+                "toward_camera",
+                "away_from_camera",
+                "neutral"
+              ],
               "description": "ทิศการเคลื่อนที่บนจอ (กฎ 180 องศา)"
             },
             "carry_over_from": {
@@ -866,8 +1150,16 @@
         },
         "transition_in": {
           "type": "string",
-          "enum": ["cut", "match_cut", "dissolve", "fade_in", "whip", "smash_cut"],
-          "description": "การเปลี่ยนภาพเข้าสู่ช็อตนี้ (NUC ใช้ตอนต่อไฟล์ ค่าปกติ cut เพื่อให้ตรงจังหวะเพลง)"
+          "enum": [
+            "cut",
+            "continuous",
+            "match_cut",
+            "dissolve",
+            "fade_in",
+            "whip",
+            "smash_cut"
+          ],
+          "description": "cut = ไม่เชื่อมภาพ ใช้ภาพอ้างอิงล้วน (ค่าปกติ), continuous = ต่อเนื่องฉากเดียวกัน Colab ส่งเฟรมที่คมที่สุดใน 5 เฟรมท้ายของช็อตก่อนเข้า MiniMaxH3AddGuide (สายเชื่อมไม่เกิน settings.draft.chain_max ช็อต และต้องมีการเปลี่ยนแปลงทางกายภาพใหม่ใน prompt), match_cut = องค์ประกอบภาพเดียวกันแต่เปลี่ยนมุม, dissolve / fade_in = NUC ทำ crossfade ตอนต่อไฟล์"
         },
         "qc_focus_th": {
           "type": "string",

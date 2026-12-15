@@ -76,5 +76,5 @@ list_allowed_directories แล้วแสดง directory_tree ของ Proje
 ## 6. ข้อควรรู้
 
 - Claude Desktop ทำงานเมื่อมีคนเปิดแชตเท่านั้น (Claude Pro ไม่มี API ให้ n8n เรียกอัตโนมัติ) งานด่วนจาก LINE ที่ไม่มีคนนั่งหน้า NUC ให้ใช้ `storyboard_by = gemini` ในใบงาน n8n จะให้ Gemini เขียนบทตาม schema เดียวกันแทน
-- Drive for desktop อาจใช้เวลาหลายวินาทีถึงหลายนาทีกว่าไฟล์ที่ Claude เขียนจะขึ้น Drive ก่อนวางใบงาน `storyboard_ready` ให้รอให้ไอคอนซิงก์เป็น ✓ หรืออย่างน้อยเขียน storyboard.json ก่อนใบงานเสมอ (n8n จะตรวจ revision ซ้ำอีกชั้น)
+- Drive for desktop อาจใช้เวลาหลายวินาทีถึงหลายนาทีกว่าไฟล์ที่ Claude เขียนจะขึ้น Drive ก่อนวางใบงาน `storyboard_ready` ให้รอให้ไอคอนซิงก์เป็น ✓ หรืออย่างน้อยเขียน storyboard.json ก่อนใบงานเสมอ (n8n จะตรวจ rev และ sha256 ซ้ำอีกชั้น)
 - ห้ามเปิด `storyboard.json` ด้วยโปรแกรมที่เปลี่ยน encoding (ต้องเป็น UTF-8)

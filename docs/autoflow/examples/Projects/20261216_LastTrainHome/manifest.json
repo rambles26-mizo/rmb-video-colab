@@ -12,7 +12,10 @@
   "created_at": "2026-12-16T20:10:45+07:00",
   "updated_at": "2026-12-16T20:42:30+07:00",
   "updated_by": "n8n",
-  "revision": 6,
+  "rev": 6,
+  "applied_keys": [
+    "claude:20261216-204120_claude_desktop_w7td"
+  ],
   "stage": "gate1_storyboard",
   "stage_history": [
     {
@@ -39,9 +42,21 @@
       "preset": "h3_ref2va_singularity_turbo",
       "width": 480,
       "height": 864,
-      "seconds": 6,
+      "target_seconds": 6,
       "fps": 24,
-      "frames": 158,
+      "frame_rule": "17k+5",
+      "render_frames_allowed": [
+        124,
+        141,
+        158,
+        175
+      ],
+      "trim_frames_range": [
+        120,
+        175
+      ],
+      "seed_base": 52001700,
+      "chain_max": 4,
       "steps": 4,
       "upscale_in_draft": false,
       "free_vram_after_each_shot": true
@@ -60,7 +75,8 @@
       "bgm_path": null,
       "bgm_gain_db": -18
     },
-    "timezone": "Asia/Bangkok"
+    "timezone": "Asia/Bangkok",
+    "cu_budget": null
   },
   "inputs": {
     "master_audio": null,
@@ -71,9 +87,9 @@
   "files": {
     "storyboard": {
       "path": "02_Storyboard/storyboard.json",
-      "revision": 1,
-      "sha256": "2eb12b22db4609aada527fae1274049cc05da24b0092b353259be27cbd807a33",
-      "approved_revision": null,
+      "rev": 1,
+      "sha256": "8518f1f0806171cb8e0b6c08a62fbfb8d6742610f7246c4c314dc31a8e7752a2",
+      "approved_rev": null,
       "approved_sha256": null,
       "updated_at": "2026-12-16T20:41:18+07:00"
     },
@@ -83,7 +99,8 @@
     "to": "U33111f699c53b54a349f6689386310a5",
     "to_type": "user",
     "last_push_at": "2026-12-16T20:42:31+07:00",
-    "last_reply_token_used": null
+    "last_reply_token_used": null,
+    "processed_event_ids": []
   },
   "gates": {
     "gate1_storyboard": {
@@ -92,6 +109,7 @@
       "sent_at": "2026-12-16T20:42:30+07:00",
       "decided_at": null,
       "decided_by": null,
+      "card_rev": 6,
       "previews": [
         "05_LINE_Previews/sb_summary_r1.jpg"
       ],
@@ -103,6 +121,7 @@
       "sent_at": null,
       "decided_at": null,
       "decided_by": null,
+      "card_rev": null,
       "previews": [],
       "commands": []
     },
@@ -112,6 +131,7 @@
       "sent_at": null,
       "decided_at": null,
       "decided_by": null,
+      "card_rev": null,
       "previews": [],
       "commands": []
     },
@@ -121,6 +141,7 @@
       "sent_at": null,
       "decided_at": null,
       "decided_by": null,
+      "card_rev": null,
       "previews": [],
       "commands": []
     }

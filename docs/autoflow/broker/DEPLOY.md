@@ -1,0 +1,73 @@
+# Deploy State Broker (Google Apps Script)
+
+State Broker เป็นผู้เขียนคนเดียวของ `manifest.json` และ `_System/active_queue.json` ทุกเครื่อง (n8n, NUC, Colab) เรียกผ่าน HTTPS แทนการเขียนไฟล์เอง ใช้บัญชี Google เดียวกับ Drive ไม่มีค่าใช้จ่าย
+
+## ขั้นตอน (ประมาณ 10 นาที)
+
+1. เปิด [script.google.com](https://script.google.com) ด้วยบัญชีที่เป็นเจ้าของโฟลเดอร์ `RMB_AutoFlow` → **New project** → ตั้งชื่อ `RMB AutoFlow Broker`
+2. ลบโค้ดเดิมใน `Code.gs` แล้ววางเนื้อหาทั้งหมดจาก [`Code.gs`](Code.gs) → กด 💾
+3. ⚙ **Project Settings**
+   - Time zone: `(GMT+07:00) Bangkok`
+   - **Script properties** → Add: `ROOT_FOLDER_ID` = id ของโฟลเดอร์ `RMB_AutoFlow` (ส่วนท้ายของ URL `https://drive.google.com/drive/folders/<id>`)
+   - (ไม่บังคับ) `LINE_OWNER_USER_IDS` = userId ของ LINE ที่สั่งงานได้ คั่นด้วย `,`
+4. กลับไป Editor เลือกฟังก์ชัน `setupTokens` → **Run** → อนุญาตสิทธิ์ Drive (ครั้งแรกจะมีหน้าเตือน "Google hasn't verified this app" กด Advanced → Go to ... เพราะเป็นสคริปต์ของคุณเอง)
+   - ระบบสร้าง `TOKEN_N8N`, `TOKEN_NUC`, `TOKEN_COLAB_VIDEO`, `TOKEN_COLAB_IMAGE` ใน Script properties (ยาว 64 ตัว)
+5. **Deploy** → **New deployment** → ⚙ เลือก **Web app**
+   - Execute as: **Me**
+   - Who has access: **Anyone** (ปลอดภัยด้วย token ในทุกคำขอ ไม่มี token = ปฏิเสธ)
+   - กด Deploy แล้วคัดลอก **Web app URL** (`https://script.google.com/macros/s/.../exec`)
+6. ใส่ URL + token ให้แต่ละเครื่อง
+
+| เครื่อง | ตัวแปร |
+|---|---|
+| NUC (`.env`) | `BROKER_URL`, `BROKER_TOKEN` = `TOKEN_NUC` |
+| n8n (Credentials / Variables) | `BROKER_URL`, `BROKER_TOKEN` = `TOKEN_N8N` |
+| Colab rmb-video-colab (Secrets) | `RMB_BROKER_URL`, `RMB_BROKER_TOKEN` = `TOKEN_COLAB_VIDEO` |
+| Colab rmb-image-colab (Secrets) | `RMB_BROKER_URL`, `RMB_BROKER_TOKEN` = `TOKEN_COLAB_IMAGE` |
+
+7. ทดสอบ: เปิด `{Web app URL}?action=health` ในเบราว์เซอร์ ต้องได้ `{"ok":true,...}` และจาก NUC: `python nuc/nuc_worker.py check`
+
+**แก้โค้ดภายหลัง**: วางโค้ดใหม่ → Deploy → **Manage deployments** → ✏ → Version: **New version** → Deploy (URL เดิมใช้ต่อได้)
+
+## วิธีเรียก
+
+```http
+POST {Web app URL}
+Content-Type: application/json
+
+{"token": "...", "action": "transition", "key": "J20261215-0007:S04:done:2",
+ "args": {"project_id": "20261215_RainyBangkok", "shot_id": "S04", "from": "rendering_draft", "to": "review",
+          "worker_id": "colab_video-L4-3f9a1c22", "patch": {"draft": {"seed": 3684021957, "...": "..."}}}}
+```
+
+- Apps Script ตอบด้วย redirect 302 ไคลเอนต์ต้อง follow redirect (`requests` และ n8n HTTP Request ทำให้อัตโนมัติ)
+- ตอบกลับ `{"ok": true, "data": ..., "rev": 58}` หรือ `{"ok": false, "code": "CONFLICT", "error": "..."}`
+- ส่ง `key` (idempotency key) ทุกคำขอที่เปลี่ยนข้อมูล ถ้าเครือข่ายหลุดแล้วส่งซ้ำด้วย key เดิม Broker ตอบ `duplicate` ไม่ทำซ้ำ
+- `BUSY` = รอล็อกเกิน 30 วินาที ให้ลองใหม่ด้วย key เดิม
+
+| action | ใครเรียก | ใช้ทำอะไร |
+|---|---|---|
+| `health` | ทุกคน | ตรวจว่า Broker ทำงาน |
+| `get_manifest`, `get_queue` | ทุกคน | อ่านสถานะล่าสุด (Colab ต้องอ่านทางนี้ ไม่อ่านผ่าน drive.mount) |
+| `create_project` | n8n | สร้างโฟลเดอร์โปรเจกต์ครบชุด + manifest rev 1 |
+| `approve_storyboard` | n8n | ok_sb: ตั้ง storyboard เป็น approved + บันทึก `approved_sha256` |
+| `init_shots` | n8n | สร้าง `shots[]` / `references[]` จาก storyboard + audio_map |
+| `set_stage`, `set_paused` | n8n | เปลี่ยนขั้นโปรเจกต์ / หยุดคิว |
+| `mark_card_sent` | n8n | บันทึกว่าส่งการ์ด Gate แล้ว คืน `card_rev` ให้ใส่ในปุ่ม postback |
+| `gate_command` | n8n | คำสั่งจาก LINE: กันซ้ำด้วย `webhook_event_id`, ปฏิเสธการ์ดเก่า (`stale_card`), retry/upscale เปลี่ยนสถานะช็อตและสร้างงานในล็อกเดียว |
+| `reconcile` | n8n (ทุก 5 นาที) | คืนงาน/ช็อตที่ lease หมดอายุ (ครบ 3 ครั้ง = failed) ลบ worker ที่เงียบเกิน 15 นาที |
+| `ingest_events` | n8n | นำเข้าไฟล์เหตุการณ์สำรองใน `_System/events/` |
+| `enqueue` | n8n | เพิ่มงาน (กันซ้ำด้วย `idempotency_key`) |
+| `register_worker`, `unregister_worker`, `claim`, `heartbeat`, `job_done` | Colab | รับงานและต่ออายุ lease |
+| `transition` | Colab, n8n | เปลี่ยนสถานะช็อตตามตาราง (ตรวจ `from`, สิทธิ์, lease, seed ซ้ำ, ล้าง VRAM) |
+| `patch` | n8n, NUC, colab_image | แก้เฉพาะส่วนที่ได้รับอนุญาต (NUC: `grids`, `final.*`, `cleanup.*`, `files.audio_map`, `inputs.master_audio`) |
+
+## เมื่อ Broker ล่ม (outbox)
+
+worker เขียนไฟล์ใหม่ชื่อไม่ซ้ำลง `_System/events/` เช่น `20261215T041210Z_nuc_grid_r1.json` เนื้อหา `{"actor": "nuc_worker", "action": "patch", "key": "...", "args": {...}}` (เขียนเป็น `.part` แล้วเปลี่ยนชื่อ) n8n เรียก `ingest_events` เพื่อนำเข้าตามลำดับเวลา ไฟล์ที่ทำแล้วย้ายไป `_System/events/done/`
+
+## โควตาที่ควรรู้
+
+- Apps Script บัญชีส่วนตัว: รันพร้อมกันได้ราว 30 คำขอ, คำขอละไม่เกิน 6 นาที, เวลารันรวมของ trigger 90 นาที/วัน (Web app ไม่นับเป็น trigger)
+- heartbeat ทุก 60 วินาที + reconcile ทุก 5 นาที ใช้ไม่ถึง 2,000 คำขอต่อวันต่อ Colab 1 เครื่อง
+- ทดสอบตรรกะทั้งหมดได้บนเครื่องด้วย `node docs/autoflow/broker/test_broker_sim.js` (จำลอง DriveApp ด้วยโฟลเดอร์จริง)

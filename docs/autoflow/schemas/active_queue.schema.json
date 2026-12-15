@@ -2,18 +2,29 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/rambles26-mizo/rmb-video-colab/docs/autoflow/schemas/active_queue.schema.json",
   "title": "RMB AutoFlow · _System/active_queue.json",
-  "description": "คิวงานกลางที่ /RMB_AutoFlow/_System/active_queue.json บอก Colab (rmb-video-colab / rmb-image-colab) ว่าต้องทำงานอะไรของโปรเจกต์ไหน n8n เป็นผู้เพิ่มงาน (enqueue) Colab เป็นผู้จองงาน (lease) และรายงานผล คิวบอกแค่ 'ทำอะไร' ส่วนสถานะจริงรายช็อตอยู่ใน manifest.json ของโปรเจกต์เสมอ",
+  "description": "คิวงานกลางที่ /RMB_AutoFlow/_System/active_queue.json State Broker (Google Apps Script) เป็นผู้เขียนคนเดียว: n8n ขอเพิ่มงาน (enqueue), Colab ขอจองงาน (claim) ส่ง heartbeat และรายงานผลผ่าน Broker ห้ามเขียนไฟล์นี้ตรง Colab ต้องอ่านคิวผ่าน Broker (action get) ไม่อ่านผ่าน drive.mount เพราะแคชอาจเก่า สถานะจริงรายช็อตอยู่ใน manifest.json",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema", "revision", "updated_at", "updated_by", "paused", "pause_reason", "settings", "workers", "jobs", "history"],
+  "required": [
+    "schema",
+    "rev",
+    "updated_at",
+    "updated_by",
+    "paused",
+    "pause_reason",
+    "settings",
+    "workers",
+    "jobs",
+    "history"
+  ],
   "properties": {
     "schema": {
       "const": "rmb-autoflow/active_queue@1"
     },
-    "revision": {
+    "rev": {
       "type": "integer",
       "minimum": 1,
-      "description": "เพิ่มขึ้น 1 ทุกครั้งที่เขียน (optimistic lock เหมือน manifest)"
+      "description": "เลขรุ่นของไฟล์ เพิ่มทีละ 1 ทุกครั้งที่ State Broker เขียน (Broker เป็นผู้เขียนคนเดียว)"
     },
     "updated_at": {
       "$ref": "#/$defs/datetime"
@@ -26,13 +37,23 @@
       "description": "true = Colab ห้ามจองงานใหม่ (งานที่วิ่งอยู่ทำให้จบช็อตปัจจุบันแล้วหยุด) ตั้งได้จาก LINE ด้วยคำสั่ง pause / resume"
     },
     "pause_reason": {
-      "type": ["string", "null"],
+      "type": [
+        "string",
+        "null"
+      ],
       "maxLength": 300
     },
     "settings": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["lease_seconds", "heartbeat_seconds", "confirm_delay_seconds", "poll_seconds", "max_history"],
+      "required": [
+        "lease_seconds",
+        "heartbeat_seconds",
+        "confirm_delay_seconds",
+        "poll_seconds",
+        "max_history",
+        "idle_unassign_minutes"
+      ],
       "description": "ค่าคุมจังหวะการทำงานของ worker (เปลี่ยนได้โดยไม่ต้องแก้โค้ด)",
       "properties": {
         "lease_seconds": {
@@ -51,7 +72,7 @@
           "type": "integer",
           "minimum": 2,
           "maximum": 60,
-          "description": "หลังเขียน lease แล้วรอกี่วินาทีก่อนอ่านไฟล์ซ้ำเพื่อยืนยันว่ายังเป็นเจ้าของงาน (กัน Colab 2 เครื่องจองงานเดียวกัน)"
+          "description": "ใช้เฉพาะโหมดสำรองที่ Broker ล่ม (เขียน outbox) ปกติ Broker ล็อกด้วย LockService จึงไม่ต้องยืนยันซ้ำ"
         },
         "poll_seconds": {
           "type": "integer",
@@ -64,6 +85,12 @@
           "minimum": 0,
           "maximum": 200,
           "description": "เก็บงานที่จบแล้วใน history กี่รายการ (เกินแล้วตัดรายการเก่าทิ้ง)"
+        },
+        "idle_unassign_minutes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 120,
+          "description": "worker ปิด Colab เอง (google.colab.runtime.unassign) เมื่อคิวว่างเกินกี่นาที (0 = ไม่ปิดเอง)"
         }
       }
     },
@@ -74,14 +101,30 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["worker_id", "kind", "gpu", "boot_id", "started_at", "heartbeat_at", "status", "current_job_id", "current_shot_id", "idle_since", "cu_rate_per_hr", "accepts"],
+        "required": [
+          "worker_id",
+          "kind",
+          "gpu",
+          "boot_id",
+          "started_at",
+          "heartbeat_at",
+          "status",
+          "current_job_id",
+          "current_shot_id",
+          "idle_since",
+          "cu_rate_per_hr",
+          "accepts"
+        ],
         "properties": {
           "worker_id": {
             "$ref": "#/$defs/worker_id"
           },
           "kind": {
             "type": "string",
-            "enum": ["colab_video", "colab_image"]
+            "enum": [
+              "colab_video",
+              "colab_image"
+            ]
           },
           "gpu": {
             "type": "string",
@@ -100,7 +143,12 @@
           },
           "status": {
             "type": "string",
-            "enum": ["idle", "busy", "stopping", "manual"],
+            "enum": [
+              "idle",
+              "busy",
+              "stopping",
+              "manual"
+            ],
             "description": "manual = ผู้ใช้กำลังใช้หน้า Studio แบบ Manual worker จะไม่จองงาน AutoFlow จนกว่าจะกลับเป็น idle (กันแย่ง GPU กับโหมด Manual)"
           },
           "current_job_id": {
@@ -195,17 +243,48 @@
     },
     "actor": {
       "type": "string",
-      "enum": ["n8n", "nuc_worker", "colab_video", "colab_image", "colab_music", "claude_desktop", "gemini", "user_line", "user_manual"]
+      "enum": [
+        "n8n",
+        "nuc_worker",
+        "colab_video",
+        "colab_image",
+        "colab_music",
+        "claude_desktop",
+        "gemini",
+        "user_line",
+        "user_manual"
+      ]
     },
     "job_kind": {
       "type": "string",
-      "enum": ["render_drafts", "upscale", "gen_references"],
+      "enum": [
+        "render_drafts",
+        "upscale",
+        "gen_references"
+      ],
       "description": "render_drafts = เรนเดอร์ตัวร่าง 6s (rmb-video-colab), upscale = อัพสเกลช็อตที่ผ่าน Gate 3 (rmb-video-colab), gen_references = เจนภาพอ้างอิงที่ขาดด้วย Ideogram 4.6 (rmb-image-colab)"
     },
     "job": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["job_id", "project_id", "kind", "priority", "status", "targets", "params", "manifest_revision", "created_at", "created_by", "lease", "attempts", "max_attempts", "result", "error"],
+      "required": [
+        "job_id",
+        "idempotency_key",
+        "project_id",
+        "kind",
+        "priority",
+        "status",
+        "targets",
+        "params",
+        "manifest_rev",
+        "created_at",
+        "created_by",
+        "lease",
+        "attempts",
+        "max_attempts",
+        "result",
+        "error"
+      ],
       "properties": {
         "job_id": {
           "$ref": "#/$defs/job_id"
@@ -224,13 +303,23 @@
         },
         "status": {
           "type": "string",
-          "enum": ["queued", "leased", "running", "done", "failed", "cancelled"],
+          "enum": [
+            "queued",
+            "leased",
+            "running",
+            "done",
+            "failed",
+            "cancelled"
+          ],
           "description": "queued -> leased (จองแล้ว รอยืนยัน) -> running -> done/failed; lease หมดอายุ -> queued (attempts +1)"
         },
         "targets": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["shot_ids", "ref_ids"],
+          "required": [
+            "shot_ids",
+            "ref_ids"
+          ],
           "properties": {
             "shot_ids": {
               "type": "array",
@@ -256,36 +345,59 @@
         "params": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["storyboard_revision", "aspect", "preset", "upscale_recipe", "new_seed"],
+          "required": [
+            "storyboard_rev",
+            "aspect",
+            "preset",
+            "upscale_recipe",
+            "new_seed"
+          ],
           "properties": {
-            "storyboard_revision": {
-              "type": ["integer", "null"],
-              "minimum": 1,
-              "description": "revision ของ storyboard ที่ผ่าน Gate 1 (Colab ต้องตรวจว่าไฟล์บน Drive ยังเป็น revision นี้ก่อนเรนเดอร์)"
-            },
             "aspect": {
               "type": "string",
-              "enum": ["16:9", "9:16"]
+              "enum": [
+                "16:9",
+                "9:16"
+              ]
             },
             "preset": {
-              "type": ["string", "null"],
-              "enum": ["h3_ref2va_singularity_turbo", "h3_ref2va_official_turbo", "h3_fl2va_turbo", null]
+              "type": [
+                "string",
+                "null"
+              ],
+              "enum": [
+                "h3_ref2va_singularity_turbo",
+                "h3_ref2va_official_turbo",
+                "h3_fl2va_turbo",
+                null
+              ]
             },
             "upscale_recipe": {
-              "type": ["string", "null"],
-              "enum": ["seedvr2", "flashvsr", "seedvr2_flashvsr", null],
+              "type": [
+                "string",
+                "null"
+              ],
+              "enum": [
+                "seedvr2",
+                "flashvsr",
+                "seedvr2_flashvsr",
+                null
+              ],
               "description": "ใช้กับงาน upscale เท่านั้น"
             },
             "new_seed": {
               "type": "boolean",
               "description": "true = งาน retry ต้องสุ่ม seed ใหม่ที่ไม่ซ้ำ seed_history ของช็อตนั้น"
+            },
+            "storyboard_rev": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 1,
+              "description": "rev ของ storyboard ที่ผ่าน Gate 1 (Colab ตรวจกับ manifest.files.storyboard.approved_rev และ approved_sha256 ก่อนเรนเดอร์)"
             }
           }
-        },
-        "manifest_revision": {
-          "type": "integer",
-          "minimum": 1,
-          "description": "revision ของ manifest ตอน n8n สร้างงาน (ไว้ debug)"
         },
         "created_at": {
           "$ref": "#/$defs/datetime"
@@ -301,7 +413,13 @@
             {
               "type": "object",
               "additionalProperties": false,
-              "required": ["worker_id", "leased_at", "heartbeat_at", "expires_at", "confirmed"],
+              "required": [
+                "worker_id",
+                "leased_at",
+                "heartbeat_at",
+                "expires_at",
+                "confirmed"
+              ],
               "properties": {
                 "worker_id": {
                   "$ref": "#/$defs/worker_id"
@@ -341,7 +459,14 @@
             {
               "type": "object",
               "additionalProperties": false,
-              "required": ["finished_at", "done_shot_ids", "failed_shot_ids", "done_ref_ids", "seconds", "est_cu"],
+              "required": [
+                "finished_at",
+                "done_shot_ids",
+                "failed_shot_ids",
+                "done_ref_ids",
+                "seconds",
+                "est_cu"
+              ],
               "properties": {
                 "finished_at": {
                   "$ref": "#/$defs/datetime"
@@ -385,11 +510,29 @@
             {
               "type": "object",
               "additionalProperties": false,
-              "required": ["code", "message", "at"],
+              "required": [
+                "code",
+                "message",
+                "at"
+              ],
               "properties": {
                 "code": {
                   "type": "string",
-                  "enum": ["OOM", "COMFY_ERROR", "TIMEOUT", "MISSING_FILE", "BAD_INPUT", "DRIVE_SYNC", "QUOTA", "API_ERROR", "VALIDATION", "STALE_REVISION", "LEASE_LOST", "CANCELLED", "UNKNOWN"]
+                  "enum": [
+                    "OOM",
+                    "COMFY_ERROR",
+                    "TIMEOUT",
+                    "MISSING_FILE",
+                    "BAD_INPUT",
+                    "DRIVE_SYNC",
+                    "QUOTA",
+                    "API_ERROR",
+                    "VALIDATION",
+                    "STALE_REVISION",
+                    "LEASE_LOST",
+                    "CANCELLED",
+                    "UNKNOWN"
+                  ]
                 },
                 "message": {
                   "type": "string",
@@ -401,6 +544,16 @@
               }
             }
           ]
+        },
+        "idempotency_key": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9:._-]{7,127}$",
+          "description": "idempotency key ที่ผู้เรียกสร้าง (คำขอที่ key ซ้ำได้ผลเดิมโดยไม่ทำซ้ำ)"
+        },
+        "manifest_rev": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "rev ของ manifest ตอน n8n สร้างงาน (ไว้ debug)"
         }
       },
       "allOf": [
@@ -408,7 +561,10 @@
           "if": {
             "properties": {
               "status": {
-                "enum": ["leased", "running"]
+                "enum": [
+                  "leased",
+                  "running"
+                ]
               }
             }
           },

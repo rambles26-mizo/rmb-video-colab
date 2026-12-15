@@ -1,6 +1,6 @@
 {
   "schema": "rmb-autoflow/active_queue@1",
-  "revision": 214,
+  "rev": 214,
   "updated_at": "2026-12-15T13:13:15+07:00",
   "updated_by": "colab_video",
   "paused": false,
@@ -10,7 +10,8 @@
     "heartbeat_seconds": 60,
     "confirm_delay_seconds": 8,
     "poll_seconds": 30,
-    "max_history": 50
+    "max_history": 50,
+    "idle_unassign_minutes": 10
   },
   "workers": [
     {
@@ -34,6 +35,7 @@
   "jobs": [
     {
       "job_id": "J20261215-0007",
+      "idempotency_key": "n8n:J20261215-0007",
       "project_id": "20261215_RainyBangkok",
       "kind": "render_drafts",
       "priority": 2,
@@ -46,13 +48,13 @@
         "ref_ids": []
       },
       "params": {
-        "storyboard_revision": 2,
+        "storyboard_rev": 2,
         "aspect": "16:9",
         "preset": "h3_ref2va_singularity_turbo",
         "upscale_recipe": null,
         "new_seed": true
       },
-      "manifest_revision": 55,
+      "manifest_rev": 55,
       "created_at": "2026-12-15T13:10:42+07:00",
       "created_by": "n8n",
       "lease": {
@@ -69,6 +71,7 @@
     },
     {
       "job_id": "J20261215-0008",
+      "idempotency_key": "n8n:J20261215-0008",
       "project_id": "20261214_NeonRunner",
       "kind": "render_drafts",
       "priority": 5,
@@ -99,13 +102,13 @@
         "ref_ids": []
       },
       "params": {
-        "storyboard_revision": 3,
+        "storyboard_rev": 3,
         "aspect": "9:16",
         "preset": "h3_ref2va_singularity_turbo",
         "upscale_recipe": null,
         "new_seed": false
       },
-      "manifest_revision": 31,
+      "manifest_rev": 31,
       "created_at": "2026-12-15T13:05:40+07:00",
       "created_by": "n8n",
       "lease": null,
@@ -118,6 +121,7 @@
   "history": [
     {
       "job_id": "J20261215-0003",
+      "idempotency_key": "n8n:J20261215-0003",
       "project_id": "20261215_RainyBangkok",
       "kind": "gen_references",
       "priority": 5,
@@ -131,13 +135,13 @@
         ]
       },
       "params": {
-        "storyboard_revision": 2,
+        "storyboard_rev": 2,
         "aspect": "16:9",
         "preset": null,
         "upscale_recipe": null,
         "new_seed": false
       },
-      "manifest_revision": 21,
+      "manifest_rev": 21,
       "created_at": "2026-12-15T11:20:30+07:00",
       "created_by": "n8n",
       "lease": null,
@@ -159,6 +163,7 @@
     },
     {
       "job_id": "J20261215-0004",
+      "idempotency_key": "n8n:J20261215-0004",
       "project_id": "20261215_RainyBangkok",
       "kind": "gen_references",
       "priority": 3,
@@ -170,13 +175,13 @@
         ]
       },
       "params": {
-        "storyboard_revision": 2,
+        "storyboard_rev": 2,
         "aspect": "16:9",
         "preset": null,
         "upscale_recipe": null,
         "new_seed": true
       },
-      "manifest_revision": 27,
+      "manifest_rev": 27,
       "created_at": "2026-12-15T12:15:05+07:00",
       "created_by": "n8n",
       "lease": null,
@@ -196,6 +201,7 @@
     },
     {
       "job_id": "J20261215-0005",
+      "idempotency_key": "n8n:J20261215-0005",
       "project_id": "20261215_RainyBangkok",
       "kind": "render_drafts",
       "priority": 5,
@@ -226,13 +232,13 @@
         "ref_ids": []
       },
       "params": {
-        "storyboard_revision": 2,
+        "storyboard_rev": 2,
         "aspect": "16:9",
         "preset": "h3_ref2va_singularity_turbo",
         "upscale_recipe": null,
         "new_seed": false
       },
-      "manifest_revision": 33,
+      "manifest_rev": 33,
       "created_at": "2026-12-15T12:39:10+07:00",
       "created_by": "n8n",
       "lease": null,

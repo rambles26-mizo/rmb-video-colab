@@ -39,9 +39,28 @@ SCHEMA_FILES = {
     "rmb-autoflow/audio_map@1": "audio_map.schema.json",
     "rmb-autoflow/inbox_ticket@1": "inbox_ticket.schema.json",
 }
-TOL = 0.011          # วินาที: ความคลาดเคลื่อนที่ยอมรับของเวลา (ปัดทศนิยม 2 ตำแหน่ง)
-DRAFT_MAX_S = 158 / 24  # 6.583 วินาที = ความยาวตัวร่าง 158 เฟรมที่ 24 fps
+TOL = 0.011          # วินาที: ความคลาดเคลื่อนที่ยอมรับของเวลาทั่วไป (เช่นเนื้อเพลง, ท่อนเพลง)
+FPS = 24
+RENDER_FRAMES = (124, 141, 158, 175)   # 17k+5, k = 7..10
+TRIM_MIN, TRIM_MAX, TRIM_LAST_MIN = 120, 175, 24
+CHAIN_MAX_DEFAULT = 4
 SHOT_STATUSES = ["pending_draft", "rendering_draft", "review", "pending_upscale", "upscaling", "done", "failed"]
+# ตารางสถานะที่อนุญาต (ต้องตรงกับ ALLOWED ใน broker/Code.gs)
+ALLOWED_TRANSITIONS = {
+    ("pending_draft", "rendering_draft"),   # claim
+    ("rendering_draft", "review"),          # ตัวร่างเสร็จ
+    ("rendering_draft", "pending_draft"),   # error / lease หมดอายุ (attempt < max)
+    ("rendering_draft", "failed"),          # ครบ max_attempts
+    ("review", "pending_draft"),            # retry จาก Gate 3
+    ("review", "pending_upscale"),          # upscale (Gate 3)
+    ("review", "done"),                     # recipe none
+    ("pending_upscale", "upscaling"),       # claim
+    ("upscaling", "done"),                  # อัพสเกลเสร็จ
+    ("upscaling", "pending_upscale"),       # error / lease หมดอายุ
+    ("upscaling", "failed"),
+    ("failed", "pending_draft"),            # สั่ง retry เอง
+    ("failed", "pending_upscale"),
+}
 TAG_RE = re.compile(r"<Picture ([1-9])>")
 _validators: dict[str, Draft202012Validator] = {}
 
@@ -92,6 +111,40 @@ def near(a: float, b: float, tol: float = TOL) -> bool:
     return abs(a - b) <= tol
 
 
+def render_frames_for(trim: int) -> int:
+    """ค่า 17k+5 ที่เล็กที่สุดที่ >= trim_frames (ไม่ต่ำกว่า 124)"""
+    for r in RENDER_FRAMES:
+        if r >= trim:
+            return r
+    raise ValueError(f"trim_frames {trim} เกิน {RENDER_FRAMES[-1]}")
+
+
+def f2s(frames: int) -> float:
+    return round(frames / FPS, 3)
+
+
+def check_frame_grid(items: list, where: str, rep: "Report", name: str) -> None:
+    """ตรวจกริดเฟรมที่ใช้ร่วมกันใน storyboard.shots และ audio_map.chunks"""
+    for n, it in enumerate(items, start=1):
+        w = f"{where} {it['shot_id']}"
+        tf = it["trim_frames"]
+        last = n == len(items)
+        if not (TRIM_LAST_MIN if last else TRIM_MIN) <= tf <= TRIM_MAX:
+            rep.err(w, f"trim_frames {tf} ต้องอยู่ใน {TRIM_MIN}-{TRIM_MAX} (ท่อนสุดท้าย {TRIM_LAST_MIN}-{TRIM_MAX})")
+            continue
+        if it["render_frames"] != render_frames_for(tf):
+            rep.err(w, f"render_frames ต้องเป็น {render_frames_for(tf)} (17k+5 ที่เล็กที่สุดที่ >= trim_frames {tf})")
+        if "k" in it and it["render_frames"] != 17 * it["k"] + 5:
+            rep.err(w, "render_frames ต้องเท่ากับ 17k + 5")
+        exp_start = 0 if n == 1 else items[n - 2]["start_frame"] + items[n - 2]["trim_frames"]
+        if it["start_frame"] != exp_start:
+            rep.err(w, f"start_frame ต้องเป็น {exp_start} ({name}ต้องต่อกันพอดีบนกริดเฟรม)")
+        sf = it["start_frame"]
+        if not (near(it["start_s"], f2s(sf), 0.0011) and near(it["end_s"], f2s(sf + tf), 0.0011)
+                and near(it["duration_s"], f2s(tf), 0.0011)):
+            rep.err(w, "start_s / end_s / duration_s ต้องเท่ากับเลขเฟรม / 24 (ทศนิยม 3 ตำแหน่ง)")
+
+
 # ----------------------------------------------------------------- schema check
 def validate_document(doc, where: str) -> Report:
     """ตรวจตาม JSON Schema (เลือก schema จากช่อง "schema") แล้วตรวจกติกาภายในไฟล์"""
@@ -119,18 +172,20 @@ def check_storyboard(sb: dict, where: str, rep: Report) -> None:
     ids = [s["shot_id"] for s in shots]
     if len(set(ids)) != len(ids):
         rep.err(where, "shot_id ซ้ำกัน")
+    check_frame_grid(shots, where, rep, "ช็อต")
     for n, s in enumerate(shots, start=1):
         w = f"{where} {s['shot_id']}"
         if s["index"] != n or shot_num(s["shot_id"]) != n:
             rep.err(w, f"index/shot_id ต้องเรียงต่อกันเริ่มที่ 1 (คาดว่า S{n:02d})")
-        if not near(s["end_s"] - s["start_s"], s["duration_s"]):
-            rep.err(w, f"duration_s ({s['duration_s']}) != end_s - start_s ({s['end_s'] - s['start_s']:.3f})")
-        if s["duration_s"] > DRAFT_MAX_S:
-            rep.err(w, f"ยาวเกินตัวร่าง 158 เฟรม ({DRAFT_MAX_S:.3f} วินาที)")
-        if n > 1 and not near(shots[n - 2]["end_s"], s["start_s"]):
-            rep.err(w, f"start_s ต้องเท่ากับ end_s ของช็อตก่อนหน้า ({shots[n - 2]['end_s']})")
-        if n == 1 and not near(s["start_s"], 0):
-            rep.err(w, "ช็อตแรกต้องเริ่มที่ 0")
+        if s["transition_in"] == "continuous":
+            if n == 1 or s["continuity"]["carry_over_from"] != shots[n - 2]["shot_id"]:
+                rep.err(w, "transition_in = continuous ต้องมี continuity.carry_over_from = ช็อตก่อนหน้า")
+            chain, j = 1, n - 1
+            while j >= 1 and shots[j - 1]["transition_in"] == "continuous":
+                chain += 1
+                j -= 1
+            if chain + 1 > CHAIN_MAX_DEFAULT:
+                rep.err(w, f"สายเชื่อมเฟรมยาว {chain + 1} ช็อต เกิน {CHAIN_MAX_DEFAULT} (ให้ตั้งต้นใหม่ด้วย cut)")
         # แท็กใน prompt ต้องตรงกับ refs
         used = set(TAG_RE.findall(s["prompt_en"]))
         for slot in ("1", "2", "3"):
@@ -200,8 +255,8 @@ def check_storyboard(sb: dict, where: str, rep: Report) -> None:
     # รายงานและ change log
     cr = sb["continuity_report"]
     if cr:
-        if cr["storyboard_revision"] != sb["revision"]:
-            rep.warn(where, "continuity_report ตรวจ revision เก่า ควรตรวจใหม่")
+        if cr["storyboard_rev"] != sb["rev"]:
+            rep.warn(where, "continuity_report ตรวจ rev เก่า ควรตรวจใหม่")
         blockers = [i for i in cr["issues"] if i["severity"] == "blocker" and not i["resolved"]]
         if blockers and sb["status"] in ("ready_for_review", "approved"):
             rep.err(where, f"มีปัญหาระดับ blocker ที่ยังไม่แก้ {len(blockers)} ข้อ")
@@ -209,35 +264,31 @@ def check_storyboard(sb: dict, where: str, rep: Report) -> None:
             for x in issue["shot_ids"]:
                 if x not in ids:
                     rep.err(where, f"continuity_report อ้างถึงช็อต {x} ที่ไม่มี")
-    revs = [c["revision"] for c in sb["change_log"]]
-    if revs != sorted(revs) or revs[-1] != sb["revision"]:
-        rep.err(where, "change_log ต้องเรียง revision และรายการสุดท้ายต้องเท่ากับ revision ปัจจุบัน")
+    revs = [c["rev"] for c in sb["change_log"]]
+    if revs != sorted(revs) or revs[-1] != sb["rev"]:
+        rep.err(where, "change_log ต้องเรียง rev และรายการสุดท้ายต้องเท่ากับ rev ปัจจุบัน")
 
 
 # ----------------------------------------------------------------- audio map
 def check_audio_map(am: dict, where: str, rep: Report) -> None:
     ch = am["chunks"]
     dur = am["source"]["duration_s"]
+    check_frame_grid(ch, where + " chunk", rep, "chunk ")
     for n, c in enumerate(ch, start=1):
         w = f"{where} chunk {c['shot_id']}"
         if c["index"] != n or shot_num(c["shot_id"]) != n:
             rep.err(w, f"index/shot_id ต้องเรียงต่อกันเริ่มที่ 1 (คาดว่า S{n:02d})")
         if c["path"] != f"04_Chunks/audio_6s/{c['shot_id']}.wav":
             rep.err(w, "path ต้องเป็น 04_Chunks/audio_6s/{shot_id}.wav")
-        if not near(c["end_s"] - c["start_s"], c["duration_s"]):
-            rep.err(w, "duration_s != end_s - start_s")
-        if n > 1 and not near(ch[n - 2]["end_s"], c["start_s"]):
-            rep.err(w, "ต้องต่อจาก chunk ก่อนหน้าพอดี (ห้ามมีช่องว่าง/ซ้อน)")
-        if am["slicing"] and n < len(ch):
-            if c["duration_s"] < am["slicing"]["min_s"] - TOL:
-                rep.warn(w, f"สั้นกว่า min_s ({am['slicing']['min_s']})")
-            if c["duration_s"] > am["slicing"]["max_s"] + TOL:
-                rep.err(w, f"ยาวกว่า max_s ({am['slicing']['max_s']})")
+        if c["vocal_path"] not in (None, f"04_Chunks/audio_6s/{c['shot_id']}_vocal.wav"):
+            rep.err(w, "vocal_path ต้องเป็น 04_Chunks/audio_6s/{shot_id}_vocal.wav")
+        sep = am["timing"]["vocal_separation"] if am["timing"] else "none"
+        if c["suggested_label"] == "VOCAL" and sep == "demucs" and not c["vocal_path"]:
+            rep.err(w, "แยกเสียงร้องแล้ว ช็อต VOCAL ต้องมี vocal_path")
     if ch:
-        if not near(ch[0]["start_s"], 0):
-            rep.err(where, "chunk แรกต้องเริ่มที่ 0")
-        if not near(ch[-1]["end_s"], dur, 0.05):
-            rep.err(where, f"chunk สุดท้ายต้องจบที่ความยาวเสียง ({dur})")
+        end_f = ch[-1]["start_frame"] + ch[-1]["trim_frames"]
+        if end_f != math.floor(dur * FPS + 1e-6):
+            rep.err(where, f"chunk สุดท้ายต้องจบที่เฟรม {math.floor(dur * FPS + 1e-6)} (= floor(ความยาวเสียง x 24))")
         if ch[-1]["cut_reason"] != "end_of_audio":
             rep.warn(where, "chunk สุดท้ายควรมี cut_reason = end_of_audio")
     a = am["analysis"]
@@ -275,18 +326,33 @@ def check_manifest(m: dict, where: str, rep: Report) -> None:
     shots = m["shots"]
     counts = {k: 0 for k in SHOT_STATUSES}
     attempts = 0
+    grid_items = [dict(t["timing"], shot_id=t["shot_id"], start_s=t["timing"]["audio_in_s"],
+                       end_s=t["timing"]["audio_out_s"], duration_s=f2s(t["timing"]["trim_frames"])) for t in shots]
+    check_frame_grid(grid_items, where, rep, "ช็อต")
+    cu_sum = 0.0
     for n, s in enumerate(shots, start=1):
         w = f"{where} {s['shot_id']}"
         counts[s["status"]] += 1
         attempts += s["draft"]["attempt"]
+        cu_sum += s["cu"]
         if s["index"] != n or shot_num(s["shot_id"]) != n:
             rep.err(w, f"index/shot_id ต้องเรียงต่อกันเริ่มที่ 1 (คาดว่า S{n:02d})")
-        c = s["chunk"]
-        if not near(c["end_s"] - c["start_s"], c["duration_s"]):
-            rep.err(w, "chunk.duration_s != end_s - start_s")
-        if n > 1 and not near(shots[n - 2]["chunk"]["end_s"], c["start_s"]):
-            rep.err(w, "chunk ต้องต่อจากช็อตก่อนหน้าพอดี")
+        if s["history"] and s["history"][-1]["to"] != s["status"]:
+            rep.err(w, "history รายการสุดท้ายต้องจบที่ status ปัจจุบัน")
+        for h1, h2 in zip(s["history"], s["history"][1:]):
+            if h1["to"] != h2["from"]:
+                rep.err(w, "history ต้องต่อเนื่อง (from ของรายการถัดไป = to ของรายการก่อน)")
+                break
+        for h in s["history"]:
+            if (h["from"], h["to"]) not in ALLOWED_TRANSITIONS:
+                rep.err(w, f"history มีการเปลี่ยนสถานะที่ไม่อนุญาต {h['from']} -> {h['to']}")
+        if s["lease"] and s["lease"]["until"] < s["lease"]["heartbeat_at"]:
+            rep.err(w, "lease.until ต้องหลัง heartbeat_at")
         dr = s["draft"]
+        if dr["probe"] and dr["probe"]["frames"] != s["timing"]["render_frames"]:
+            rep.err(w, f"ตัวร่างมี {dr['probe']['frames']} เฟรม ไม่ตรง render_frames {s['timing']['render_frames']}")
+        if dr["attempt"] > dr["max_attempts"]:
+            rep.err(w, "attempt เกิน max_attempts")
         if dr["path"]:
             exp = f"04_Chunks/drafts_480p/{s['shot_id']}_a{dr['attempt']}_{size}.mp4"
             if dr["path"] != exp:
@@ -325,6 +391,16 @@ def check_manifest(m: dict, where: str, rep: Report) -> None:
         rep.err(where, f"stats.by_status ไม่ตรงกับ shots (ที่ถูก: {counts})")
     if st["draft_attempts_total"] != attempts:
         rep.err(where, f"stats.draft_attempts_total ควรเป็น {attempts}")
+    if not near(st["est_cu_used"], cu_sum, 0.01):
+        rep.err(where, f"stats.est_cu_used ควรเท่ากับผลรวม shots[].cu ({cu_sum:.3f})")
+    for gname, g in m["gates"].items():
+        if g["card_rev"] is not None and g["card_rev"] > m["rev"]:
+            rep.err(where, f"gates.{gname}.card_rev มากกว่า rev ปัจจุบัน")
+        for c in g["commands"]:
+            if c["card_rev"] is not None and c["card_rev"] != g["card_rev"] and c["result"] == "accepted" and c is g["commands"][-1]:
+                rep.warn(where, f"gates.{gname} คำสั่งล่าสุดมาจากการ์ด rev {c['card_rev']} ไม่ใช่การ์ดล่าสุด")
+            if c["webhook_event_id"] and c["result"] == "accepted" and c["webhook_event_id"] not in m["line"]["processed_event_ids"]:
+                rep.err(where, f"webhookEventId {c['webhook_event_id']} ต้องอยู่ใน line.processed_event_ids (กันประมวลผลซ้ำ)")
     for g in m["grids"]:
         exp = [s["shot_id"] for s in shots if s["review"]["grid_page"] == g["page"]]
         if g["shot_ids"] != [x for x in exp if x in g["shot_ids"]] or any(shot_num(x) > len(shots) for x in g["shot_ids"]):
@@ -362,8 +438,8 @@ def check_manifest_project(m: dict, proj_dir: str, rep: Report) -> None:
             sb = doc
         else:
             am = doc
-        if doc.get("revision") != tf["revision"]:
-            rep.warn(where, f"files.{key}.revision ({tf['revision']}) ไม่ตรงกับไฟล์ ({doc.get('revision')})")
+        if doc.get("rev") != tf["rev"]:
+            rep.warn(where, f"files.{key}.rev ({tf['rev']}) ไม่ตรงกับไฟล์ ({doc.get('rev')})")
         real = sha256_file(p)
         if real != tf["sha256"]:
             rep.warn(where, f"files.{key}.sha256 ไม่ตรงกับไฟล์จริง (ไฟล์ถูกแก้หลังบันทึก manifest)")
@@ -382,8 +458,10 @@ def check_manifest_project(m: dict, proj_dir: str, rep: Report) -> None:
                 for ms, ss in zip(m["shots"], sb["shots"]):
                     if ms["label"] != ss["label"]:
                         rep.err(where, f"{ms['shot_id']} label ไม่ตรงกับ storyboard")
-                    if not (near(ms["chunk"]["start_s"], ss["start_s"]) and near(ms["chunk"]["end_s"], ss["end_s"])):
-                        rep.err(where, f"{ms['shot_id']} เวลาไม่ตรงกับ storyboard")
+                    t = ms["timing"]
+                    if (t["start_frame"], t["trim_frames"], t["render_frames"]) != (
+                            ss["start_frame"], ss["trim_frames"], ss["render_frames"]):
+                        rep.err(where, f"{ms['shot_id']} เลขเฟรมไม่ตรงกับ storyboard")
         if m["references"]:
             if sorted(r["ref_id"] for r in m["references"]) != sorted(r["ref_id"] for r in sb["references"]):
                 rep.err(where, "references ใน manifest ไม่ตรงกับ storyboard.references")
@@ -392,8 +470,8 @@ def check_manifest_project(m: dict, proj_dir: str, rep: Report) -> None:
                 if files.get(r["ref_id"]) not in (None, r["path"]):
                     rep.err(where, f"{r['ref_id']} path ไม่ตรงกับ storyboard")
     if sb and am:
-        if sb["audio"]["audio_map_revision"] not in (None, am["revision"]):
-            rep.warn(where, "storyboard เขียนจาก audio_map คนละ revision ควรตรวจเวลาช็อตใหม่")
+        if sb["audio"]["audio_map_rev"] not in (None, am["rev"]):
+            rep.warn(where, "storyboard เขียนจาก audio_map คนละ rev ควรตรวจเวลาช็อตใหม่")
         if [c["shot_id"] for c in am["chunks"]] != [s["shot_id"] for s in sb["shots"]]:
             rep.err(where, "จำนวน chunk ใน audio_map ไม่เท่ากับจำนวนช็อตใน storyboard")
         else:
@@ -402,12 +480,17 @@ def check_manifest_project(m: dict, proj_dir: str, rep: Report) -> None:
                 if issue["category"] == "lip_sync":
                     explained.update(issue["shot_ids"])
             for c, s in zip(am["chunks"], sb["shots"]):
-                if not (near(c["start_s"], s["start_s"]) and near(c["end_s"], s["end_s"])):
-                    rep.err(where, f"{s['shot_id']} เวลาใน storyboard ไม่ตรงกับ audio_map")
+                if (c["start_frame"], c["trim_frames"], c["render_frames"]) != (
+                        s["start_frame"], s["trim_frames"], s["render_frames"]):
+                    rep.err(where, f"{s['shot_id']} เลขเฟรมใน storyboard ไม่ตรงกับ audio_map")
                 if s["label"] != c["suggested_label"] and s["shot_id"] not in explained:
                     rep.warn(where, f"{s['shot_id']} ใช้ป้าย {s['label']} ต่างจากที่ audio_map แนะนำ ({c['suggested_label']})")
     if am and m["inputs"]["master_audio"] and am["source"]["sha256"] != m["inputs"]["master_audio"]["sha256"]:
         rep.err(where, "audio_map สร้างจากไฟล์เสียงคนละไฟล์กับ inputs.master_audio")
+    if am and m["shots"] and [c["shot_id"] for c in am["chunks"]] == [s["shot_id"] for s in m["shots"]]:
+        for c, s in zip(am["chunks"], m["shots"]):
+            if c["sha256"] != s["timing"]["audio_sha256"]:
+                rep.err(where, f"{s['shot_id']} timing.audio_sha256 ไม่ตรงกับ audio_map")
 
 
 # ----------------------------------------------------------------- queue

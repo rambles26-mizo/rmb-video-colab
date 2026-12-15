@@ -81,15 +81,29 @@ def main():
     x["shots"][0]["refs"]["picture_1"] = "obj_red_umbrella"
     expect_error(x, "[schema] shots/0/refs/picture_1", "ช่อง Picture 1 ต้องเป็นตัวละคร (char_)")
     x = copy.deepcopy(sb)
-    x["shots"][5]["start_s"] += 0.5
-    expect_error(x, "start_s ต้องเท่ากับ end_s ของช็อตก่อนหน้า", "ช็อตต้องต่อกันพอดี")
+    x["shots"][5]["start_frame"] += 3
+    expect_error(x, "start_frame ต้องเป็น", "ช็อตต้องต่อกันพอดีบนกริดเฟรม")
     x = copy.deepcopy(sb)
-    x["shots"][3]["render_seconds"] = 8
-    expect_error(x, "render_seconds", "ตัวร่างต้อง 6 วินาทีเท่านั้น")
+    x["shots"][3]["render_frames"] = 144
+    expect_error(x, "[schema] shots/3/render_frames", "render_frames ต้องเป็น 17k+5 (124/141/158/175)")
     x = copy.deepcopy(sb)
-    x["shots"][3]["end_s"] += 1.0
-    x["shots"][3]["duration_s"] += 1.0
-    expect_error(x, "duration_s", "ช็อตยาวเกิน 6.5 วินาทีไม่ได้")
+    x["shots"][3]["render_frames"] = 175
+    expect_error(x, "render_frames ต้องเป็น", "render_frames ต้องเป็น 17k+5 ที่เล็กที่สุดที่ครอบท่อนเสียง")
+    x = copy.deepcopy(sb)
+    x["shots"][3]["trim_frames"] = 180
+    expect_error(x, "[schema] shots/3/trim_frames", "ช็อตยาวเกิน 175 เฟรม (7.29 วินาที) ไม่ได้")
+    x = copy.deepcopy(sb)
+    x["shots"][4]["start_s"] = round(x["shots"][4]["start_s"] + 0.01, 3)
+    expect_error(x, "เลขเฟรม / 24", "เวลาวินาทีต้องตรงกับเลขเฟรม")
+    x = copy.deepcopy(sb)
+    for k in range(4, 9):
+        x["shots"][k]["transition_in"] = "continuous"
+        x["shots"][k]["continuity"]["carry_over_from"] = x["shots"][k - 1]["shot_id"]
+    expect_error(x, "สายเชื่อมเฟรมยาว", "เชื่อมเฟรมต่อกันเกิน 4 ช็อตไม่ได้")
+    x = copy.deepcopy(sb)
+    x["shots"][6]["transition_in"] = "continuous"
+    x["shots"][6]["continuity"]["carry_over_from"] = None
+    expect_error(x, "continuous ต้องมี", "continuous ต้องระบุช็อตก่อนหน้า")
     x = copy.deepcopy(sb)
     x["references"][0]["tag"] = "<Picture 3>"
     expect_error(x, "[schema] references/0", "Character ต้องเป็น <Picture 1>")
@@ -102,9 +116,16 @@ def main():
 
     # ---------- audio_map
     x = copy.deepcopy(am)
-    x["chunks"][3]["end_s"] += 0.3
-    x["chunks"][3]["duration_s"] = round(x["chunks"][3]["duration_s"] + 0.3, 2)
-    expect_error(x, "ต้องต่อจาก chunk ก่อนหน้าพอดี", "chunk ห้ามมีช่องว่าง/ซ้อน")
+    x["chunks"][3]["start_frame"] += 2
+    expect_error(x, "start_frame ต้องเป็น", "chunk ห้ามมีช่องว่าง/ซ้อนบนกริดเฟรม")
+    x = copy.deepcopy(am)
+    x["chunks"][-1]["trim_frames"] -= 1
+    x["chunks"][-1]["end_s"] = round((x["chunks"][-1]["start_frame"] + x["chunks"][-1]["trim_frames"]) / 24, 3)
+    x["chunks"][-1]["duration_s"] = round(x["chunks"][-1]["trim_frames"] / 24, 3)
+    expect_error(x, "chunk สุดท้ายต้องจบที่เฟรม", "chunk รวมต้องยาวเท่าเพลง")
+    x = copy.deepcopy(am)
+    x["chunks"][2]["vocal_path"] = None
+    expect_error(x, "ต้องมี vocal_path", "แยกเสียงร้องแล้ว ช็อต VOCAL ต้องมีไฟล์เสียงร้องล้วน")
     x = copy.deepcopy(am)
     x["chunks"][1]["path"] = "04_Chunks/audio_6s/S09.wav"
     expect_error(x, "path ต้องเป็น", "ชื่อไฟล์ chunk ต้องตรง shot_id")
@@ -148,6 +169,35 @@ def main():
     x = copy.deepcopy(m)
     x["stage"] = "upscaling"
     expect_error(x, "stage_history", "stage ต้องตรงกับประวัติล่าสุด")
+    x = copy.deepcopy(m)
+    x["shots"][3]["lease"] = None
+    expect_error(x, "[schema] shots/3", "ช็อต rendering_draft ต้องมี lease")
+    x = copy.deepcopy(m)
+    x["shots"][0]["lease"] = copy.deepcopy(m["shots"][3]["lease"])
+    expect_error(x, "[schema] shots/0", "ช็อตที่ไม่ได้เรนเดอร์อยู่ห้ามมี lease")
+    x = copy.deepcopy(m)
+    x["shots"][1]["history"].append({"from": "review", "to": "upscaling", "by": "colab_video",
+                                     "at": x["shots"][1]["updated_at"], "key": "test:skip:upscale", "reason": None})
+    x["shots"][1]["status"] = "upscaling"
+    x["shots"][1]["lease"] = copy.deepcopy(m["shots"][3]["lease"])
+    x["stats"]["by_status"]["review"] -= 1
+    x["stats"]["by_status"]["upscaling"] += 1
+    expect_error(x, "ไม่อนุญาต review -> upscaling", "ห้ามข้ามสถานะ (ตารางสถานะ)")
+    x = copy.deepcopy(m)
+    x["line"]["processed_event_ids"].remove("01JFQHM4B6D8F0H2K4M6P8R0T2")
+    expect_error(x, "processed_event_ids", "คำสั่ง LINE ที่รับแล้วต้องบันทึก webhookEventId กันซ้ำ")
+    x = copy.deepcopy(m)
+    x["stats"]["est_cu_used"] += 1
+    expect_error(x, "est_cu_used", "CU รวมต้องเท่าผลรวมรายช็อต")
+    x = copy.deepcopy(m)
+    x["shots"][0]["draft"]["probe"]["frames"] = 144
+    expect_error(x, "ไม่ตรง render_frames", "ตัวร่างต้องมีจำนวนเฟรมตาม render_frames")
+    x = copy.deepcopy(m)
+    x["shots"][0]["draft"]["content_hash"] = None
+    expect_error(x, "[schema] shots/0", "ตัวร่างที่เสร็จแล้วต้องมี content_hash")
+    x = copy.deepcopy(m)
+    x["gates"]["gate3_drafts"]["commands"][0]["result"] = "maybe"
+    expect_error(x, "[schema] gates/gate3_drafts", "ผลคำสั่งต้องเป็นค่าที่กำหนด")
 
     # ---------- กติกาข้ามไฟล์: แก้ storyboard หลังอนุมัติ
     tmp = tempfile.mkdtemp(prefix="rmb_af_")

@@ -2,10 +2,21 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/rambles26-mizo/rmb-video-colab/docs/autoflow/schemas/audio_map.schema.json",
   "title": "RMB AutoFlow · audio_map.json",
-  "description": "แผนที่เสียงของโปรเจกต์ที่ /RMB_AutoFlow/Projects/{project_id}/02_Storyboard/audio_map.json มี 2 ส่วนที่เขียนโดยคนละระบบ: analysis (Gemini ใน n8n ฟังเพลงเต็มแล้วถอดโครงสร้าง ท่อน เนื้อร้อง ช่วงมีเสียงร้อง) และ slicing + chunks (nuc_worker.py ใช้ FFmpeg silencedetect หาจุดหายใจแล้วหั่นเป็นท่อนละประมาณ 6 วินาที) 1 chunk = 1 ช็อต",
+  "description": "แผนที่เสียงของโปรเจกต์ที่ /RMB_AutoFlow/Projects/{project_id}/02_Storyboard/audio_map.json เขียนโดย nuc_worker คนเดียว มี 3 ส่วน: analysis (ผลจาก Gemini ใน n8n ที่ส่งมากับคำสั่งหั่นเสียง: โครงเพลง อารมณ์ เนื้อร้อง เวลาเป็นค่าประมาณ), timing (NUC วัดเองด้วย librosa: BPM บีต จุดลงห้อง ความดังของเสียงร้อง แม่นระดับเฟรม) และ slicing + chunks (NUC หั่นเสียงบนกริดเฟรม 24 fps ให้ทุกท่อนตรงกับความยาว 17k+5 ที่ H3 เรนเดอร์ได้ แล้วตัดด้วยเลขเฟรม) 1 chunk = 1 ช็อต",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema", "project_id", "revision", "updated_at", "updated_by", "source", "analysis", "slicing", "chunks"],
+  "required": [
+    "schema",
+    "project_id",
+    "rev",
+    "updated_at",
+    "updated_by",
+    "source",
+    "analysis",
+    "timing",
+    "slicing",
+    "chunks"
+  ],
   "properties": {
     "schema": {
       "const": "rmb-autoflow/audio_map@1"
@@ -14,25 +25,40 @@
       "type": "string",
       "pattern": "^[0-9]{8}_[A-Za-z0-9][A-Za-z0-9_-]{0,47}$"
     },
-    "revision": {
+    "rev": {
       "type": "integer",
-      "minimum": 1
+      "minimum": 1,
+      "description": "เพิ่มขึ้น 1 ทุกครั้งที่ nuc_worker เขียน (nuc_worker เป็นผู้เขียนคนเดียวของไฟล์นี้)"
     },
     "updated_at": {
       "$ref": "#/$defs/datetime"
     },
     "updated_by": {
       "type": "string",
-      "enum": ["n8n", "gemini", "nuc_worker", "user_manual"]
+      "enum": [
+        "nuc_worker",
+        "user_manual"
+      ]
     },
     "source": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["kind", "path", "sha256", "duration_s", "sample_rate", "channels", "codec"],
+      "required": [
+        "kind",
+        "path",
+        "sha256",
+        "duration_s",
+        "sample_rate",
+        "channels",
+        "codec"
+      ],
       "properties": {
         "kind": {
           "type": "string",
-          "enum": ["master_song", "voiceover_tts"],
+          "enum": [
+            "master_song",
+            "voiceover_tts"
+          ],
           "description": "master_song = เพลง (mv), voiceover_tts = เสียงพากย์รวมที่ NUC ต่อจาก ElevenLabs ทีละช็อต (drama)"
         },
         "path": {
@@ -51,7 +77,13 @@
         },
         "sample_rate": {
           "type": "integer",
-          "enum": [22050, 24000, 32000, 44100, 48000]
+          "enum": [
+            22050,
+            24000,
+            32000,
+            44100,
+            48000
+          ]
         },
         "channels": {
           "type": "integer",
@@ -72,7 +104,21 @@
         {
           "type": "object",
           "additionalProperties": false,
-          "required": ["by", "model", "analyzed_at", "bpm", "time_signature", "key", "language", "genre", "mood_th", "sections", "lyrics_lines", "vocal_segments", "beats_downbeat_s", "confidence"],
+          "required": [
+            "by",
+            "model",
+            "analyzed_at",
+            "bpm",
+            "time_signature",
+            "key",
+            "language",
+            "genre",
+            "mood_th",
+            "sections",
+            "lyrics_lines",
+            "vocal_segments",
+            "confidence"
+          ],
           "properties": {
             "by": {
               "const": "gemini"
@@ -88,19 +134,39 @@
             "bpm": {
               "type": "number",
               "minimum": 30,
-              "maximum": 260
+              "maximum": 260,
+              "description": "BPM ที่ Gemini ประเมิน (ค่าที่ใช้จริงอยู่ที่ timing.bpm)"
             },
             "time_signature": {
               "type": "string",
-              "enum": ["4/4", "3/4", "6/8", "2/4", "5/4", "7/8", "12/8"]
+              "enum": [
+                "4/4",
+                "3/4",
+                "6/8",
+                "2/4",
+                "5/4",
+                "7/8",
+                "12/8"
+              ]
             },
             "key": {
-              "type": ["string", "null"],
+              "type": [
+                "string",
+                "null"
+              ],
               "pattern": "^[A-G](#|b)?(m| minor| major)?$"
             },
             "language": {
               "type": "string",
-              "enum": ["th", "en", "ja", "ko", "zh", "mixed", "instrumental"]
+              "enum": [
+                "th",
+                "en",
+                "ja",
+                "ko",
+                "zh",
+                "mixed",
+                "instrumental"
+              ]
             },
             "genre": {
               "type": "string",
@@ -117,7 +183,14 @@
               "items": {
                 "type": "object",
                 "additionalProperties": false,
-                "required": ["section_id", "type", "start_s", "end_s", "energy", "has_vocal"],
+                "required": [
+                  "section_id",
+                  "type",
+                  "start_s",
+                  "end_s",
+                  "energy",
+                  "has_vocal"
+                ],
                 "properties": {
                   "section_id": {
                     "type": "string",
@@ -126,7 +199,16 @@
                   },
                   "type": {
                     "type": "string",
-                    "enum": ["intro", "verse", "pre_chorus", "chorus", "bridge", "instrumental", "outro", "interlude"]
+                    "enum": [
+                      "intro",
+                      "verse",
+                      "pre_chorus",
+                      "chorus",
+                      "bridge",
+                      "instrumental",
+                      "outro",
+                      "interlude"
+                    ]
                   },
                   "start_s": {
                     "type": "number",
@@ -146,7 +228,8 @@
                     "type": "boolean"
                   }
                 }
-              }
+              },
+              "description": "ท่อนเพลงจาก Gemini (เวลาเป็นค่าประมาณ NUC ขยับขอบท่อนไปที่จุดลงห้องที่ใกล้ที่สุด ระยะไม่เกิน 1.5 วินาที)"
             },
             "lyrics_lines": {
               "type": "array",
@@ -155,7 +238,13 @@
               "items": {
                 "type": "object",
                 "additionalProperties": false,
-                "required": ["line_no", "start_s", "end_s", "text", "section_id"],
+                "required": [
+                  "line_no",
+                  "start_s",
+                  "end_s",
+                  "text",
+                  "section_id"
+                ],
                 "properties": {
                   "line_no": {
                     "type": "integer",
@@ -188,7 +277,10 @@
               "items": {
                 "type": "object",
                 "additionalProperties": false,
-                "required": ["start_s", "end_s"],
+                "required": [
+                  "start_s",
+                  "end_s"
+                ],
                 "properties": {
                   "start_s": {
                     "type": "number",
@@ -200,15 +292,6 @@
                   }
                 }
               }
-            },
-            "beats_downbeat_s": {
-              "type": "array",
-              "maxItems": 2000,
-              "items": {
-                "type": "number",
-                "minimum": 0
-              },
-              "description": "เวลาจังหวะหนัก (downbeat) ต้นห้องเพลง ใช้เป็นจุดตัดสำรองเมื่อหาจุดหายใจไม่เจอ"
             },
             "confidence": {
               "type": "number",
@@ -229,7 +312,19 @@
         {
           "type": "object",
           "additionalProperties": false,
-          "required": ["by", "sliced_at", "method", "target_s", "min_s", "max_s", "search_window_s", "silence_db", "min_silence_s", "output_format", "breath_points"],
+          "required": [
+            "by",
+            "sliced_at",
+            "method",
+            "fps",
+            "target_frames",
+            "min_frames",
+            "max_frames",
+            "last_min_frames",
+            "weights",
+            "output_format",
+            "breath_points"
+          ],
           "properties": {
             "by": {
               "const": "nuc_worker"
@@ -239,41 +334,59 @@
             },
             "method": {
               "type": "string",
-              "enum": ["silencedetect_breath", "downbeat", "fixed"],
-              "description": "silencedetect_breath = หาช่วงเงียบสั้น ๆ (จุดหายใจ) ใกล้จุด 6 วินาที; ไม่เจอใช้ downbeat; ไม่เจออีกใช้ fixed 6.0"
+              "enum": [
+                "frame_grid_dp"
+              ],
+              "description": "dynamic programming เลือกจุดตัดบนกริดเฟรมทั้งเพลง ให้ทุกท่อนยาว 120-175 เฟรม ใกล้ 144 มากที่สุด และตกที่จุดหายใจ/จุดลงห้อง/ขอบท่อน"
             },
-            "target_s": {
-              "const": 6.0
+            "fps": {
+              "const": 24
             },
-            "min_s": {
-              "type": "number",
-              "minimum": 3.0,
-              "maximum": 6.0,
-              "description": "ท่อนสั้นสุดที่ยอมรับ (ยกเว้นท่อนสุดท้าย) ค่าแนะนำ 4.0"
+            "target_frames": {
+              "const": 144
             },
-            "max_s": {
-              "type": "number",
-              "minimum": 6.0,
-              "maximum": 6.5,
-              "description": "ท่อนยาวสุด ต้องไม่เกินความยาวตัวร่าง 158 เฟรม (6.583 วินาที) ค่าแนะนำ 6.5"
+            "min_frames": {
+              "const": 120
             },
-            "search_window_s": {
-              "type": "number",
-              "minimum": 0.2,
-              "maximum": 2.0,
-              "description": "ค้นหาจุดหายใจในช่วง ±ค่านี้รอบจุดเป้าหมาย"
+            "max_frames": {
+              "const": 175
             },
-            "silence_db": {
-              "type": "number",
-              "minimum": -70,
-              "maximum": -15,
-              "description": "ระดับเสียงที่ถือว่าเงียบสำหรับ silencedetect (noise=)"
+            "last_min_frames": {
+              "const": 24
             },
-            "min_silence_s": {
-              "type": "number",
-              "minimum": 0.05,
-              "maximum": 1.0,
-              "description": "ช่วงเงียบสั้นสุดที่ถือเป็นจุดหายใจ (d=)"
+            "weights": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "length",
+                "vocal_energy",
+                "beat",
+                "downbeat",
+                "section"
+              ],
+              "properties": {
+                "length": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "vocal_energy": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "beat": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "downbeat": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "section": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "description": "น้ำหนักของต้นทุนแต่ละอย่างในการเลือกจุดตัด"
             },
             "output_format": {
               "const": "wav_pcm_s16le_48000_stereo"
@@ -281,11 +394,14 @@
             "breath_points": {
               "type": "array",
               "maxItems": 2000,
-              "description": "จุดเงียบทั้งหมดที่ silencedetect เจอ (ไว้ debug และให้ Claude ดูตอนวางช็อต)",
+              "description": "ช่วงที่เสียงร้องเบาที่สุด (จุดหายใจ) ที่ NUC เจอ ใช้เป็นจุดตัดที่ดีที่สุด",
               "items": {
                 "type": "object",
                 "additionalProperties": false,
-                "required": ["start_s", "end_s"],
+                "required": [
+                  "start_s",
+                  "end_s"
+                ],
                 "properties": {
                   "start_s": {
                     "type": "number",
@@ -309,7 +425,26 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["shot_id", "index", "start_s", "end_s", "duration_s", "path", "cut_reason", "section_id", "has_vocal", "vocal_ratio", "lyrics_line_nos", "suggested_label"],
+        "required": [
+          "shot_id",
+          "index",
+          "start_frame",
+          "trim_frames",
+          "render_frames",
+          "k",
+          "start_s",
+          "end_s",
+          "duration_s",
+          "path",
+          "vocal_path",
+          "sha256",
+          "cut_reason",
+          "section_id",
+          "has_vocal",
+          "vocal_ratio",
+          "lyrics_line_nos",
+          "suggested_label"
+        ],
         "properties": {
           "shot_id": {
             "type": "string",
@@ -320,9 +455,37 @@
             "minimum": 1,
             "maximum": 60
           },
+          "start_frame": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 7920,
+            "description": "เฟรมเริ่มของช็อตบนเส้นเวลาเสียงมาสเตอร์ (24 fps) start_s = start_frame / 24"
+          },
+          "trim_frames": {
+            "type": "integer",
+            "minimum": 24,
+            "maximum": 175,
+            "description": "จำนวนเฟรมที่ใช้จริงในไฟล์ตัวเต็ม (= ความยาวท่อนเสียง x 24) NUC ตัดคลิปด้วยเลขเฟรมนี้ ปกติ 120-175 (5.0-7.29 วินาที) เป้าหมาย 144 (6.0 วินาที) ท่อนสุดท้ายสั้นได้ถึง 24"
+          },
+          "render_frames": {
+            "type": "integer",
+            "enum": [
+              124,
+              141,
+              158,
+              175
+            ],
+            "description": "จำนวนเฟรมที่ H3 เรนเดอร์จริง ตามกฎ 17k+5 ที่ 24 fps (k = 7, 8, 9, 10) = ค่า 17k+5 ที่เล็กที่สุดที่ >= trim_frames และไม่ต่ำกว่า 124"
+          },
+          "k": {
+            "type": "integer",
+            "minimum": 7,
+            "maximum": 10
+          },
           "start_s": {
             "type": "number",
-            "minimum": 0
+            "minimum": 0,
+            "description": "เวลาวินาที = เฟรม / 24 ปัดทศนิยม 3 ตำแหน่ง (ค่าจริงคือเลขเฟรม)"
           },
           "end_s": {
             "type": "number",
@@ -331,19 +494,46 @@
           "duration_s": {
             "type": "number",
             "minimum": 1.0,
-            "maximum": 6.5
+            "maximum": 7.292,
+            "description": "= trim_frames / 24"
           },
           "path": {
             "type": "string",
             "pattern": "^04_Chunks/audio_6s/S[0-9]{2}\\.wav$"
           },
+          "vocal_path": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "string",
+                "pattern": "^04_Chunks/audio_6s/S[0-9]{2}_vocal\\.wav$"
+              }
+            ],
+            "description": "เสียงร้องล้วนของท่อนนี้ (ใช้เป็น <Audio 1> ของช็อต VOCAL เมื่อแยกเสียงได้)"
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
           "cut_reason": {
             "type": "string",
-            "enum": ["breath", "section_boundary", "downbeat", "hard_limit", "end_of_audio"],
+            "enum": [
+              "breath",
+              "section_boundary",
+              "downbeat",
+              "beat",
+              "length",
+              "end_of_audio"
+            ],
             "description": "เหตุผลของจุดตัดที่ end_s"
           },
           "section_id": {
-            "type": ["string", "null"],
+            "type": [
+              "string",
+              "null"
+            ],
             "pattern": "^[a-z][a-z0-9_]{0,31}$"
           },
           "has_vocal": {
@@ -364,11 +554,90 @@
           },
           "suggested_label": {
             "type": "string",
-            "enum": ["VOCAL", "B-ROLL", "DIALOGUE"],
+            "enum": [
+              "VOCAL",
+              "B-ROLL",
+              "DIALOGUE"
+            ],
             "description": "ป้ายที่แนะนำ: vocal_ratio >= 0.35 -> VOCAL, ต่ำกว่า -> B-ROLL (Claude เปลี่ยนได้ แต่ต้องให้เหตุผลใน continuity_report)"
           }
         }
       }
+    },
+    "timing": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "by",
+            "analyzed_at",
+            "library",
+            "bpm",
+            "beats_s",
+            "downbeats_s",
+            "vocal_separation",
+            "vocal_stem_path"
+          ],
+          "properties": {
+            "by": {
+              "const": "nuc_worker"
+            },
+            "analyzed_at": {
+              "$ref": "#/$defs/datetime"
+            },
+            "library": {
+              "type": "string",
+              "description": "เช่น librosa 0.11.0"
+            },
+            "bpm": {
+              "type": "number",
+              "minimum": 30,
+              "maximum": 260
+            },
+            "beats_s": {
+              "type": "array",
+              "maxItems": 3000,
+              "items": {
+                "type": "number",
+                "minimum": 0
+              }
+            },
+            "downbeats_s": {
+              "type": "array",
+              "maxItems": 1000,
+              "items": {
+                "type": "number",
+                "minimum": 0
+              },
+              "description": "จุดลงห้อง (ประมาณจากบีตทุก 4 บีตที่มีพลังงานสูงสุด)"
+            },
+            "vocal_separation": {
+              "type": "string",
+              "enum": [
+                "demucs",
+                "none"
+              ],
+              "description": "demucs = แยกเสียงร้องด้วย Demucs บน CPU แล้วใช้เสียงร้องล้วนเป็น <Audio 1> และหาจุดหายใจ"
+            },
+            "vocal_stem_path": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^04_Chunks/audio_6s/vocals_full\\.wav$"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "description": "เวลาที่แม่นระดับเฟรมจาก NUC (null = ยังไม่วิเคราะห์ หรือโหมด drama ที่ใช้เวลาจากเสียงพากย์)"
     }
   },
   "$defs": {
