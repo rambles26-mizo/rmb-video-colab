@@ -461,6 +461,11 @@
           ],
           "minimum": 0,
           "description": "งบ CU ของโปรเจกต์ (null = ไม่จำกัด) ถ้าคาดว่าจะเกิน n8n หยุดที่ Gate ถัดไปแล้วถามใน LINE"
+        },
+        "subtitle_enabled": {
+          "type": "boolean",
+          "default": false,
+          "description": "คัดลอกจาก storyboard ตอน init_shots: NUC ฝังซับ .ass ตอนต่อไฟล์ตัวเต็ม"
         }
       }
     },
@@ -744,6 +749,16 @@
                         "issue_th": {
                           "type": "string",
                           "maxLength": 300
+                        },
+                        "aspect": {
+                          "type": "string",
+                          "enum": [
+                            "visual",
+                            "lipsync",
+                            "continuity",
+                            "script"
+                          ],
+                          "description": "Dual-Track QC 4 ด้าน: visual = ภาพ/มือ/หน้า, lipsync = ปากตรงเสียง, continuity = ชุด/ฉาก/ทิศทาง, script = ตรงบท"
                         }
                       }
                     }
@@ -861,6 +876,17 @@
               "$ref": "#/$defs/datetime"
             }
           ]
+        },
+        "subtitles_path": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/rel_path"
+            }
+          ],
+          "description": "06_Final/subtitles.ass ที่ฝังลงไฟล์ (null = ไม่มีซับ)"
         }
       }
     },
@@ -998,6 +1024,142 @@
         "description": "idempotency key ที่ผู้เรียกสร้าง (คำขอที่ key ซ้ำได้ผลเดิมโดยไม่ทำซ้ำ)"
       },
       "description": "idempotency key ของคำขอที่ Broker ทำแล้ว (เก็บ 500 ล่าสุด) คำขอซ้ำได้ผลเดิม"
+    },
+    "final_qc": {
+      "description": "Final QC ทางเทคนิคของไฟล์ตัวเต็ม (NUC ตรวจก่อนส่ง Gate 4) null = ยังไม่ตรวจ",
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "checked_at",
+            "video_s",
+            "audio_s",
+            "delta_s",
+            "black_segments",
+            "mean_volume_db",
+            "max_volume_db",
+            "issues"
+          ],
+          "properties": {
+            "status": {
+              "type": "string",
+              "enum": [
+                "passed",
+                "warn",
+                "failed"
+              ]
+            },
+            "checked_at": {
+              "$ref": "#/$defs/datetime"
+            },
+            "video_s": {
+              "type": "number",
+              "minimum": 0
+            },
+            "audio_s": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "delta_s": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "frames": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "black_segments": {
+              "type": "array",
+              "maxItems": 50,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "start_s",
+                  "end_s"
+                ],
+                "properties": {
+                  "start_s": {
+                    "type": "number"
+                  },
+                  "end_s": {
+                    "type": "number"
+                  },
+                  "shot_id": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                }
+              }
+            },
+            "mean_volume_db": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "max_volume_db": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "subtitles": {
+              "type": "boolean"
+            },
+            "issues": {
+              "type": "array",
+              "maxItems": 30,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "code",
+                  "severity",
+                  "message_th"
+                ],
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "enum": [
+                      "DURATION_MISMATCH",
+                      "NO_AUDIO",
+                      "BLACK_FRAMES",
+                      "CLIPPING",
+                      "TOO_QUIET",
+                      "FRAME_COUNT",
+                      "SUBTITLE"
+                    ]
+                  },
+                  "severity": {
+                    "type": "string",
+                    "enum": [
+                      "warn",
+                      "fail"
+                    ]
+                  },
+                  "message_th": {
+                    "type": "string",
+                    "maxLength": 300
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
     }
   },
   "$defs": {
@@ -1377,6 +1539,18 @@
                 "$ref": "#/$defs/shot_id"
               },
               "description": "เช่น retry 4, 12 -> [S04, S12]"
+            },
+            "prompt_overrides": {
+              "type": "object",
+              "maxProperties": 99,
+              "propertyNames": {
+                "pattern": "^S[0-9]{2}$"
+              },
+              "additionalProperties": {
+                "type": "string",
+                "maxLength": 1200
+              },
+              "description": "retry: prompt ฉบับแก้รายช็อต (n8n ให้ Gemini เขียนจากหมายเหตุของผู้ใช้)"
             }
           }
         },
@@ -2242,6 +2416,21 @@
           "type": "number",
           "minimum": 0,
           "description": "CU ที่ช็อตนี้ใช้ไป = (render_s + load_s + upscale_s) / 3600 x เรต GPU"
+        },
+        "prompt_override": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 1200,
+          "description": "prompt ฉบับแก้จาก retry ล่าสุด (Broker ตั้งจาก gate_command retry args.prompt_overrides)"
+        },
+        "camera_movement": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 160
         }
       },
       "allOf": [

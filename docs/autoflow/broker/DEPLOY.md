@@ -5,11 +5,12 @@ State Broker เป็นผู้เขียนคนเดียวของ 
 ## ขั้นตอน (ประมาณ 10 นาที)
 
 1. เปิด [script.google.com](https://script.google.com) ด้วยบัญชีที่เป็นเจ้าของโฟลเดอร์ `RMB_AutoFlow` → **New project** → ตั้งชื่อ `RMB AutoFlow Broker`
-2. ลบโค้ดเดิมใน `Code.gs` แล้ววางเนื้อหาทั้งหมดจาก [`Code.gs`](Code.gs) → กด 💾
+2. ลบโค้ดเดิมใน `Code.gs` แล้ววางเนื้อหาทั้งหมดจาก [`state_broker.gs`](state_broker.gs) (v1.2.0) → กด 💾 (ชื่อไฟล์ใน Apps Script เป็นอะไรก็ได้)
 3. ⚙ **Project Settings**
    - Time zone: `(GMT+07:00) Bangkok`
    - **Script properties** → Add: `ROOT_FOLDER_ID` = id ของโฟลเดอร์ `RMB_AutoFlow` (ส่วนท้ายของ URL `https://drive.google.com/drive/folders/<id>`)
    - (ไม่บังคับ) `LINE_OWNER_USER_IDS` = userId ของ LINE ที่สั่งงานได้ คั่นด้วย `,`
+   - (แนะนำ) `BROKER_SECRET` = สุ่ม 48–64 ตัว (เช่น `python -c "import secrets;print(secrets.token_hex(32))"`) เมื่อตั้งแล้วทุกคำขอต้องมี `ts` + `sig` = hex(HMAC-SHA256(BROKER_SECRET, `ts.action.key`)) นาฬิกาต่างได้ ±300 วินาที กันการยิงคำขอเก่าซ้ำแม้ token รั่ว
 4. กลับไป Editor เลือกฟังก์ชัน `setupTokens` → **Run** → อนุญาตสิทธิ์ Drive (ครั้งแรกจะมีหน้าเตือน "Google hasn't verified this app" กด Advanced → Go to ... เพราะเป็นสคริปต์ของคุณเอง)
    - ระบบสร้าง `TOKEN_N8N`, `TOKEN_NUC`, `TOKEN_COLAB_VIDEO`, `TOKEN_COLAB_IMAGE` ใน Script properties (ยาว 64 ตัว)
 5. **Deploy** → **New deployment** → ⚙ เลือก **Web app**
@@ -20,10 +21,12 @@ State Broker เป็นผู้เขียนคนเดียวของ 
 
 | เครื่อง | ตัวแปร |
 |---|---|
-| NUC (`.env`) | `BROKER_URL`, `BROKER_TOKEN` = `TOKEN_NUC` |
-| n8n (Credentials / Variables) | `BROKER_URL`, `BROKER_TOKEN` = `TOKEN_N8N` |
-| Colab rmb-video-colab (Secrets) | `RMB_BROKER_URL`, `RMB_BROKER_TOKEN` = `TOKEN_COLAB_VIDEO` |
-| Colab rmb-image-colab (Secrets) | `RMB_BROKER_URL`, `RMB_BROKER_TOKEN` = `TOKEN_COLAB_IMAGE` |
+| NUC (`.env`) | `BROKER_URL`, `BROKER_TOKEN` = `TOKEN_NUC`, `BROKER_SECRET` |
+| n8n (env ของ container) | `RMB_BROKER_URL`, `RMB_BROKER_TOKEN` = `TOKEN_N8N`, `RMB_BROKER_SECRET` |
+| Colab rmb-video-colab (Secrets) | `RMB_BROKER_URL`, `RMB_BROKER_TOKEN` = `TOKEN_COLAB_VIDEO`, `RMB_BROKER_SECRET` |
+| Colab rmb-image-colab (Secrets) | `RMB_BROKER_URL`, `RMB_BROKER_TOKEN` = `TOKEN_COLAB_IMAGE`, `RMB_BROKER_SECRET` |
+
+ถ้าตั้ง `BROKER_SECRET` ใน Apps Script ต้องใส่ค่าเดียวกันให้ทุกเครื่องก่อน ไม่งั้นทุกคำขอจะได้ `UNAUTHORIZED` (Colab เฟส 4 จะรองรับ ถ้าใช้ Colab ก่อนเฟส 4 ให้เว้น BROKER_SECRET ไว้ก่อน)
 
 7. ทดสอบ: เปิด `{Web app URL}?action=health` ในเบราว์เซอร์ ต้องได้ `{"ok":true,...}` และจาก NUC: `python nuc/nuc_worker.py check`
 

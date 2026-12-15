@@ -396,6 +396,26 @@
               ],
               "minimum": 1,
               "description": "rev ของ storyboard ที่ผ่าน Gate 1 (Colab ตรวจกับ manifest.files.storyboard.approved_rev และ approved_sha256 ก่อนเรนเดอร์)"
+            },
+            "prompt_overrides": {
+              "type": [
+                "object",
+                "null"
+              ],
+              "maxProperties": 99,
+              "propertyNames": {
+                "pattern": "^S[0-9]{2}$"
+              },
+              "additionalProperties": {
+                "type": "string",
+                "minLength": 10,
+                "maxLength": 1200
+              },
+              "description": "render_drafts ที่มาจาก retry: shot_id -> prompt ฉบับแก้ (Colab ใช้แทน prompt_en)"
+            },
+            "subtitle_enabled": {
+              "type": "boolean",
+              "description": "ข้อมูลประกอบ (ซับฝังโดย NUC ตอนต่อไฟล์ Colab ไม่ต้องทำอะไร)"
             }
           }
         },

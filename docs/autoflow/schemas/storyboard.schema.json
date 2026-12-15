@@ -716,6 +716,66 @@
           }
         }
       }
+    },
+    "subtitle_enabled": {
+      "type": "boolean",
+      "default": false,
+      "description": "ระดับโปรเจกต์: true = NUC สร้างซับ .ass จากเนื้อร้อง (VOCAL) / บทพูด (DIALOGUE) ตามช่วง audio_in_s–audio_out_s แล้วฝังลงไฟล์ตัวเต็ม (ไม่มีช่อง = false)"
+    },
+    "look_bible": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "style_lock_en",
+        "palette",
+        "lighting_en",
+        "lens_film_en",
+        "wardrobe_lock_en",
+        "negative_en"
+      ],
+      "description": "ล็อกสไตล์ทั้งเรื่อง: ทุก prompt_en ต้องขึ้นต้นด้วย style_lock_en ตรงตัว และห้ามขัดกับ negative_en",
+      "properties": {
+        "style_lock_en": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 300
+        },
+        "palette": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 6,
+          "items": {
+            "type": "string",
+            "pattern": "^#[0-9A-Fa-f]{6}$"
+          }
+        },
+        "lighting_en": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "lens_film_en": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "เลนส์/ฟิล์ม/เกรน เช่น 35mm anamorphic, soft film grain"
+        },
+        "wardrobe_lock_en": {
+          "type": "object",
+          "maxProperties": 12,
+          "additionalProperties": {
+            "type": "string",
+            "maxLength": 300
+          },
+          "description": "ref_id ตัวละคร -> ชุดที่ต้องเหมือนกันทุกช็อต"
+        },
+        "negative_en": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "string",
+            "maxLength": 80
+          }
+        }
+      }
     }
   },
   "allOf": [
@@ -1165,6 +1225,28 @@
           "type": "string",
           "maxLength": 200,
           "description": "สิ่งที่ Vision QC / ผู้ใช้ควรเช็กในช็อตนี้ เช่น 'ปากตรงเนื้อร้อง', 'ร่มสีเหลืองต้องไม่หาย'"
+        },
+        "camera_movement": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160,
+          "description": "การเคลื่อนกล้องภาษาอังกฤษแยกจากคำบรรยายฉาก เช่น \"slow push-in from MS to MCU\" (ระบบต่อท้าย prompt ให้เอง ห้ามเขียนซ้ำใน prompt_en)"
+        },
+        "prompt_override": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 1200,
+          "description": "prompt ฉบับแก้ตอน retry (Gate 3) ถ้าไม่ใช่ null Colab ใช้แทน prompt_en ของช็อตนี้"
+        },
+        "subtitle_text": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 200,
+          "description": "ข้อความซับของช็อต (null = ใช้ lyrics / dialogue.line)"
         }
       },
       "allOf": [

@@ -224,6 +224,13 @@
           ],
           "minimum": 1,
           "description": "ใช้กับ action = storyboard_ready: rev ของ storyboard.json ที่เขียนเสร็จ"
+        },
+        "subtitle_enabled": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "ฝังซับเนื้อร้อง/บทพูดในไฟล์ตัวเต็ม (null = ค่าเริ่มต้นของ n8n)"
         }
       },
       "allOf": [

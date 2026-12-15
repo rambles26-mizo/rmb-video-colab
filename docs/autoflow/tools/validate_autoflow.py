@@ -45,7 +45,7 @@ RENDER_FRAMES = (124, 141, 158, 175)   # 17k+5, k = 7..10
 TRIM_MIN, TRIM_MAX, TRIM_LAST_MIN = 120, 175, 24
 CHAIN_MAX_DEFAULT = 4
 SHOT_STATUSES = ["pending_draft", "rendering_draft", "review", "pending_upscale", "upscaling", "done", "failed"]
-# ตารางสถานะที่อนุญาต (ต้องตรงกับ ALLOWED ใน broker/Code.gs)
+# ตารางสถานะที่อนุญาต (ต้องตรงกับ ALLOWED ใน broker/state_broker.gs)
 ALLOWED_TRANSITIONS = {
     ("pending_draft", "rendering_draft"),   # claim
     ("rendering_draft", "review"),          # ตัวร่างเสร็จ
@@ -209,6 +209,23 @@ def check_storyboard(sb: dict, where: str, rep: Report) -> None:
         carry = s["continuity"]["carry_over_from"]
         if carry and (carry not in ids or shot_num(carry) >= n):
             rep.err(w, f"continuity.carry_over_from ({carry}) ต้องเป็นช็อตก่อนหน้า")
+    # look_bible / camera_movement / เนื้อร้องในเครื่องหมายคำพูด (ฟิลด์ใหม่ v1.1 ไม่บังคับ)
+    lb = sb.get("look_bible")
+    for s in shots:
+        w = f"{where} {s['shot_id']}"
+        if lb and not s["prompt_en"].startswith(lb["style_lock_en"]):
+            rep.err(w, "prompt_en ต้องขึ้นต้นด้วย look_bible.style_lock_en ตรงตัว (ล็อกสไตล์ทั้งเรื่อง)")
+        cm = s.get("camera_movement")
+        if cm and cm.lower() in s["prompt_en"].lower():
+            rep.warn(w, "camera_movement ซ้ำอยู่ใน prompt_en (แยกฟิลด์แล้ว ระบบต่อท้ายให้เอง)")
+        if s["label"] in ("VOCAL", "DIALOGUE") and lb and '"' not in s["prompt_en"]:
+            rep.warn(w, "ช็อตลิปซิงก์ควรใส่เนื้อร้อง/บทพูดในเครื่องหมายคำพูดใน prompt_en")
+        po = s.get("prompt_override")
+        if po:
+            used_o = set(TAG_RE.findall(po))
+            for slot in ("1", "2", "3"):
+                if (s["refs"][f"picture_{slot}"] is not None) != (slot in used_o):
+                    rep.err(w, f"prompt_override ใช้แท็ก <Picture {slot}> ไม่ตรงกับ refs")
     # references / characters
     refs = {r["ref_id"]: r for r in sb["references"]}
     if len(refs) != len(sb["references"]):

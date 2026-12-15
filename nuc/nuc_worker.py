@@ -76,6 +76,7 @@ DISSOLVE_FRAMES = 12     # dissolve / fade_in ยาว 0.5 วินาที
 PROJECT_RE = re.compile(r"^[0-9]{8}_[A-Za-z0-9][A-Za-z0-9_-]{0,47}$")
 SHOT_RE = re.compile(r"^S(0[1-9]|[1-5][0-9]|60)$")
 PROXY_PREFIXES = ("05_LINE_Previews/", "03_References/")
+FILES_RE = re.compile(r"^01_Input/(voice/)?[^/\\:*?\"<>|]+\.(mp3|wav|flac|m4a|txt|md)$")
 PROXY_EXTS = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png"}
 DEFAULT_WEIGHTS = {"length": 1.0, "vocal_energy": 4.0, "beat": 1.0, "downbeat": 1.5, "section": 6.0}
 BREATH_LEVEL = 0.12      # พลังงานเสียงร้อง (0-1) ต่ำกว่านี้ถือเป็นจุดหายใจ
@@ -103,6 +104,7 @@ class Config:
     image_ttl_days: int = 7
     broker_url: str = ""
     broker_token: str = ""
+    broker_secret: str = ""
     n8n_callback_url: str = ""
     ffmpeg: str = "ffmpeg"
     ffprobe: str = "ffprobe"
@@ -115,6 +117,7 @@ class Config:
     grid_width: int = 1040
     grid_max_bytes: int = 500_000
     font_path: str = ""
+    subtitle_fonts_dir: str = ""
     drive_sync_timeout_s: int = 600
     request_max_skew_s: int = 300
     weights: dict = field(default_factory=lambda: dict(DEFAULT_WEIGHTS))
@@ -137,6 +140,7 @@ class Config:
             image_ttl_days=int(_env("IMAGE_URL_TTL_DAYS", "7")),
             broker_url=_env("BROKER_URL", "") or "",
             broker_token=_env("BROKER_TOKEN", "") or "",
+            broker_secret=_env("BROKER_SECRET", "") or "",
             n8n_callback_url=_env("N8N_CALLBACK_URL", "") or "",
             ffmpeg=_env("FFMPEG_BIN", "ffmpeg"),
             ffprobe=_env("FFPROBE_BIN", "ffprobe"),
@@ -149,6 +153,7 @@ class Config:
             grid_width=int(_env("GRID_WIDTH", "1040")),
             grid_max_bytes=int(_env("GRID_MAX_BYTES", "500000")),
             font_path=_env("FONT_PATH", "") or "",
+            subtitle_fonts_dir=_env("SUBTITLE_FONTS_DIR", "") or "",
             drive_sync_timeout_s=int(_env("DRIVE_SYNC_TIMEOUT_S", "600")),
             request_max_skew_s=int(_env("REQUEST_MAX_SKEW_S", "300")),
         )
@@ -282,9 +287,13 @@ class Broker:
     def call(self, action: str, args: dict | None = None, key: str | None = None, retries: int = 3) -> dict:
         if not self.enabled:
             raise JobError("CONFIG", "ยังไม่ได้ตั้ง BROKER_URL / BROKER_TOKEN")
-        body = {"token": self.cfg.broker_token, "action": action, "args": args or {}, "key": key}
         last_err = None
         for attempt in range(retries):
+            body = {"token": self.cfg.broker_token, "action": action, "args": args or {}, "key": key}
+            if self.cfg.broker_secret:  # ชั้นที่สองของ Broker v1.2 (กัน replay)
+                ts = int(time.time())
+                body["ts"] = ts
+                body["sig"] = hmac.new(self.cfg.broker_secret.encode(), f"{ts}.{action}.{key or ''}".encode(), hashlib.sha256).hexdigest()
             try:
                 r = self.session.post(self.cfg.broker_url, data=json.dumps(body, ensure_ascii=False).encode("utf-8"),
                                       headers={"Content-Type": "application/json"}, timeout=60, allow_redirects=True)
@@ -774,8 +783,11 @@ class Worker:
         if not key or not re.match(r"^[A-Za-z0-9][A-Za-z0-9:._-]{7,127}$", key):
             raise JobError("BAD_INPUT", "ต้องมี idempotency key 8-128 ตัว (A-Z a-z 0-9 : . _ -)")
         old = self.store.by_key(key)
-        if old:
+        if old and old.status != "failed":
             return old, True
+        if old:  # งานเดิมล้ม: ส่ง key เดิมซ้ำ = ลองใหม่ (n8n ไม่ต้องสร้าง key ใหม่)
+            old.key = f"{key}#retry-{old.job_id}"
+            self.store.update(old)
         job = Job(job_id="N" + datetime.now(TZ_BKK).strftime("%Y%m%d%H%M%S") + "-" + uuid.uuid4().hex[:6],
                   kind=kind, args=args, key=key)
         self.store.add(job)
@@ -1226,6 +1238,11 @@ class Worker:
                 lut = self.cfg.lut_path.replace("\\", "/").replace(":", "\\:")
                 filters.append(f"[{vout}]lut3d=file='{lut}'[vlut]")
                 vout = "vlut"
+            # ซับ .ass (nuc_worker_patch.py) ฝังในการเข้ารหัสรอบเดียวกัน
+            sub = self.subtitle_filter(pid, m, sb, W, H, tmp) if hasattr(self, "subtitle_filter") else None
+            if sub:
+                filters.append(f"[{vout}]{sub[0]}[vsub]")
+                vout = "vsub"
             n_in = len(sources)
             map_audio: list[str] = []
             samples_total = total_frames * SAMPLES_PER_FRAME
@@ -1271,9 +1288,15 @@ class Worker:
             self.drive.copy_atomic(out_local, self.drive.abs(pid, rel))
             sha = sha256_file(out_local)
             assembled = now_iso()
-            self._patch_final(pid, {"final.status": "ready", "final.path": rel, "final.probe": probe,
-                                    "final.sha256": sha, "final.assembled_at": assembled}, f"nuc:assemble:{key}")
+            values = {"final.status": "ready", "final.path": rel, "final.probe": probe,
+                      "final.sha256": sha, "final.assembled_at": assembled}
+            qc = self.run_final_qc(pid, m, out_local, total_frames, bool(sub)) if hasattr(self, "run_final_qc") else None
+            if qc is not None:  # Final QC (ffprobe + blackdetect + volumedetect) ก่อนแจ้ง Gate 4
+                values["final_qc"] = qc
+                values["final.subtitles_path"] = sub[1] if sub else None
+            self._patch_final(pid, values, f"nuc:assemble:{key}")
             return {"path": rel, "probe": probe, "sha256": sha, "frames": total_frames,
+                    "final_qc": (qc or {}).get("status"), "subtitles": sub[2] if sub else 0,
                     "duration_s": f2s(total_frames), "width": W, "height": H, "audio_source": audio_source}
         except JobError:
             self._patch_final(pid, {"final.status": "failed"}, f"nuc:assemble-failed:{key}")
@@ -1327,7 +1350,7 @@ def validate_or_raise(doc: dict, name: str) -> None:
 
     rep = validate_autoflow.validate_document(doc, name)
     if rep.errors:
-        raise JobError("VALIDATION", "; ".join(rep.errors[:5]))
+        raise JobError("VALIDATION", "; ".join(rep.errors[:20]))
 
 
 # ============================================================================= HTTP server
@@ -1337,13 +1360,15 @@ def create_app(worker: Worker) -> Flask:
     app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024
 
     def verify() -> dict:
-        """ตรวจลายเซ็นคำขอจาก n8n: X-RMB-Signature = HMAC-SHA256(secret, timestamp + "." + body)"""
+        """ตรวจลายเซ็นคำขอจาก n8n: X-RMB-Signature = HMAC-SHA256(secret, timestamp + "." + body)
+        คำขอ GET ไม่มี body จึงเซ็น timestamp + "." + path พร้อม query (เช่น /files/2026..._X/01_Input/a.mp3) กันใช้ลายเซ็นซ้ำกับไฟล์อื่น"""
         ts = request.headers.get("X-RMB-Timestamp", "")
         sig = request.headers.get("X-RMB-Signature", "")
         body = request.get_data(cache=True) or b""
+        signed = body if request.method != "GET" else request.full_path.rstrip("?").encode("utf-8")
         if not ts.isdigit() or abs(time.time() - int(ts)) > cfg.request_max_skew_s:
             abort(Response(json.dumps({"ok": False, "code": "STALE", "error": "timestamp เก่าหรือไม่มี"}), 401, mimetype="application/json"))
-        exp = hmac.new(cfg.shared_secret.encode(), ts.encode() + b"." + body, hashlib.sha256).hexdigest()
+        exp = hmac.new(cfg.shared_secret.encode(), ts.encode() + b"." + signed, hashlib.sha256).hexdigest()
         if not hmac.compare_digest(exp, sig):
             abort(Response(json.dumps({"ok": False, "code": "UNAUTHORIZED", "error": "ลายเซ็นไม่ถูกต้อง"}), 401, mimetype="application/json"))
         try:
@@ -1367,6 +1392,15 @@ def create_app(worker: Worker) -> Flask:
             return jsonify({"ok": False, "code": e.code, "error": e.message}), 400
         return jsonify({"ok": True, "duplicate": dup, "job": job.public()}), (200 if dup else 202)
 
+    @app.get("/jobs")
+    def job_by_key():
+        """หางานจาก idempotency key (?key=...) ให้ n8n ดูผลงานเดิมได้โดยไม่ต้องส่งงานซ้ำ"""
+        verify()
+        job = worker.store.by_key(request.args.get("key", ""))
+        if not job:
+            return jsonify({"ok": False, "code": "NOT_FOUND"}), 404
+        return jsonify({"ok": True, "job": job.public()})
+
     @app.get("/jobs/<job_id>")
     def job_status(job_id: str):
         verify()
@@ -1374,6 +1408,37 @@ def create_app(worker: Worker) -> Flask:
         if not job:
             return jsonify({"ok": False, "code": "NOT_FOUND"}), 404
         return jsonify({"ok": True, "job": job.public()})
+
+    @app.get("/files/<project_id>/<path:rel>")
+    def files(project_id: str, rel: str):
+        """ให้ n8n ดึงไฟล์ต้นฉบับ (เพลง / เนื้อเพลง) ไปส่ง Gemini โดยไม่ต้องมี credential ของ Drive (ต้องมีลายเซ็น)"""
+        verify()
+        if not PROJECT_RE.match(project_id) or not FILES_RE.match(rel) or ".." in rel.split("/"):
+            return jsonify({"ok": False, "code": "FORBIDDEN", "error": "ดึงได้เฉพาะไฟล์เสียง/ข้อความใน 01_Input/"}), 403
+        try:
+            path = worker.drive.wait_for(worker.drive.abs(project_id, rel), timeout_s=int(request.args.get("wait", "120")))
+        except JobError as e:
+            return jsonify({"ok": False, "code": e.code, "error": e.message}), 404
+        mime = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+        resp = send_file(path, mimetype=mime, conditional=False, etag=False, max_age=0)
+        resp.headers["X-RMB-Sha256"] = sha256_file(path)
+        if path.suffix.lower() in (".mp3", ".wav", ".flac", ".m4a"):
+            try:
+                resp.headers["X-RMB-Duration-S"] = f"{worker.ff.audio_info(path)['duration_s']:.3f}"
+            except JobError:
+                pass
+        return resp
+
+    @app.post("/validate")
+    def validate():
+        """ตรวจเอกสาร AutoFlow (เช่น storyboard ที่ Gemini เขียน) ด้วย validator ตัวเดียวกับใน repo"""
+        body = verify()
+        doc = body.get("doc")
+        try:
+            validate_or_raise(doc, body.get("name") or "document")
+        except JobError as e:
+            return jsonify({"ok": True, "valid": False, "errors": e.message.split("; ")})
+        return jsonify({"ok": True, "valid": True, "errors": []})
 
     @app.post("/sign")
     def sign():
@@ -1465,6 +1530,16 @@ def cmd_check(worker: Worker) -> int:
         p = subprocess.run([sys.executable, "-m", "demucs", "--help"], capture_output=True, text=True)
         line(p.returncode == 0, "demucs พร้อมใช้ (VOCAL_SEPARATION=demucs)")
     return 0 if ok else 1
+
+
+# ============================================================================= patch เสริม (ซับ .ass + Final QC)
+try:
+    sys.path.insert(0, str(HERE))
+    import nuc_worker_patch as _patch  # noqa: E402
+
+    _patch.install(Worker, globals())
+except ImportError:  # ไม่มีไฟล์ patch: assemble ทำงานแบบเดิม
+    _patch = None
 
 
 def main(argv: list[str] | None = None) -> int:

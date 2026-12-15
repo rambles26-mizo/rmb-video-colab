@@ -101,7 +101,14 @@ return [{ json: { body, headers: { 'X-RMB-Timestamp': ts, 'X-RMB-Signature': sig
 | `POST /jobs/cleanup` | `project_id`, `force` | ลบไฟล์ใต้ `04_Chunks/` หลัง `final` พร้อม (เก็บ `06_Final/`) |
 | `POST /sign` | `project_id`, `paths`, `ttl_days` | ออก Image Proxy URL ให้ไฟล์ใน `05_LINE_Previews/` หรือ `03_References/` |
 | `GET /img/<project_id>/<path>?exp=&sig=` | | ให้ LINE ดึงรูป ตรวจลายเซ็นและวันหมดอายุ (ค่าเริ่มต้น 7 วัน) เสิร์ฟจาก cache ของ NUC ก่อน แล้วจึง Drive |
+| `GET /jobs?key=<idempotency key>` | | หางานจาก key (n8n ใช้ตรวจว่าเคยสั่งงานนี้แล้วหรือยัง) |
 | `GET /health` | | สถานะเครื่อง |
+
+### ส่วนเสริม `nuc_worker_patch.py` (ซับ .ass + Final QC)
+วางไว้โฟลเดอร์เดียวกับ `nuc_worker.py` แล้วโหลดอัตโนมัติ (ถ้าไม่มีไฟล์ งานต่อไฟล์ทำงานแบบเดิม)
+- **ซับ**: ถ้า `settings.subtitle_enabled` / `storyboard.subtitle_enabled` = true สร้าง `06_Final/subtitles.ass` จากเนื้อร้อง (VOCAL ตาม `lyrics_lines` ที่ตกในช่วง audio_in–audio_out ของช็อต) และบทพูด (DIALOGUE เริ่ม +0.12 วินาที ยาวตาม est_seconds) ใช้ `subtitle_text` แทนได้รายช็อต (`""` = ปิด) ฟอนต์ Noto Sans Thai (`SUBTITLE_FONTS_DIR`) แล้วฝังด้วยฟิลเตอร์ `ass` ในการเข้ารหัสครั้งเดียว
+- **Final QC** ก่อนการ์ด Gate 4: `ffprobe` ความยาวภาพ/เสียง (ต่าง > 0.05 วิ = warn, > 0.5 วิ = fail), `blackdetect` (ภาพดำรวม > 2 วิ = fail ไม่นับ fade-in ≤ 0.6 วิ), `volumedetect` (พีค ≥ −0.1 dB = clipping, เฉลี่ย < −35 dB = เบาเกิน) บันทึก `manifest.final_qc` (passed / warn / failed + issues ภาษาไทย)
+- ใช้เดี่ยวได้: `python nuc/nuc_worker_patch.py qc <ไฟล์.mp4> [--frames N] [--no-audio]` และ `python nuc/nuc_worker_patch.py ass <manifest.json> <storyboard.json> <ออก.ass> [--audio-map audio_map.json]`
 
 ## เมื่อ State Broker ล่ม
 
@@ -111,5 +118,5 @@ return [{ json: { body, headers: { 'X-RMB-Timestamp': ts, 'X-RMB-Signature': sig
 
 ```bash
 pip install -r nuc/requirements.txt
-python tests/test_nuc_worker.py     # ใช้เพลง/วิดีโอสังเคราะห์ ไม่ต้องมี Drive/Broker/n8n จริง ราว 3 นาที
+python tests/test_nuc_worker.py     # ใช้เพลง/วิดีโอสังเคราะห์ ไม่ต้องมี Drive/Broker/n8n จริง ราว 4 นาที (รวมซับ + Final QC)
 ```

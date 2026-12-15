@@ -1,8 +1,8 @@
 # BUILD_STATUS
 
-**สถานะ: 🟡 IN_PROGRESS (RMB AutoFlow · เฟส 1 (Schema v1) และเฟส 2 (NUC worker) เสร็จ รอสั่งเฟส 3)**
+**สถานะ: 🟡 IN_PROGRESS (RMB AutoFlow · เฟส 1–3 เสร็จ + Director skill / ซับ / Final QC · รอสั่งเฟส 4)**
 
-งาน: RMB AutoFlow ระบบผลิตวิดีโอ AI 2–5 นาทีอัตโนมัติ คู่ขนานกับโหมด Manual เดิม · เฟส 1 = Schema ไฟล์กลาง + State Broker + Claude Desktop · เฟส 2 = สคริปต์ฝั่ง Intel NUC
+งาน: RMB AutoFlow ระบบผลิตวิดีโอ AI 2–5 นาทีอัตโนมัติ คู่ขนานกับโหมด Manual เดิม · เฟส 1 = Schema ไฟล์กลาง + State Broker + Claude Desktop · เฟส 2 = สคริปต์ฝั่ง Intel NUC · เฟส 3 = n8n workflows 3 ตัว + Skill `rmb-autoflow-director`
 
 Branch: `claude/project-thread-07zuyj` (ยังไม่เปิด Pull Request จนถึงเฟส 4) · งานก่อนหน้า: Studio v2.4.0 Smart Output Naming + Upscale Video Only (`b59fcba`) ✅ COMPLETED
 
@@ -12,14 +12,14 @@ Branch: `claude/project-thread-07zuyj` (ยังไม่เปิด Pull Requ
 | 1 | JSON Schema v1 (Draft 2020-12): manifest, active_queue, storyboard, audio_map, inbox_ticket พร้อม `rev`, `lease`, `attempt`, `content_hash`, `history`, `card_rev`, `processed_event_ids` และกริดเฟรม 17k+5 | `docs/autoflow/schemas/*.schema.json` | ✅ เสร็จ (อัปเดต v1) |
 | 2 | ไฟล์ตัวอย่างกรอกครบ: MV 20 ช็อตบนกริดเฟรม (Gate 3 รอบ 2, S04 กำลังเรนเดอร์ถือ lease), ละครสั้น 20 ช็อต (Gate 1), คิวงาน, ใบงาน 2 แบบ | `docs/autoflow/examples/` | ✅ เสร็จ (อัปเดต v1) |
 | 3 | ตัวตรวจไฟล์ (schema + กริดเฟรม + ตารางสถานะ + lease/attempt/CU/card_rev ข้ามไฟล์) | `docs/autoflow/tools/validate_autoflow.py` | ✅ เสร็จ (อัปเดต v1) |
-| 4 | State Broker (Google Apps Script) ผู้เขียนคนเดียวของ manifest + active_queue: LockService, idempotency key, rev, ตารางสถานะ, lease/heartbeat/reconcile, LINE dedup + stale_card, outbox | `docs/autoflow/broker/Code.gs`, `DEPLOY.md`, `test_broker_sim.js` | ✅ เสร็จ (ใหม่) |
+| 4 | State Broker v1.2 (Google Apps Script) ผู้เขียนคนเดียวของ manifest + active_queue: LockService, idempotency key, rev, ตารางสถานะ, claim/heartbeat/transition/reconcile, LINE dedup + stale_card, outbox, try_lock, put_ticket, `BROKER_SECRET` (HMAC ts+action+key ±300 วิ), retry `prompt_overrides`, init_shots ส่ง `camera_movement`/`prompt_override`/`subtitle_enabled` | `docs/autoflow/broker/state_broker.gs` (เปลี่ยนชื่อจาก Code.gs), `DEPLOY.md`, `test_broker_sim.js` | ✅ เสร็จ (v1.2) |
 | 5 | Claude Desktop: Filesystem MCP 2.4.3 สำหรับ Windows NUC (`_System` อ่านอย่างเดียว) + คู่มือติดตั้ง | `docs/autoflow/claude_desktop/claude_desktop_config*.json`, `SETUP_WINDOWS_NUC.md` | ✅ เสร็จ |
-| 6 | System Prompt: Showrunner / Scriptwriter / Continuity Reviewer (อัปเดตเป็น `rev` + กริดเฟรม + continuous) | `docs/autoflow/claude_desktop/SYSTEM_PROMPT.md` | ✅ เสร็จ (อัปเดต v1) |
+| 6 | System Prompt: Showrunner / Scriptwriter / Continuity Reviewer (อัปเดต look_bible, camera_movement, ซับ, prompt_override) + **Skill `rmb-autoflow-director`** (ผสานเทคนิค AIhubSkill: ฮุก 2 ช็อตแรก, เวลาอิงเฟรม, ลิปซิงก์ตามเนื้อร้องในเครื่องหมายคำพูด, Dual-Track QC 4 ด้าน) | `docs/autoflow/claude_desktop/SYSTEM_PROMPT.md`, `rmb-autoflow-director/SKILL.md`, `rmb-autoflow-director.zip` | ✅ เสร็จ |
 | 7 | README (ownership ผ่าน Broker, กติกาข้อมูล, state machine, Gate, คิวงาน) | `docs/autoflow/README.md` | ✅ เสร็จ (อัปเดต v1) |
-| 8 | เฟส 2: NUC worker: webhook server (HMAC + idempotency), หั่นเสียงกริดเฟรม 17k+5 ด้วย DP, voice master ละคร, ตาราง 3x3 ติดเลขช็อต < 500KB, Image Proxy URL ให้ LINE, ต่อคลิปตัวเต็ม 2–5 นาที, cleanup, outbox | `nuc/nuc_worker.py`, `nuc/requirements.txt`, `nuc/.env.example`, `nuc/README.md` | ✅ เสร็จ |
-| 9 | ทดสอบ | `tests/test_autoflow_schemas.py`, `tests/test_nuc_worker.py` | ✅ เสร็จ |
-| 10 | เฟส 3: n8n workflows (Inbound & Kickoff, Quality Gate & LINE Control, CU Watchdog + reconcile) | – | ⏳ รอสั่ง |
-| 11 | เฟส 4: Queue Worker ที่คุยกับ Broker / Upscale Only / Smart Naming / ปุ่ม AutoMV ใน 3 repo + PR | – | ⏳ รอสั่ง |
+| 8 | เฟส 2: NUC worker: webhook server (HMAC + idempotency), หั่นเสียงกริดเฟรม 17k+5 ด้วย DP, voice master ละคร, ตาราง 3x3 ติดเลขช็อต < 500KB, Image Proxy URL ให้ LINE, ต่อคลิปตัวเต็ม 2–5 นาที, cleanup, outbox, `GET /jobs?key=`, `BROKER_SECRET` + **ส่วนเสริม `nuc_worker_patch.py`**: ซับ `.ass` อัตโนมัติ (Noto Sans Thai) เมื่อ `subtitle_enabled` และ Final QC (ffprobe ภาพ/เสียง + blackdetect + volumedetect) ก่อน Gate 4 | `nuc/nuc_worker.py`, `nuc/nuc_worker_patch.py`, `nuc/requirements.txt`, `nuc/.env.example`, `nuc/README.md` | ✅ เสร็จ |
+| 9 | ทดสอบ | `tests/test_autoflow_schemas.py`, `tests/test_nuc_worker.py`, `docs/autoflow/n8n/test/` | ✅ เสร็จ |
+| 10 | เฟส 3: n8n workflows (Inbound & Kickoff, Quality Gate & LINE Control, 24/7 CU Watchdog + Error Trigger) ไลบรารีเดียวจาก `src/` (Broker single writer, LINE Flex/postback + `card_rev` + `webhookEventId` dedup, Gemini Paid Tier ฟังเพลง/เขียนบท/Vision QC 4 ด้าน/prompt_override, การ์ด Gate 4 แสดง Final QC) | `docs/autoflow/n8n/` (`workflows/*.json`, `src/`, `build.js`, `README.md`, `test/`) | ✅ เสร็จ |
+| 11 | เฟส 4: Queue Worker ที่คุยกับ Broker (ต้องลงชื่อ `BROKER_SECRET`, ใช้ `prompt_override` แทน prompt_en ถ้ามี และต่อท้าย `Camera: {camera_movement}.`) / Upscale Only / Smart Naming / ปุ่ม AutoMV ใน 3 repo + PR | – | ⏳ รอสั่ง |
 
 ## สรุปเฟส 1 (Schema v1)
 - ไม่แก้โค้ด Studio เดิม (`studio/`, notebook, workflows) โหมด Manual ทำงานเหมือนเดิม
@@ -32,7 +32,19 @@ Branch: `claude/project-thread-07zuyj` (ยังไม่เปิด Pull Requ
 - ต่อคลิป: ตัดด้วยเลขเฟรม, ครอปเต็มเฟรมเป็น 1920x1080 / 2560x1440, dissolve 12 เฟรมที่ไม่ทำให้เวลาเลื่อน, ทิ้งเสียง H3 แล้ววางเสียงมาสเตอร์ไฟล์เดียว, x264 CRF 17 slow +faststart AAC 320k เข้ารหัสครั้งเดียว
 - ไม่เก็บไฟล์บน NAS: ทำงานในดิสก์ของ NUC แล้วเขียน Drive แบบ `.part` + เปลี่ยนชื่อ
 
-## ผลทดสอบ
+## สรุปเฟส 3 (n8n) + Director skill
+- n8n เป็น control loop ที่ทำซ้ำได้: `advance(pid)` ถือ try_lock ของ Broker, หางาน NUC จาก idempotency key, ไม่มี Wait node, การ์ดส่งหลัง `mark_card_sent` (ล้มเหลวคืน Gate เป็น not_started)
+- Schema เพิ่มฟิลด์ไม่บังคับ (ไฟล์เดิมยังผ่าน): storyboard `subtitle_enabled`, `look_bible`, shot `camera_movement` / `prompt_override` / `subtitle_text`; manifest `settings.subtitle_enabled`, `final.subtitles_path`, `final_qc`, shot `prompt_override` / `camera_movement`, grid flag `aspect`, gate args `prompt_overrides`; active_queue params `prompt_overrides` / `subtitle_enabled`; ticket `subtitle_enabled`
+- validator ใหม่: prompt ต้องขึ้นต้นด้วย `look_bible.style_lock_en`, เตือน camera_movement ซ้ำใน prompt, เตือนช็อตลิปซิงก์ไม่มีคำในเครื่องหมายคำพูด, แท็กใน prompt_override ต้องตรง refs
+- AIhubSkill อ่านเฉพาะ README, AGENTS และ skill 3 ตัว (vocal-lipsync-reel, bright-family-story-reel, cinematic-3d-tech-story) ไม่ได้คัดลอกโค้ดหรือไฟล์มา
+
+## ผลทดสอบ (รอบล่าสุด)
+- `tests/test_autoflow_schemas.py` ALL OK (60) · ตัวอย่างผ่าน validator ERROR 0 / WARN 0
+- `node docs/autoflow/broker/test_broker_sim.js` ALL OK (78) รวม BROKER_SECRET (ไม่มีลายเซ็น / ลายเซ็นเก่า / ลายเซ็นของ action อื่น ถูกปฏิเสธ) และ retry พร้อม prompt_override
+- `tests/test_nuc_worker.py` ALL OK (85) รวม Final QC หลังต่อไฟล์, จับภาพดำ 3 วิ + เสียงเงียบ, ซับจากเนื้อร้องไม่ซ้อนกัน, ฝังซับในการเข้ารหัสรอบเดียวโดยจำนวนเฟรมไม่เปลี่ยน
+- `node docs/autoflow/n8n/test/test_lib.js` ALL OK (57) · `node docs/autoflow/n8n/test/e2e.js` E2E ALL OK (52) บน n8n 2.50.11 จริง + NUC จริง: LINE ส่งเพลง → `/mv ... ซับ` → Gate 1–4, edit_sb, การ์ดเก่า, event ซ้ำ, retry พร้อมหมายเหตุ (prompt_override), upscale, ต่อไฟล์ + ซับ + Final QC, ส่งงาน, Watchdog, Error Trigger, Broker เปิด BROKER_SECRET (รอบแรกค้างที่ Gate 1 หนึ่งครั้งโดยไม่ทราบสาเหตุ รอบถัดไปผ่านครบ)
+
+## ผลทดสอบเฟส 1–2 (เดิม)
 - `tests/test_autoflow_schemas.py` ALL OK (60): schema ถูกต้อง, ตัวอย่างผ่าน ERROR 0 / WARN 0, กรณีผิด (กริดเฟรม, continuous, lease, history, dedup, CU, probe, content_hash ฯลฯ) ถูกจับได้
 - `node docs/autoflow/broker/test_broker_sim.js` ALL OK (44): จำลอง DriveApp บนสำเนาตัวอย่าง ไล่ทุก action แล้วตรวจไฟล์ผลลัพธ์ด้วย validator
 - `tests/test_nuc_worker.py` ALL OK (71): เพลงสังเคราะห์ 121.625 วินาที หั่นได้ 2919 เฟรมต่อกลับตรงทุกตัวอย่าง, ตาราง 3x3 ทุกหน้า < 500KB, Image Proxy (ลายเซ็นผิด/หมดอายุ/path นอกขอบเขต), HMAC + idempotency, ต่อคลิป 1920x1080 ทุกช็อตตรงเฟรมรวมจุด dissolve, เสียงมาสเตอร์แทนเสียง H3, ละครวางเสียงพากย์ตามช่อง, outbox เมื่อ Broker ล่ม (ffmpeg 6.1.1, Python 3.13 บน Linux)

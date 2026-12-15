@@ -62,7 +62,7 @@ def set_path(doc, dotted, value):
 
 
 class FakeBroker:
-    """แทน State Broker: เก็บ manifest ในไฟล์ของโปรเจกต์ทดสอบ แก้ตาม ops แล้ว rev+1 (เหมือน Code.gs)"""
+    """แทน State Broker: เก็บ manifest ในไฟล์ของโปรเจกต์ทดสอบ แก้ตาม ops แล้ว rev+1 (เหมือน state_broker.gs)"""
 
     def __init__(self, drive):
         self.drive = drive
@@ -85,7 +85,7 @@ class FakeBroker:
             return {"ok": True, "data": {"duplicate": True}}
         if args.get("expected_rev") and args["expected_rev"] != m["rev"]:
             raise nw.JobError("CONFLICT", "rev")
-        allowed = ["grids", "final.status", "final.path", "final.probe", "final.sha256", "final.assembled_at",
+        allowed = ["grids", "final.status", "final.path", "final.probe", "final.sha256", "final.assembled_at", "final_qc", "final.subtitles_path",
                    "cleanup.chunks_deleted_at", "cleanup.deleted_bytes", "files.audio_map", "inputs.master_audio"]
         for op in args["ops"]:
             assert any(op["path"] == p or op["path"].startswith(p + ".") for p in allowed), op["path"]
@@ -321,9 +321,35 @@ def run(tmp):
     w.q.get_nowait()
     job = w.run_job(w.store.get(jid))
     ok(job.status == "failed" and job.error["code"] == "BAD_STATE", "cleanup ก่อนมีไฟล์ตัวเต็มถูกปฏิเสธ")
+    r3 = c.post("/jobs/cleanup", data=body, headers=signed_headers(cfg.shared_secret, body, "k-test-0001"))
+    ok(r3.status_code == 202 and r3.get_json()["job"]["job_id"] != jid, "key เดิมของงานที่ล้ม = ส่งงานใหม่ได้ (retry)")
+    w.q.get_nowait()
+    w.run_job(w.store.get(r3.get_json()["job"]["job_id"]))
     sb = json.dumps({"project_id": MV_ID, "paths": ["05_LINE_Previews/grid_r2_p2.jpg"]}).encode()
     rs = c.post("/sign", data=sb, headers=signed_headers(cfg.shared_secret, sb))
     ok(rs.status_code == 200 and "grid_r2_p2.jpg?exp=" in rs.get_json()["urls"]["05_LINE_Previews/grid_r2_p2.jpg"], "POST /sign ออก URL ให้ n8n")
+    # n8n ดึงเพลงไปส่ง Gemini: GET ต้องเซ็น timestamp + "." + path
+    fp = f"/files/{MV_ID}/01_Input/RainyBangkok_master.wav"
+    ts = str(int(time.time()))
+    gsig = hmac.new(cfg.shared_secret.encode(), (ts + "." + fp).encode(), hashlib.sha256).hexdigest()
+    rf = c.get(fp, headers={"X-RMB-Timestamp": ts, "X-RMB-Signature": gsig})
+    ok(rf.status_code == 200 and rf.data == song.read_bytes() and rf.headers["X-RMB-Sha256"] == nw.sha256_file(song),
+       "GET /files ส่งไฟล์เพลงให้ n8n (ลายเซ็นครอบ path)")
+    ok(abs(float(rf.headers["X-RMB-Duration-S"]) - 121.625) < 0.01, "GET /files บอกความยาวเพลง (X-RMB-Duration-S)")
+    rf.close()
+    other = f"/files/{MV_ID}/01_Input/lyrics.txt"
+    ok(c.get(other, headers={"X-RMB-Timestamp": ts, "X-RMB-Signature": gsig}).status_code == 401, "GET /files ใช้ลายเซ็นของไฟล์อื่นไม่ได้")
+    bad_p = f"/files/{MV_ID}/02_Storyboard/storyboard.json"
+    bsig = hmac.new(cfg.shared_secret.encode(), (ts + "." + bad_p).encode(), hashlib.sha256).hexdigest()
+    ok(c.get(bad_p, headers={"X-RMB-Timestamp": ts, "X-RMB-Signature": bsig}).status_code == 403, "GET /files ดึงได้เฉพาะ 01_Input")
+    sbdoc = load(mv / "02_Storyboard" / "storyboard.json")
+    vb = json.dumps({"doc": sbdoc, "name": "storyboard"}).encode()
+    rv = c.post("/validate", data=vb, headers=signed_headers(cfg.shared_secret, vb)).get_json()
+    ok(rv["valid"] is True, "POST /validate: storyboard ตัวอย่างผ่าน")
+    sbdoc["shots"][3]["render_frames"] = 150
+    vb = json.dumps({"doc": sbdoc, "name": "storyboard"}).encode()
+    rv = c.post("/validate", data=vb, headers=signed_headers(cfg.shared_secret, vb)).get_json()
+    ok(rv["valid"] is False and any("shots/3/render_frames" in e for e in rv["errors"]), f"POST /validate จับ render_frames ผิด {rv['errors'][:1]}")
     w.store = nw.JobStore(work / "jobs.json")
     ok(w.store.get(jid).status == "failed", "jobs.json เก็บสถานะข้ามการรีสตาร์ท")
 
@@ -397,6 +423,36 @@ def run(tmp):
        "Broker ได้ patch final (ready, sha256, probe)")
     rep = va.validate_document(m, "manifest")
     ok(not [e for e in rep.errors if "final" in e], f"ส่วน final ของ manifest ผ่าน validator {rep.errors[:3]}")
+    # ---------------------------------------------------------------- 5b. Final QC + ซับ .ass (nuc_worker_patch.py)
+    import nuc_worker_patch as npatch
+    qc = m["final_qc"]
+    ok(qc and qc["status"] in ("passed", "warn") and abs(qc["delta_s"]) <= 0.05 and qc["frames"] == probe["frames"] and qc["mean_volume_db"] is not None,
+       f"Final QC หลังต่อไฟล์: {qc and qc['status']} ภาพ {qc and qc['video_s']}s เสียง {qc and qc['audio_s']}s")
+    ok(not [e for e in rep.errors if "final_qc" in e], "final_qc ผ่าน schema")
+    bad = Path(tmp) / "bad.mp4"
+    subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "color=c=black:size=320x180:rate=24:d=3",
+                    "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=24:d=2", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo",
+                    "-filter_complex", "[0:v][1:v]concat=n=2:v=1:a=0[v]", "-map", "[v]", "-map", "2:a", "-t", "5",
+                    "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(bad)], check=True)
+    q2 = npatch.final_qc(bad, expected_frames=120)
+    codes = {i["code"]: i["severity"] for i in q2["issues"]}
+    ok(q2["status"] == "failed" and codes.get("BLACK_FRAMES") == "fail" and "TOO_QUIET" in codes, f"Final QC จับภาพดำ 3 วินาทีและเสียงเงียบ {codes}")
+    sbd = load(mv / "02_Storyboard" / "storyboard.json")
+    ev = npatch.subtitle_events(m, sbd, am)
+    ok(ev and all(e["end_s"] > e["start_s"] for e in ev) and all(ev[i]["end_s"] <= ev[i + 1]["start_s"] for i in range(len(ev) - 1)),
+       f"ซับจากเนื้อร้องพร้อมเวลา {len(ev)} บรรทัด ไม่ซ้อนกัน")
+    ass = npatch.build_ass(ev, 1920, 1080)
+    ok(ass.count("Dialogue:") == len(ev) and "Noto Sans Thai" in ass and "PlayResY: 1080" in ass, "ไฟล์ .ass ใช้ฟอนต์ Noto Sans Thai และขนาดตามวิดีโอ")
+    m_sub = copy.deepcopy(m)
+    m_sub["settings"]["subtitle_enabled"] = True
+    with open(mv / "manifest.json", "w", encoding="utf-8") as fh:
+        json.dump(m_sub, fh, ensure_ascii=False, indent=2)
+    res_s = w.job_assemble({"project_id": MV_ID}, "test-assemble-sub1")
+    m_after = load(mv / "manifest.json")
+    ok(res_s["subtitles"] == len(ev) and (mv / "06_Final" / "subtitles.ass").is_file() and m_after["final"]["subtitles_path"] == "06_Final/subtitles.ass"
+       and m_after["final_qc"]["subtitles"] is True, f"subtitle_enabled: ฝังซับ {res_s['subtitles']} บรรทัดในการเข้ารหัสรอบเดียว")
+    ok(abs(w.ff.video_probe(final)["frames"] - 2919) <= 1, "ไฟล์ที่มีซับยังมีจำนวนเฟรมเท่าเดิม")
+    m = m_after
     # ช็อตไม่พร้อม
     m2 = copy.deepcopy(m)
     m2["shots"][5]["status"] = "review"

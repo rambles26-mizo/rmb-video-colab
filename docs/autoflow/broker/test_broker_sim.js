@@ -1,5 +1,5 @@
 /*
- * ทดสอบ State Broker (Code.gs) บน Node.js โดยจำลองบริการของ Apps Script (DriveApp, LockService ฯลฯ)
+ * ทดสอบ State Broker (state_broker.gs) บน Node.js โดยจำลองบริการของ Apps Script (DriveApp, LockService ฯลฯ)
  * ด้วยโฟลเดอร์จริงบนดิสก์ (คัดลอกจาก docs/autoflow/examples) แล้วตรวจผลด้วย validate_autoflow.py
  *
  *   node docs/autoflow/broker/test_broker_sim.js
@@ -24,6 +24,8 @@ class MFile {
   constructor(p) { this.p = p; }
   getId() { return 'f:' + this.p; }
   getName() { return path.basename(this.p); }
+  getSize() { return fs.statSync(this.p).size; }
+  setName(n) { const q = path.join(path.dirname(this.p), n); fs.renameSync(this.p, q); this.p = q; return this; }
   isTrashed() { return false; }
   getBlob() { const p = this.p; return { getDataAsString: () => fs.readFileSync(p, 'utf8') }; }
   setContent(t) { fs.writeFileSync(this.p, t); return this; }
@@ -37,8 +39,13 @@ class MFolder {
   getFoldersByName(n) { const q = path.join(this.p, n); return iter(fs.existsSync(q) && fs.statSync(q).isDirectory() ? [new MFolder(q)] : []); }
   createFolder(n) { fs.mkdirSync(path.join(this.p, n), { recursive: true }); return new MFolder(path.join(this.p, n)); }
   getFilesByName(n) { const q = path.join(this.p, n); return iter(fs.existsSync(q) && fs.statSync(q).isFile() ? [new MFile(q)] : []); }
-  getFiles() { return iter(fs.readdirSync(this.p).map(n => path.join(this.p, n)).filter(q => fs.statSync(q).isFile()).map(q => new MFile(q))); }
-  createFile(n, content) { fs.writeFileSync(path.join(this.p, n), content); return new MFile(path.join(this.p, n)); }
+  getFiles() { return iter(fs.readdirSync(this.p).map(n => path.join(this.p, n)).filter(q => fs.statSync(q).isFile() && !q.endsWith('.trashed')).map(q => new MFile(q))); }
+  getFolders() { return iter(fs.readdirSync(this.p).map(n => path.join(this.p, n)).filter(q => fs.statSync(q).isDirectory()).map(q => new MFolder(q))); }
+  getParents() { return iter([new MFolder(path.dirname(this.p))]); }
+  createFile(n, content) {
+    if (n && n.isBlob) { fs.writeFileSync(path.join(this.p, n.name), n.bytes); return new MFile(path.join(this.p, n.name)); }
+    fs.writeFileSync(path.join(this.p, n), content); return new MFile(path.join(this.p, n));
+  }
 }
 const PROPS = {
   ROOT_FOLDER_ID: ROOT,
@@ -54,11 +61,17 @@ function fmt(d, tz, f) {
 }
 const sandbox = {
   console,
-  DriveApp: { getFolderById: id => new MFolder(id) },
+  DriveApp: { getFolderById: id => new MFolder(id), getFileById: id => new MFile(id.replace(/^f:/, '')) },
   LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
-  PropertiesService: { getScriptProperties: () => ({ getProperty: k => PROPS[k] || null, setProperty: (k, v) => { PROPS[k] = v; } }) },
+  PropertiesService: { getScriptProperties: () => ({ getProperty: k => PROPS[k] || null, setProperty: (k, v) => { PROPS[k] = v; }, deleteProperty: k => { delete PROPS[k]; } }) },
   Utilities: {
     formatDate: fmt,
+    newBlob: (data, mime, name) => {
+      const bytes = Buffer.isBuffer(data) ? data : Buffer.from(Array.isArray(data) ? data.map(b => b & 255) : String(data), Array.isArray(data) ? undefined : 'utf8');
+      return { isBlob: true, bytes, name, getBytes: () => bytes };
+    },
+    computeHmacSha256Signature: (msg, key) => Array.from(crypto.createHmac('sha256', key).update(msg, 'utf8').digest()).map(b => (b > 127 ? b - 256 : b)),
+    base64Decode: b64 => Array.from(Buffer.from(b64, 'base64')).map(b => (b > 127 ? b - 256 : b)),
     getUuid: () => crypto.randomUUID(),
     DigestAlgorithm: { SHA_256: 'sha256' },
     Charset: { UTF_8: 'utf8' },
@@ -68,7 +81,7 @@ const sandbox = {
   Logger: { log: () => {} }
 };
 vm.createContext(sandbox);
-vm.runInContext(fs.readFileSync(path.join(HERE, 'Code.gs'), 'utf8'), sandbox, { filename: 'Code.gs' });
+vm.runInContext(fs.readFileSync(path.join(HERE, 'state_broker.gs'), 'utf8'), sandbox, { filename: 'state_broker.gs' });
 
 let N = 0;
 function ok(cond, msg, extra) {
@@ -80,6 +93,7 @@ const N8N = PROPS.TOKEN_N8N, VID = PROPS.TOKEN_COLAB_VIDEO, NUC = PROPS.TOKEN_NU
 const PID = '20261215_RainyBangkok';
 const W = 'colab_video-L4-aaaabbbb';
 const manifest = () => JSON.parse(fs.readFileSync(path.join(ROOT, 'Projects', PID, 'manifest.json'), 'utf8'));
+const manifest2 = () => JSON.parse(fs.readFileSync(path.join(ROOT, 'Projects', '20261216_LastTrainHome', 'manifest.json'), 'utf8'));
 const queue = () => JSON.parse(fs.readFileSync(path.join(ROOT, '_System', 'active_queue.json'), 'utf8'));
 
 // ------------------------------------------------------------------ scenario
@@ -127,11 +141,12 @@ ok(!r.ok && r.code === 'BAD_TRANSITION', 'ข้ามสถานะไม่�
 // --- LINE gate commands
 let m = manifest();
 const card = m.gates.gate3_drafts.card_rev;
-r = call(N8N, 'gate_command', { project_id: PID, gate: 'gate3_drafts', command: 'retry', args: { shot_ids: ['S07'], text: 'มือเพี้ยน' },
+r = call(N8N, 'gate_command', { project_id: PID, gate: 'gate3_drafts', command: 'retry', args: { shot_ids: ['S07'], text: 'มือเพี้ยน', prompt_overrides: { S07: 'Cinematic neon-noir Bangkok night. <Picture 1> holds the umbrella with both hands relaxed, five fingers clearly visible.' } },
   raw: 'retry 7 มือเพี้ยน', webhook_event_id: '01JFQZZTESTEVENT000000001', card_rev: null, user_id: 'U' + 'a'.repeat(32) });
 ok(r.ok && r.data.result === 'accepted' && r.data.effect.retry[0] === 'S07', 'retry 7 จาก LINE ถูกรับ', r);
 ok(manifest().shots[6].status === 'pending_draft' && manifest().shots[6].draft.seed === null, 'S07 กลับเป็น pending_draft และล้าง seed');
 ok(queue().jobs.some(j => j.idempotency_key === 'line:01JFQZZTESTEVENT000000001:job' && j.params.new_seed), 'สร้างงาน render_drafts (new_seed) ให้ในคิว');
+ok(manifest().shots[6].prompt_override.includes('five fingers') && queue().jobs.some(j => j.params.prompt_overrides && j.params.prompt_overrides.S07), 'retry พร้อม prompt_override รายช็อต (manifest + params ของงาน)');
 
 r = call(N8N, 'gate_command', { project_id: PID, gate: 'gate3_drafts', command: 'retry', args: { shot_ids: ['S07'] },
   raw: 'retry 7', webhook_event_id: '01JFQZZTESTEVENT000000001', card_rev: null }, 'line:redelivery-other-key');
@@ -199,17 +214,111 @@ r = call(N8N, 'ingest_events', {});
 ok(r.ok && r.data.ingested === 2 && r.data.results[0].ok && !r.data.results[1].ok, 'นำเข้า outbox: ยอมรับเหตุการณ์ของ worker ปฏิเสธเหตุการณ์ปลอม', r);
 ok(fs.existsSync(path.join(ROOT, '_System', 'events', 'done', '20261215T061000Z_nuc_grid.json')), 'ไฟล์เหตุการณ์ถูกย้ายไป done/');
 
-// --- approve storyboard + init shots บนโปรเจกต์ละคร
+// --- Drive helpers สำหรับ n8n (v1.1)
 const P2 = '20261216_LastTrainHome';
-r = call(N8N, 'approve_storyboard', { project_id: P2, storyboard_rev: 1 }, 'line:approve:p2');
+const INBOX = path.join(ROOT, '00_Inbox');
+const T1 = '20261215-100112_rmb_music_button_k3p9';
+fs.writeFileSync(path.join(INBOX, T1 + '_master.wav'), Buffer.alloc(1000, 1));
+fs.writeFileSync(path.join(INBOX, T1 + '_lyrics.txt'), 'ฝนโปรยลงมา');
+fs.writeFileSync(path.join(INBOX, T1 + '_char_mali.png'), Buffer.alloc(50, 2));
+fs.writeFileSync(path.join(INBOX, 'half.ticket.json.part'), '{');
+r = call(N8N, 'list_inbox', {});
+ok(r.ok && r.data.tickets.length === 2 && r.data.tickets[0].ticket.ticket_id === T1 && r.data.files.length === 3, 'list_inbox เห็นใบงานใหม่ 2 ใบ + ไฟล์แนบ 3 ไฟล์ (ข้าม .part)', r);
+r = call(VID, 'list_inbox', {});
+ok(!r.ok && r.code === 'FORBIDDEN', 'Colab ใช้ list_inbox ไม่ได้');
+r = call(N8N, 'ingest_ticket', { ticket_name: T1 + '.ticket.json', project_id: PID, status: 'processed' });
+const moved = r.ok ? r.data.moved : [];
+ok(r.ok && moved.length === 3 && moved[0].path === '01_Input/master.wav' && moved[2].path === '03_References/Character/char_mali.png', 'ingest_ticket ย้ายไฟล์แนบตาม role และตัดชื่อใบงานออก', r);
+ok(fs.existsSync(path.join(ROOT, 'Projects', PID, '01_Input', 'master.wav')) && fs.existsSync(path.join(ROOT, 'Projects', PID, '03_References', 'Character', 'char_mali.png')), 'ไฟล์อยู่ในโฟลเดอร์โปรเจกต์จริง');
+ok(JSON.parse(fs.readFileSync(path.join(INBOX, 'processed', T1 + '.ticket.json'), 'utf8')).status === 'processed', 'ใบงานถูกตั้ง processed และย้ายไป 00_Inbox/processed/');
+r = call(N8N, 'ingest_ticket', { ticket_name: T1 + '.ticket.json', project_id: PID, status: 'processed' });
+ok(r.ok && r.data.duplicate, 'ingest_ticket ซ้ำ = duplicate');
+fs.unlinkSync(path.join(ROOT, 'Projects', PID, '01_Input', 'ticket.json'));
+r = call(N8N, 'list_inbox', {});
+ok(r.ok && r.data.tickets.length === 1, 'เหลือใบงานใหม่ 1 ใบ');
+
+const T3 = '20261215-130501_line_mv_ab12';
+const tk = { schema: 'rmb-autoflow/inbox_ticket@1', ticket_id: T3, action: 'new_project', channel: 'line_mv', created_at: sandbox.now_(), created_by: 'n8n',
+  project_id: null, request: { mode: 'mv', title: 'เพลงจาก LINE', project_name: null, brief_th: null, aspect: '16:9', upscale_recipe: 'flashvsr',
+  target_duration_s: null, storyboard_by: 'gemini', storyboard_rev: null, music: null },
+  files: [{ role: 'master_audio', name: T3 + '_song.m4a', mime: 'audio/mp4', bytes: 3 }], line: null, status: 'new' };
+r = call(N8N, 'put_ticket', { ticket: tk, files: [{ name: T3 + '_song.m4a', base64: Buffer.from('abc').toString('base64'), mime: 'audio/mp4' }] });
+ok(r.ok && !r.data.duplicate && fs.readFileSync(path.join(INBOX, T3 + '_song.m4a'), 'utf8') === 'abc', 'put_ticket วางใบงาน + ไฟล์แนบใน 00_Inbox', r);
+r = call(N8N, 'put_ticket', { ticket: tk, files: [] });
+ok(r.ok && r.data.duplicate, 'put_ticket ซ้ำ = duplicate');
+r = call(N8N, 'put_ticket', { ticket: Object.assign({}, tk, { ticket_id: '20261215-130502_line_mv_ab13' }), files: [{ name: 'evil.m4a', base64: 'YQ==' }] });
+ok(!r.ok && r.code === 'BAD_REQUEST', 'ชื่อไฟล์แนบต้องขึ้นต้นด้วย ticket_id');
+r = call(N8N, 'ingest_ticket', { ticket_name: T3 + '.ticket.json', project_id: null, status: 'rejected', reason: 'ทดสอบ' });
+ok(r.ok && r.data.status === 'rejected' && !fs.existsSync(path.join(INBOX, T3 + '_song.m4a')), 'ปฏิเสธใบงาน: ย้ายใบงานและไฟล์แนบไป processed/', r);
+
+r = call(N8N, 'list_projects', { active_only: true });
+ok(r.ok && r.data.projects.length === 2 && r.data.projects.every(p => p.gates.gate1_storyboard && p.folder_id), 'list_projects สรุปทุกโปรเจกต์ (stage, gates, folder)', r);
+r = call(N8N, 'read_file', { project_id: P2, path: '02_Storyboard/storyboard.json' });
+const sb2 = JSON.parse(r.data.text);
+ok(r.ok && sb2.rev === 1 && /^[0-9a-f]{64}$/.test(r.data.sha256), 'read_file อ่าน storyboard ได้', r);
+r = call(N8N, 'read_file', { project_id: P2, path: 'manifest.json' });
+ok(!r.ok && r.code === 'FORBIDDEN', 'read_file อ่านนอกรายการที่อนุญาตไม่ได้');
+r = call(N8N, 'read_file', { project_id: P2, path: '01_Input/lyrics.txt', optional: true });
+ok(r.ok && r.data.exists === false, 'read_file optional ไม่มีไฟล์ = exists false');
+const sbNew = JSON.parse(JSON.stringify(sb2)); sbNew.rev = 2; sbNew.updated_at = sandbox.now_(); sbNew.title_th = sb2.title_th + ' (แก้)';
+sbNew.continuity_report.storyboard_rev = 2; sbNew.change_log.push({ rev: 2, at: sandbox.now_(), by: 'gemini', request_th: 'เปลี่ยนชื่อเรื่อง', summary_th: 'แก้ชื่อเรื่อง', changed_shot_ids: [] });
+r = call(N8N, 'write_file', { project_id: P2, path: '02_Storyboard/storyboard.json', text: JSON.stringify(sbNew, null, 2), expected_rev: 3 }, 'sb-w-1');
+ok(!r.ok && r.code === 'CONFLICT', 'write_file storyboard ด้วย expected_rev ผิด = CONFLICT', r);
+r = call(N8N, 'write_file', { project_id: P2, path: '02_Storyboard/storyboard.json', text: JSON.stringify(sbNew, null, 2), expected_rev: 1 }, 'sb-w-2');
+ok(r.ok && r.data.sha256, 'write_file storyboard rev 2 สำเร็จ', r);
+r = call(N8N, 'write_file', { project_id: P2, path: '02_Storyboard/storyboard.json', text: JSON.stringify(sbNew, null, 2), expected_rev: 1 }, 'sb-w-2');
+ok(r.ok && r.data.duplicate, 'เขียนเนื้อหาเดิมซ้ำ = duplicate (retry ปลอดภัย)', r);
+const pcm = Buffer.alloc(4800, 7);
+r = call(N8N, 'write_file', { project_id: P2, path: '01_Input/voice/S03.wav', base64: pcm.toString('base64'), mime: 'audio/wav' });
+ok(r.ok && fs.readFileSync(path.join(ROOT, 'Projects', P2, '01_Input', 'voice', 'S03.wav')).equals(pcm), 'write_file ไฟล์เสียงพากย์แบบ base64', r);
+r = call(N8N, 'write_file', { project_id: P2, path: 'manifest.json', text: '{}' });
+ok(!r.ok && r.code === 'FORBIDDEN', 'write_file เขียน manifest ตรงไม่ได้');
+r = call(N8N, 'file_info', { project_id: PID, path: '01_Input/master.wav' });
+ok(r.ok && r.data.exists && r.data.view_url && r.data.folder_url.indexOf('drive.google.com/drive/folders/') > 0, 'file_info คืนลิงก์ไฟล์และโฟลเดอร์', r);
+fs.mkdirSync(path.join(TMP, 'ComfyUI'));
+fs.writeFileSync(path.join(TMP, 'ComfyUI', 'colab_cu_ledger.json'), JSON.stringify({ version: 1, balance: 120.5, updated_at: Date.now() / 1000, rates: { L4: 1.8 },
+  sessions: { b1: { project: 'ComfyUI', gpu_key: 'L4', last_tick: Date.now() / 1000 - 30 }, b0: { project: 'ComfyUI', gpu_key: 'L4', last_tick: 1 } } }));
+r = call(N8N, 'cu_status', {});
+ok(r.ok && r.data.found && r.data.balance === 120.5 && r.data.active_sessions.length === 1 && r.data.hours_left_l4 === 66.9, 'cu_status อ่าน CU ledger จากโฟลเดอร์ ComfyUI ข้าง RMB_AutoFlow', r);
+r = call(N8N, 'try_lock', { name: 'gemini:' + PID + ':analysis', ttl_s: 60, owner: 'exec-1' });
+ok(r.ok && r.data.acquired, 'try_lock ได้ล็อก');
+r = call(N8N, 'try_lock', { name: 'gemini:' + PID + ':analysis', ttl_s: 60, owner: 'exec-2' });
+ok(r.ok && !r.data.acquired && r.data.owner === 'exec-1', 'execution อื่นได้ล็อกเดียวกันไม่ได้');
+call(N8N, 'unlock', { name: 'gemini:' + PID + ':analysis', owner: 'exec-1' });
+r = call(N8N, 'try_lock', { name: 'gemini:' + PID + ':analysis', ttl_s: 60, owner: 'exec-2' });
+ok(r.ok && r.data.acquired, 'หลัง unlock ได้ล็อก');
+
+// --- approve storyboard + init shots บนโปรเจกต์ละคร
+r = call(N8N, 'approve_storyboard', { project_id: P2, storyboard_rev: 1 }, 'line:approve:p2-old');
+ok(!r.ok && r.code === 'STALE_REVISION', 'อนุมัติ rev เก่า (การ์ดเก่า) ไม่ได้', r);
+r = call(N8N, 'approve_storyboard', { project_id: P2, storyboard_rev: 2 }, 'line:approve:p2');
 ok(r.ok && /^[0-9a-f]{64}$/.test(r.data.sha256), 'approve_storyboard ตั้ง approved และเก็บ sha256', r);
 const sbText = fs.readFileSync(path.join(ROOT, 'Projects', P2, '02_Storyboard', 'storyboard.json'), 'utf8');
 ok(crypto.createHash('sha256').update(sbText, 'utf8').digest('hex') === r.data.sha256, 'sha256 ตรงกับไฟล์ที่เขียนจริง');
+r = call(N8N, 'gate_command', { project_id: P2, gate: 'gate1_storyboard', command: 'ok_sb', args: {}, raw: 'ok_sb', webhook_event_id: 'EVP2OKSB0001', card_rev: manifest2().gates.gate1_storyboard.card_rev });
+ok(r.ok && r.data.result === 'accepted', 'ok_sb ผ่าน gate_command', r);
+r = call(N8N, 'write_file', { project_id: P2, path: '02_Storyboard/storyboard.json', text: JSON.stringify(Object.assign({}, sbNew, { rev: 3 })), expected_rev: 2 });
+ok(!r.ok && r.code === 'BAD_STATE', 'หลัง Gate 1 อนุมัติแล้วแก้ storyboard ไม่ได้', r);
 r = call(N8N, 'init_shots', { project_id: P2 }, 'n8n:init:p2');
 ok(!r.ok && r.code === 'BAD_STATE', 'ละคร: init_shots ก่อนหั่นเสียงพากย์ถูกปฏิเสธ (ช็อต DIALOGUE ต้องมี <Audio 1>)', r);
 r = call(N8N, 'init_shots', { project_id: PID, force: true }, 'n8n:init:mv');
-ok(r.ok && r.data.shots === 20 && r.data.missing_refs.length === 5, 'MV: init_shots แบบ force สร้าง 20 ช็อต (ตัวอย่างไม่มีไฟล์ภาพจริง จึงรายงานภาพขาด 5)', r);
+ok(r.ok && r.data.shots === 20 && r.data.missing_refs.length === 4 && r.data.missing_refs.indexOf('char_mali') < 0, 'MV: init_shots แบบ force สร้าง 20 ช็อต (char_mali มีไฟล์จาก Inbox แล้ว ภาพขาด 4)', r);
 ok(manifest().shots.every(s => s.status === 'pending_draft' && s.timing.audio_sha256), 'ทุกช็อตมีเลขเฟรมและ sha256 ของท่อนเสียง');
+ok(manifest().settings.subtitle_enabled === false && manifest().shots.every(s => s.prompt_override === null), 'init_shots ตั้ง subtitle_enabled และล้าง prompt_override');
+
+// --- BROKER_SECRET (ชั้นที่สอง)
+sandbox.PropertiesService.getScriptProperties().setProperty('BROKER_SECRET', 'broker-secret-test-0123456789');
+r = call(N8N, 'get_queue', {});
+ok(!r.ok && r.code === 'UNAUTHORIZED', 'ตั้ง BROKER_SECRET แล้ว คำขอที่ไม่มี sig ถูกปฏิเสธ', r);
+const ts = Math.floor(Date.now() / 1000);
+const sig = (t, a, k) => crypto.createHmac('sha256', 'broker-secret-test-0123456789').update(`${t}.${a}.${k || ''}`).digest('hex');
+r = sandbox.handle_({ token: N8N, action: 'get_queue', args: {}, ts, sig: sig(ts, 'get_queue', null) });
+ok(r.ok, 'คำขอที่มี ts + sig ถูกต้องผ่าน', r);
+r = sandbox.handle_({ token: N8N, action: 'get_queue', args: {}, ts: ts - 900, sig: sig(ts - 900, 'get_queue', null) });
+ok(!r.ok && r.code === 'UNAUTHORIZED', 'คำขอเก่าเกิน 300 วินาที (replay) ถูกปฏิเสธ', r);
+r = sandbox.handle_({ token: N8N, action: 'patch', args: {}, key: 'k-12345678', ts, sig: sig(ts, 'get_queue', null) });
+ok(!r.ok && r.code === 'UNAUTHORIZED', 'sig ของ action อื่นใช้แทนไม่ได้', r);
+sandbox.PropertiesService.getScriptProperties().deleteProperty('BROKER_SECRET');
 
 // --- ตรวจผลด้วย validator
 let out;

@@ -21,11 +21,15 @@
  *   TOKEN_COLAB_VIDEO     token ของ rmb-video-colab
  *   TOKEN_COLAB_IMAGE     token ของ rmb-image-colab
  *   LINE_OWNER_USER_IDS   (ไม่บังคับ) userId ของ LINE ที่สั่งงานได้ คั่นด้วย ,
+ *   CU_LEDGER_FILE_ID     (ไม่บังคับ) id ของ ComfyUI/colab_cu_ledger.json ถ้าไม่ตั้ง Broker หาจากโฟลเดอร์แม่ของ RMB_AutoFlow
+ *   BROKER_SECRET         (ไม่บังคับ แนะนำ) ความลับร่วมชั้นที่สอง: เมื่อตั้งแล้วทุกคำขอต้องมี ts (epoch วินาที, คลาดได้ 300 วินาที)
+ *                         และ sig = hex(HMAC-SHA256(BROKER_SECRET, ts + "." + action + "." + (key || "")))
+ *                         กันนำคำขอเก่ามายิงซ้ำ แม้ token รั่ว (ไคลเอนต์อ่านจาก env RMB_BROKER_SECRET / BROKER_SECRET)
  *
  * schema: docs/autoflow/schemas/*.schema.json (rmb-autoflow/*@1)
  */
 
-var VERSION = '1.0.0';
+var VERSION = '1.2.0';
 var TZ = 'Asia/Bangkok';
 var LOCK_WAIT_MS = 30000;
 var MAX_APPLIED_KEYS = 500;
@@ -69,7 +73,7 @@ var PATCH_WHITELIST = {
         'final.delivered_at', 'final.colab_shutdown_reminded_at', 'final.status', 'cleanup.policy',
         'gates.gate1_storyboard.status', 'gates.gate2_references.status', 'gates.gate3_drafts.status',
         'gates.gate4_final.status', 'grids'],
-  nuc_worker: ['grids', 'final.status', 'final.path', 'final.probe', 'final.sha256', 'final.assembled_at',
+  nuc_worker: ['grids', 'final.status', 'final.path', 'final.probe', 'final.sha256', 'final.assembled_at', 'final_qc', 'final.subtitles_path',
                'cleanup.chunks_deleted_at', 'cleanup.deleted_bytes', 'files.audio_map', 'inputs.master_audio'],
   colab_image: ['references'],
   colab_video: []
@@ -98,6 +102,13 @@ function handle_(req) {
   if (!actor) return { ok: false, code: 'UNAUTHORIZED', error: 'token ไม่ถูกต้อง' };
   var fn = ACTIONS[req.action];
   if (!fn) return { ok: false, code: 'BAD_REQUEST', error: 'ไม่รู้จัก action ' + req.action };
+  var secret = prop_('BROKER_SECRET');
+  if (secret) {
+    var ts = Number(req.ts);
+    if (!ts || Math.abs(Date.now() / 1000 - ts) > SIG_MAX_SKEW_S) return { ok: false, code: 'UNAUTHORIZED', error: 'ts หายหรือเก่าเกินไป (ตรวจนาฬิกา / BROKER_SECRET)' };
+    var expect = hmacHex_(secret, String(req.ts) + '.' + req.action + '.' + (req.key || ''));
+    if (!safeEqual_(expect, String(req.sig || ''))) return { ok: false, code: 'UNAUTHORIZED', error: 'sig ไม่ถูกต้อง (BROKER_SECRET)' };
+  }
   var lock = LockService.getScriptLock();
   try {
     lock.waitLock(LOCK_WAIT_MS);
@@ -136,7 +147,17 @@ var ACTIONS = {
   mark_card_sent: actMarkCardSent_,
   gate_command: actGateCommand_,
   reconcile: actReconcile_,
-  ingest_events: actIngestEvents_
+  ingest_events: actIngestEvents_,
+  list_inbox: actListInbox_,
+  ingest_ticket: actIngestTicket_,
+  list_projects: actListProjects_,
+  read_file: actReadFile_,
+  write_file: actWriteFile_,
+  file_info: actFileInfo_,
+  cu_status: actCuStatus_,
+  try_lock: actTryLock_,
+  put_ticket: actPutTicket_,
+  unlock: actUnlock_
 };
 
 // ======================================================================= actions: read
@@ -219,9 +240,11 @@ function actInitShots_(actor, a, key) {
           vram_freed: false
         },
         review: { grid_page: Math.ceil(s.index / 9), grid_cell: ((s.index - 1) % 9) + 1, retry_requests: [] },
-        error: null, history: [], cu: 0, updated_at: t, updated_by: actor
+        error: null, history: [], cu: 0, updated_at: t, updated_by: actor,
+        camera_movement: s.camera_movement || null, prompt_override: s.prompt_override || null
       };
     });
+    m.settings.subtitle_enabled = !!sb.subtitle_enabled;
     var known = {};
     m.references.forEach(function (r) { known[r.ref_id] = r; });
     m.references = sb.references.map(function (r) {
@@ -590,10 +613,13 @@ function actGateCommand_(actor, a, key) {
         var ids = (a.args && a.args.shot_ids) || [];
         if (!ids.length) { record.result = 'rejected_invalid'; break; }
         var okIds = [];
+        var overrides = {};
         ids.forEach(function (sid) {
           var s = shotById_(m, sid);
           if (s.status !== 'review' && s.status !== 'failed') return;
           s.review.retry_requests.push({ at: t, by: 'user_line', from_attempt: Math.max(1, s.draft.attempt), note: (a.args && a.args.text) || null });
+          var po = a.args && a.args.prompt_overrides && a.args.prompt_overrides[sid];
+          if (po) { s.prompt_override = String(po).slice(0, 1200); overrides[sid] = s.prompt_override; }
           applyTransition_(m, 'n8n', { shot_id: sid, from: s.status, to: 'pending_draft', reason: 'retry จาก Gate 3' }, ikey + ':' + sid);
           okIds.push(sid);
         });
@@ -602,7 +628,8 @@ function actGateCommand_(actor, a, key) {
         jobsToEnqueue.push({ idempotency_key: ikey + ':job', project_id: m.project_id, kind: 'render_drafts', priority: 2,
           targets: { shot_ids: okIds, ref_ids: [] }, manifest_rev: m.rev + 1,
           params: { storyboard_rev: m.files.storyboard ? m.files.storyboard.approved_rev : null, aspect: m.settings.aspect,
-                    preset: m.settings.draft.preset, upscale_recipe: null, new_seed: true } });
+                    preset: m.settings.draft.preset, upscale_recipe: null, new_seed: true,
+                    prompt_overrides: Object.keys(overrides).length ? overrides : null } });
         effect.retry = okIds;
         break;
       case 'upscale':
@@ -638,6 +665,282 @@ function actGateCommand_(actor, a, key) {
     actSetPaused_('n8n', { paused: res.data.effect.queue === 'pause', reason: 'สั่งจาก LINE' });
   }
   return res;
+}
+
+
+// ======================================================================= actions: Drive สำหรับ n8n (n8n ไม่ต้องมี credential ของ Drive)
+// path ที่ n8n อ่านได้ / เขียนได้ (สัมพัทธ์จากโฟลเดอร์โปรเจกต์)
+var READ_PATHS = [/^02_Storyboard\/(storyboard|audio_map)\.json$/, /^01_Input\/[^\/]+\.(txt|md|json)$/];
+var WRITE_PATHS = [
+  /^02_Storyboard\/storyboard\.json$/,
+  /^01_Input\/(plot\.md|lyrics\.txt)$/,
+  /^01_Input\/[A-Za-z0-9][A-Za-z0-9_.\-]{0,100}\.(mp3|wav|flac|m4a)$/,
+  /^01_Input\/voice\/S[0-9]{2}\.(wav|mp3)$/,
+  /^01_Input\/source_images\/[A-Za-z0-9][A-Za-z0-9_.\-]{0,100}\.(png|jpg|jpeg|webp)$/,
+  /^03_References\/(Character|Object|Location)\/[A-Za-z0-9_\-]+\.(png|jpg|jpeg|webp)$/
+];
+var INBOX_ROLE_DEST = {
+  master_audio: '01_Input', voice_audio: '01_Input/voice', lyrics: '01_Input', plot: '01_Input', source_image: '01_Input/source_images',
+  ref_character: '03_References/Character', ref_object: '03_References/Object', ref_location: '03_References/Location'
+};
+var MAX_WRITE_BYTES = 40 * 1024 * 1024;
+
+function pathOk_(rel, rules) {
+  if (!rel || rel.indexOf('..') >= 0 || rel.charAt(0) === '/') return false;
+  return rules.some(function (r) { return r.test(rel); });
+}
+
+function projectFolder_(projectId) {
+  if (!/^[0-9]{8}_[A-Za-z0-9][A-Za-z0-9_-]{0,47}$/.test(projectId || '')) fail_('BAD_REQUEST', 'project_id ไม่ถูกรูปแบบ');
+  var projects = subFolder_(root_(), 'Projects', false);
+  var pf = projects && subFolder_(projects, projectId, false);
+  if (!pf) fail_('NOT_FOUND', 'ไม่พบโปรเจกต์ ' + projectId);
+  return pf;
+}
+
+/** ใบงานใน 00_Inbox ที่ยังไม่ได้ทำ (ไฟล์ *.ticket.json) พร้อมรายชื่อไฟล์แนบ */
+function actListInbox_(actor, a) {
+  need_(actor, ['n8n']);
+  var inbox = subFolder_(root_(), '00_Inbox', true);
+  var tickets = [], others = [];
+  var it = inbox.getFiles();
+  while (it.hasNext()) {
+    var f = it.next();
+    if (f.isTrashed()) continue;
+    var n = f.getName();
+    if (/\.part$/.test(n)) continue;
+    if (/\.ticket\.json$/.test(n)) {
+      var item = { name: n, file_id: f.getId(), ticket: null, error: null };
+      try { item.ticket = JSON.parse(f.getBlob().getDataAsString('UTF-8')); } catch (err) { item.error = 'JSON เสีย'; }
+      if (item.ticket && item.ticket.status && item.ticket.status !== 'new') continue;
+      tickets.push(item);
+    } else {
+      others.push({ name: n, bytes: f.getSize ? f.getSize() : null });
+    }
+  }
+  tickets.sort(function (x, y) { return x.name < y.name ? -1 : 1; });
+  return { data: { tickets: tickets.slice(0, a.limit || 20), files: others } };
+}
+
+/**
+ * ปิดใบงาน: ย้ายไฟล์แนบเข้าโปรเจกต์ตาม role (ถ้ามี project_id) ตั้ง status แล้วย้ายใบงานไป 00_Inbox/processed/
+ * args { ticket_name, project_id|null, status: processed|rejected, reason? } คืน path ของไฟล์ที่ย้ายแล้ว
+ */
+function actIngestTicket_(actor, a) {
+  need_(actor, ['n8n']);
+  var inbox = subFolder_(root_(), '00_Inbox', true);
+  var done = folderPath_(root_(), '00_Inbox/processed', true);
+  var tf = findFile_(inbox, a.ticket_name || '');
+  if (!tf) {
+    var old = findFile_(done, a.ticket_name || '');
+    if (old) return { data: { duplicate: true, moved: [] } };
+    fail_('NOT_FOUND', 'ไม่พบใบงาน ' + a.ticket_name);
+  }
+  var t = JSON.parse(tf.getBlob().getDataAsString('UTF-8'));
+  var moved = [];
+  var pf = a.project_id ? projectFolder_(a.project_id) : null;
+  (t.files || []).forEach(function (spec) {
+    var f = findFile_(inbox, spec.name);
+    if (!f) { moved.push({ role: spec.role, name: spec.name, path: null, missing: true }); return; }
+    if (!pf || a.status === 'rejected') { f.moveTo(done); return; }
+    var dest = folderPath_(pf, INBOX_ROLE_DEST[spec.role] || '01_Input', true);
+    var clean = spec.name.indexOf(t.ticket_id + '_') === 0 ? spec.name.slice(t.ticket_id.length + 1) : spec.name;
+    f.setName(clean);
+    f.moveTo(dest);
+    moved.push({ role: spec.role, name: clean, path: (INBOX_ROLE_DEST[spec.role] || '01_Input') + '/' + clean, bytes: f.getSize ? f.getSize() : spec.bytes });
+  });
+  t.status = a.status === 'rejected' ? 'rejected' : 'processed';
+  if (a.reason) t.reject_reason = String(a.reason).slice(0, 300);
+  if (pf) {
+    var input = folderPath_(pf, '01_Input', true);
+    writeJson_(input, 'ticket.json', t);
+  }
+  tf.setContent(JSON.stringify(t, null, 2) + '\n');
+  tf.moveTo(done);
+  return { data: { duplicate: false, moved: moved, status: t.status } };
+}
+
+/** สรุปทุกโปรเจกต์ (ใช้กับ loop ของ n8n, Watchdog และคำสั่ง "สถานะ") */
+function actListProjects_(actor, a) {
+  need_(actor, ['n8n']);
+  var projects = subFolder_(root_(), 'Projects', true);
+  var out = [];
+  var it = projects.getFolders();
+  while (it.hasNext()) {
+    var pf = it.next();
+    if (pf.isTrashed()) continue;
+    var r = null;
+    try { r = readJson_(pf, 'manifest.json'); } catch (err) { r = null; }
+    if (!r) continue;
+    var m = r.data;
+    var active = ['done', 'cancelled', 'failed'].indexOf(m.stage) < 0;
+    if (a.active_only && !active) continue;
+    var gates = {};
+    for (var g in m.gates) gates[g] = { status: m.gates[g].status, round: m.gates[g].round, sent_at: m.gates[g].sent_at, card_rev: m.gates[g].card_rev };
+    out.push({
+      project_id: m.project_id, title: m.title, mode: m.mode, stage: m.stage, rev: m.rev, updated_at: m.updated_at,
+      active: active, folder_id: pf.getId(), line_to: m.line.to, gates: gates, stats: m.stats,
+      cu_budget: m.settings.cu_budget, final_status: m.final.status, error: m.error
+    });
+  }
+  out.sort(function (x, y) { return x.updated_at < y.updated_at ? 1 : -1; });
+  return { data: { projects: out } };
+}
+
+/** อ่านไฟล์ข้อความในโปรเจกต์ (storyboard / audio_map / ไฟล์ใน 01_Input) */
+function actReadFile_(actor, a) {
+  need_(actor, ['n8n', 'nuc_worker']);
+  if (!pathOk_(a.path, READ_PATHS)) fail_('FORBIDDEN', 'อ่าน ' + a.path + ' ไม่ได้');
+  var f = fileAtPath_(projectFolder_(a.project_id), a.path);
+  if (!f) {
+    if (a.optional) return { data: { exists: false, text: null } };
+    fail_('MISSING_FILE', 'ไม่พบ ' + a.path);
+  }
+  var text = f.getBlob().getDataAsString('UTF-8');
+  return { data: { exists: true, text: text, sha256: sha256Hex_(text), file_id: f.getId() } };
+}
+
+/**
+ * เขียนไฟล์ในโปรเจกต์ args { project_id, path, text | base64, mime?, expected_rev? }
+ * storyboard.json: ตรวจ rev (expected_rev = rev บน Drive ตอนนี้) และห้ามแก้หลัง Gate 1 อนุมัติแล้ว
+ */
+function actWriteFile_(actor, a, key) {
+  need_(actor, ['n8n']);
+  if (!pathOk_(a.path, WRITE_PATHS)) fail_('FORBIDDEN', 'เขียน ' + a.path + ' ไม่ได้');
+  var pf = projectFolder_(a.project_id);
+  var parts = a.path.split('/');
+  var name = parts.pop();
+  var folder = folderPath_(pf, parts.join('/'), true);
+  var existing = findFile_(folder, name);
+  if (a.path === '02_Storyboard/storyboard.json') {
+    var doc;
+    try { doc = JSON.parse(a.text); } catch (err) { fail_('VALIDATION', 'storyboard ไม่ใช่ JSON'); }
+    var m = loadManifest_(a.project_id).data;
+    if (m.gates.gate1_storyboard.status === 'approved') fail_('BAD_STATE', 'storyboard ผ่าน Gate 1 แล้ว แก้ไม่ได้');
+    if (doc.status === 'approved') fail_('VALIDATION', 'n8n ตั้ง status approved เองไม่ได้ (ใช้ approve_storyboard)');
+    if (existing) {
+      var cur = JSON.parse(existing.getBlob().getDataAsString('UTF-8'));
+      var curText = existing.getBlob().getDataAsString('UTF-8');
+      if (cur.rev === doc.rev && curText === String(a.text)) return { data: { duplicate: true, path: a.path, rev: cur.rev, sha256: sha256Hex_(curText) } };
+      if (a.expected_rev !== undefined && a.expected_rev !== null && cur.rev !== a.expected_rev) {
+        fail_('CONFLICT', 'storyboard บน Drive เป็น rev ' + cur.rev, { rev: cur.rev });
+      }
+      if (doc.rev !== cur.rev + 1) fail_('VALIDATION', 'rev ใหม่ต้องเป็น ' + (cur.rev + 1));
+    } else if (doc.rev !== 1) {
+      fail_('VALIDATION', 'storyboard ใหม่ต้องเริ่มที่ rev 1');
+    }
+  }
+  var blob;
+  if (a.base64 !== undefined && a.base64 !== null) {
+    blob = Utilities.newBlob(Utilities.base64Decode(a.base64), a.mime || 'application/octet-stream', name);
+  } else {
+    blob = Utilities.newBlob(String(a.text), a.mime || 'text/plain', name);
+  }
+  if (blob.getBytes().length > MAX_WRITE_BYTES) fail_('BAD_REQUEST', 'ไฟล์ใหญ่เกิน 40MB');
+  var f;
+  if (existing && a.text !== undefined && a.text !== null) { existing.setContent(String(a.text)); f = existing; }
+  else {
+    if (existing) existing.setTrashed(true); // ไฟล์ไบนารีเขียนทับด้วย setContent ไม่ได้ จึงสร้างใหม่
+    f = folder.createFile(blob);
+  }
+  var text = a.text !== undefined && a.text !== null ? String(a.text) : null;
+  return { data: { path: a.path, file_id: f.getId(), bytes: blob.getBytes().length, sha256: text !== null ? sha256Hex_(text) : null } };
+}
+
+/** id ของไฟล์บน Drive (เช่นไฟล์ตัวเต็ม เพื่อทำลิงก์ส่ง LINE) และลิงก์โฟลเดอร์โปรเจกต์ */
+function actFileInfo_(actor, a) {
+  need_(actor, ['n8n']);
+  var pf = projectFolder_(a.project_id);
+  var f = a.path ? fileAtPath_(pf, a.path) : null;
+  return { data: {
+    folder_id: pf.getId(), folder_url: 'https://drive.google.com/drive/folders/' + pf.getId(),
+    exists: !!f, file_id: f ? f.getId() : null, bytes: f && f.getSize ? f.getSize() : null,
+    view_url: f ? 'https://drive.google.com/file/d/' + f.getId() + '/view' : null
+  } };
+}
+
+/** อ่านบัญชี CU กลาง (ComfyUI/colab_cu_ledger.json) ให้ Watchdog */
+function actCuStatus_(actor, a) {
+  need_(actor, ['n8n']);
+  var f = null;
+  var id = prop_('CU_LEDGER_FILE_ID');
+  if (id) f = DriveApp.getFileById(id);
+  else {
+    var parents = root_().getParents();
+    while (!f && parents.hasNext()) {
+      var comfy = subFolder_(parents.next(), 'ComfyUI', false);
+      if (comfy) f = findFile_(comfy, 'colab_cu_ledger.json');
+    }
+  }
+  if (!f) return { data: { found: false } };
+  var d = JSON.parse(f.getBlob().getDataAsString('UTF-8'));
+  var nowS = Date.now() / 1000;
+  var active = [];
+  var sessions = d.sessions || {};
+  for (var k in sessions) {
+    var s = sessions[k];
+    if (s.last_tick && nowS - s.last_tick < (a.active_window_s || 300)) {
+      active.push({ boot_id: k, project: s.project || null, gpu_key: s.gpu_key || null, last_tick: s.last_tick, cu: s.cu || null });
+    }
+  }
+  var rate = (d.rates && d.rates.L4) || CU_RATE_DEFAULT;
+  return { data: { found: true, balance: d.balance, updated_at: d.updated_at, active_sessions: active,
+                   rates: d.rates || null, hours_left_l4: rate ? Math.round(d.balance / rate * 10) / 10 : null } };
+}
+
+/**
+ * n8n วางใบงานใหม่ใน 00_Inbox (งานจาก LINE / ฟอร์ม) พร้อมไฟล์แนบ base64 ทุกช่องทางจึงเข้าทางเดียวกัน
+ * args { ticket, files: [{ name, base64, mime }] } เขียนไฟล์แนบก่อน แล้วค่อยเขียนใบงาน (ผู้อ่านไม่เห็นใบงานที่ไฟล์ยังไม่ครบ)
+ */
+function actPutTicket_(actor, a) {
+  need_(actor, ['n8n']);
+  var t = a.ticket;
+  if (!t || t.schema !== 'rmb-autoflow/inbox_ticket@1') fail_('BAD_REQUEST', 'ต้องส่งใบงาน schema rmb-autoflow/inbox_ticket@1');
+  if (!/^[0-9]{8}-[0-9]{6}_(line_t2v|line_i2v|line_mv|line_voice|claude_desktop|rmb_music_button|drive_inbox|n8n_form)_[a-z0-9]{4}$/.test(t.ticket_id || '')) fail_('BAD_REQUEST', 'ticket_id ไม่ถูกรูปแบบ');
+  var inbox = subFolder_(root_(), '00_Inbox', true);
+  var name = t.ticket_id + '.ticket.json';
+  if (findFile_(inbox, name) || findFile_(folderPath_(root_(), '00_Inbox/processed', true), name)) return { data: { duplicate: true, ticket_id: t.ticket_id } };
+  var total = 0;
+  (a.files || []).forEach(function (f) {
+    if (f.name.indexOf(t.ticket_id + '_') !== 0 || /[\/\\:*?"<>|]/.test(f.name)) fail_('BAD_REQUEST', 'ชื่อไฟล์แนบต้องขึ้นต้นด้วย ticket_id_');
+    var blob = Utilities.newBlob(Utilities.base64Decode(f.base64), f.mime || 'application/octet-stream', f.name);
+    total += blob.getBytes().length;
+    if (total > MAX_WRITE_BYTES) fail_('BAD_REQUEST', 'ไฟล์แนบรวมเกิน 40MB');
+    var old = findFile_(inbox, f.name);
+    if (old) old.setTrashed(true);
+    inbox.createFile(blob);
+  });
+  inbox.createFile(name, JSON.stringify(t, null, 2) + '\n', 'application/json');
+  return { data: { duplicate: false, ticket_id: t.ticket_id } };
+}
+
+/**
+ * ล็อกงานแพง ๆ ข้ามหลาย execution ของ n8n (เช่น Gemini วิเคราะห์เพลงของโปรเจกต์เดียวกัน) args { name, ttl_s, owner }
+ * ได้ล็อก = { acquired: true } ถ้ามีคนถืออยู่และยังไม่หมดอายุ = { acquired: false, owner, until }
+ */
+function actTryLock_(actor, a) {
+  need_(actor, ['n8n', 'nuc_worker']);
+  if (!/^[A-Za-z0-9:._-]{3,120}$/.test(a.name || '')) fail_('BAD_REQUEST', 'ชื่อล็อกไม่ถูกต้อง');
+  var props = PropertiesService.getScriptProperties();
+  var k = 'LOCK_' + a.name;
+  var cur = props.getProperty(k);
+  var nowMs = Date.now();
+  if (cur) {
+    var c = JSON.parse(cur);
+    if (c.until > nowMs && c.owner !== a.owner) return { data: { acquired: false, owner: c.owner, until: new Date(c.until).toISOString() } };
+  }
+  var ttl = Math.min(Math.max(a.ttl_s || 600, 10), 6 * 3600);
+  props.setProperty(k, JSON.stringify({ owner: a.owner || actor, until: nowMs + ttl * 1000 }));
+  return { data: { acquired: true, until: new Date(nowMs + ttl * 1000).toISOString() } };
+}
+
+function actUnlock_(actor, a) {
+  need_(actor, ['n8n', 'nuc_worker']);
+  var props = PropertiesService.getScriptProperties();
+  var k = 'LOCK_' + a.name;
+  var cur = props.getProperty(k);
+  if (cur && (!a.owner || JSON.parse(cur).owner === a.owner)) props.deleteProperty(k);
+  return { data: { released: !!cur } };
 }
 
 // ======================================================================= reconciler + outbox
@@ -891,6 +1194,11 @@ function safeEqual_(a, b) {
   var d = 0;
   for (var i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
   return d === 0;
+}
+
+var SIG_MAX_SKEW_S = 300;
+function hmacHex_(secret, msg) {
+  return Utilities.computeHmacSha256Signature(msg, secret).map(function (b) { return ('0' + (b & 255).toString(16)).slice(-2); }).join('');
 }
 
 function prop_(k) { return PropertiesService.getScriptProperties().getProperty(k); }
