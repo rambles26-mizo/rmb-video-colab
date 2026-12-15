@@ -193,7 +193,12 @@ class JobManager:
             job["status"] = "running"
             job["started_at"] = time.time()
             try:
-                await self._run(job)
+                lock = getattr(self.ctx, "gpu_lock", None)
+                if lock:                       # AutoFlow worker ปล่อย GPU ระหว่างช็อต งาน Manual จึงรอไม่เกิน 1 ช็อต
+                    async with lock:
+                        await self._run(job)
+                else:
+                    await self._run(job)
                 job["status"] = "done"
                 job["progress"] = 100.0
                 self._log(job, "✅ เสร็จทั้งหมด")
@@ -422,9 +427,11 @@ class JobManager:
         name = naming.upscaled_name(source["filename"], size, tools, ".mp4", self._fixed_level(tools))
         return await asyncio.to_thread(naming.rename_output, self.ctx.output_dir, item, name)
 
-    def _upscale_stages(self, reg: dict, key: str) -> list[dict]:
-        """แปลงตัวเลือก Post-Upscale เป็นรายการรอบ [{key, cfg, wf}] (ตัวเดียว = 1 รอบ, chain = หลายรอบ)"""
+    def _upscale_stages(self, reg: dict, key: str, label: str | None = None) -> list[dict]:
+        """แปลงตัวเลือก Post-Upscale เป็นรายการรอบ [{key, cfg, wf}] (ตัวเดียว = 1 รอบ, chain = หลายรอบ)
+        Smart: เลือกสูตรตามชนิดช็อต (label) หรือ default ของ Smart ในโหมด Manual"""
         ups = reg.get("upscalers", {})
+        key = wb.resolve_smart(ups, key, label)
         up = ups.get(key) or {}
         steps = up.get("chain") or ([{"use": key}] if up.get("workflow") else [])
         out = []
@@ -452,6 +459,11 @@ class JobManager:
             key, cfg = st["key"], st["cfg"]
             tag = f"รอบ {si + 1}/{len(stages)} " if len(stages) > 1 else ""
             todo = [r for r in results if not r[0].get("_up_failed")]
+            if cfg.get("advanced") and todo and await self.ctx.comfy.has_node(cfg.get("advanced_node", "")) is False:
+                cfg = {k: v for k, v in cfg.items() if k != "advanced"}
+                st = {**st, "cfg": cfg}
+                stages[si] = st
+                self._log(job, f"ℹ️ ไม่มีโหนด {st['cfg'].get('advanced_node')} ใช้ FlashVSR แบบ preset แทน")
             if cfg.get("node") and todo:
                 has = await self.ctx.comfy.has_node(cfg["node"])
                 if has is False:

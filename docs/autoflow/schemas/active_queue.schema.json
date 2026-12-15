@@ -381,9 +381,10 @@
                 "seedvr2",
                 "flashvsr",
                 "seedvr2_flashvsr",
+                "smart",
                 null
               ],
-              "description": "ใช้กับงาน upscale เท่านั้น"
+              "description": "ใช้กับงาน upscale เท่านั้น (smart = เลือกตามป้ายช็อต)"
             },
             "new_seed": {
               "type": "boolean",

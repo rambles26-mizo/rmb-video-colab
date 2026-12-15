@@ -25,6 +25,7 @@ const RECIPES = {
   seedvr2: { label: '1080p', tag: 'SeedVR2', th: 'SeedVR2', scale: 2, sec_per_shot: 95 },
   flashvsr: { label: '1080p', tag: 'FlashVSR1.1', th: 'FlashVSR 1.1', scale: 2, sec_per_shot: 50 },
   seedvr2_flashvsr: { label: '2K', tag: 'SeedVR2-FlashVSR1.1', th: 'SeedVR2 → FlashVSR', scale: 3, sec_per_shot: 150 },
+  smart: { label: '1080p', tag: 'Smart', th: 'Smart (ร้อง/พูด SeedVR2 · ภาพประกอบ FlashVSR)', scale: 2, sec_per_shot: 75 },
   none: { label: null, tag: null, th: 'ไม่อัพสเกล', scale: 1, sec_per_shot: 0 }
 };
 
@@ -1131,7 +1132,7 @@ const HELP_TH = [
 
 const CMD_GATE = { ok_sb: 1, edit_sb: 1, ok_ref: 2, regen: 2, retry: 3, upscale: 3, ok_final: 4, reassemble: 4 };
 const RECIPE_WORDS = { '1080p': 'flashvsr', flashvsr: 'flashvsr', fhd: 'flashvsr', seedvr2: 'seedvr2', seedvr: 'seedvr2',
-  '2k': 'seedvr2_flashvsr', seedvr2_flashvsr: 'seedvr2_flashvsr', none: 'none', 'ไม่อัพ': 'none', 'ไม่อัพสเกล': 'none' };
+  '2k': 'seedvr2_flashvsr', seedvr2_flashvsr: 'seedvr2_flashvsr', smart: 'smart', 'สมาร์ท': 'smart', none: 'none', 'ไม่อัพ': 'none', 'ไม่อัพสเกล': 'none' };
 
 function parsePostback(data) {
   const o = {};
@@ -1221,7 +1222,7 @@ function parseNew(kw, rest, tag, raw) {
   let text = ' ' + rest + ' ';
   const o = { aspect: null, recipe: null, by: null, duration: null, sub: null };
   text = text.replace(/\s(9:16|16:9|แนวตั้ง|แนวนอน)(?=\s)/i, (a, v) => { o.aspect = v === '9:16' || v === 'แนวตั้ง' ? '9:16' : '16:9'; return ' '; });
-  text = text.replace(/\s(1080p|2k|seedvr2|flashvsr|none|ไม่อัพสเกล)(?=\s)/i, (a, v) => { o.recipe = RECIPE_WORDS[v.toLowerCase()]; return ' '; });
+  text = text.replace(/\s(1080p|2k|seedvr2|flashvsr|smart|สมาร์ท|none|ไม่อัพสเกล)(?=\s)/i, (a, v) => { o.recipe = RECIPE_WORDS[v.toLowerCase()]; return ' '; });
   text = text.replace(/\s(ไม่มีซับ|ไม่ใส่ซับ|nosub|no-sub|ซับ|ใส่ซับ|sub|subs|subtitle)(?=\s)/i, (a, v) => { o.sub = !/^(ไม่|no)/i.test(v); return ' '; });
   text = text.replace(/\s(claude|gemini)(?=\s)/i, (a, v) => { o.by = v.toLowerCase() === 'claude' ? 'claude_desktop' : 'gemini'; return ' '; });
   text = text.replace(/\s(\d{1,3}(?:\.\d)?)\s*(นาที|min|m|วินาที|วิ|s|sec)(?=\s)/i, (a, n, u) => { o.duration = /^(นาที|min|m)$/i.test(u) ? Number(n) * 60 : Number(n); return ' '; });

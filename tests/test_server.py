@@ -440,10 +440,35 @@ async def main():
             ok(j["status"] == "done", f"งานอัพสเกล 2 ต่อ เสร็จ ({j.get('error')})")
             new = list(fake.prompts.values())[n0:]
             kind = lambda p: ("seedvr2" if any("SeedVR2" in n["class_type"] for n in p.values()) else  # noqa: E731
-                              "flashvsr" if any(n["class_type"] == "AILab_FlashVSR" for n in p.values()) else "gen")
+                              "flashvsr" if any(n["class_type"].startswith("AILab_FlashVSR") for n in p.values()) else "gen")
             ok([kind(p) for p in new] == ["gen", "gen", "seedvr2", "seedvr2", "flashvsr", "flashvsr"] and fake.freed >= 2,
                "ลำดับ: H3/Wan ทุกช็อต → ล้าง VRAM → SeedVR2 ทุกช็อต → ล้าง VRAM → FlashVSR ทุกช็อต")
-            fv = next(n for n in new[-1].values() if n["class_type"] == "AILab_FlashVSR")
+            sv = next(p for p in new if kind(p) == "seedvr2")
+            ch = next((n for n in sv.values() if n["class_type"] == "SeedVR2TemporalChunk"), None)
+            ok(ch is None or 2 <= ch["inputs"].get("temporal_overlap", 0) <= 4,
+               "Manual: SeedVR2 temporal_overlap 2–4 จาก models_registry.yaml")
+            fv = next(p for p in new if kind(p) == "flashvsr")
+            fvn = next(n for n in fv.values() if n["class_type"].startswith("AILab_FlashVSR"))
+            ok(fvn["class_type"] == "AILab_FlashVSR_Advanced" and fvn["inputs"].get("sageattention") == "enable"
+               and fvn["inputs"].get("enable_tiling") is True,
+               "Manual: FlashVSR 1.1 ใช้โหนด Advanced เปิด sageattention + tiling")
+            # ไม่มีโหนด Advanced → ถอยกลับโหนดเดิม (Manual ยังใช้ได้)
+            fake.missing_nodes.add("AILab_FlashVSR_Advanced")
+            n0 = len(fake.prompts)
+            req2 = dict(req, name="fallback up", upscale="flashvsr", shots=[{"prompt": "a dog", "seconds": 3}])
+            async with s.post(f"{base}/api/jobs", json=req2) as r:
+                job2 = await r.json()
+            j2 = await wait_job(s, base, job2["id"])
+            new2 = list(fake.prompts.values())[n0:]
+            ok(j2["status"] == "done" and any(n["class_type"] == "AILab_FlashVSR" for p in new2 for n in p.values()),
+               "ไม่มี AILab_FlashVSR_Advanced → ถอยไปใช้ AILab_FlashVSR ได้")
+            fake.missing_nodes.discard("AILab_FlashVSR_Advanced")
+            async with s.get(f"{base}/api/autoflow") as r:
+                af = await r.json()
+            ok(r.status == 200 and af.get("enabled") is False, "/api/autoflow: ค่าเริ่มต้นปิด (Manual ไม่ถูกแตะ)")
+            async with s.post(f"{base}/api/autoflow", json={"enabled": True}) as r:
+                ok(r.status == 400, "/api/autoflow: เปิดไม่ได้ถ้ายังไม่ตั้ง RMB_BROKER_*")
+            fv = next(n for n in new[-1].values() if n["class_type"].startswith("AILab_FlashVSR"))
             src = next(n for n in new[-1].values() if n["class_type"] == "LoadVideo")["inputs"]["file"]
             rs = next(n for n in new[-1].values() if n["class_type"] == "ResizeImageMaskNode")
             ok("_UP-" in src and "SeedVR2" in src and abs(rs["inputs"]["resize_type.multiplier"] * 2 - 1.5) < 1e-6 and fv["inputs"]["unload_model"] is True,

@@ -1,10 +1,10 @@
 # BUILD_STATUS
 
-**สถานะ: 🟡 IN_PROGRESS (RMB AutoFlow · เฟส 1–3 เสร็จ + Director skill / ซับ / Final QC · รอสั่งเฟส 4)**
+**สถานะ: 🟢 IN_REVIEW (RMB AutoFlow · เฟส 1–4 ของ rmb-video-colab เสร็จ · เปิด PR จาก `feat/rmb-autoflow`)**
 
 งาน: RMB AutoFlow ระบบผลิตวิดีโอ AI 2–5 นาทีอัตโนมัติ คู่ขนานกับโหมด Manual เดิม · เฟส 1 = Schema ไฟล์กลาง + State Broker + Claude Desktop · เฟส 2 = สคริปต์ฝั่ง Intel NUC · เฟส 3 = n8n workflows 3 ตัว + Skill `rmb-autoflow-director`
 
-Branch: `claude/project-thread-07zuyj` (ยังไม่เปิด Pull Request จนถึงเฟส 4) · งานก่อนหน้า: Studio v2.4.0 Smart Output Naming + Upscale Video Only (`b59fcba`) ✅ COMPLETED
+Branch: `feat/rmb-autoflow` (ต่อจาก `claude/project-thread-07zuyj` เฟส 1–3) → PR เข้า `main` · งานก่อนหน้า: Studio v2.4.0 Smart Output Naming + Upscale Video Only (`b59fcba`) ✅ COMPLETED
 
 | # | ส่วน | ไฟล์หลัก | สถานะ |
 |---|---|---|---|
@@ -19,7 +19,13 @@ Branch: `claude/project-thread-07zuyj` (ยังไม่เปิด Pull Requ
 | 8 | เฟส 2: NUC worker: webhook server (HMAC + idempotency), หั่นเสียงกริดเฟรม 17k+5 ด้วย DP, voice master ละคร, ตาราง 3x3 ติดเลขช็อต < 500KB, Image Proxy URL ให้ LINE, ต่อคลิปตัวเต็ม 2–5 นาที, cleanup, outbox, `GET /jobs?key=`, `BROKER_SECRET` + **ส่วนเสริม `nuc_worker_patch.py`**: ซับ `.ass` อัตโนมัติ (Noto Sans Thai) เมื่อ `subtitle_enabled` และ Final QC (ffprobe ภาพ/เสียง + blackdetect + volumedetect) ก่อน Gate 4 | `nuc/nuc_worker.py`, `nuc/nuc_worker_patch.py`, `nuc/requirements.txt`, `nuc/.env.example`, `nuc/README.md` | ✅ เสร็จ |
 | 9 | ทดสอบ | `tests/test_autoflow_schemas.py`, `tests/test_nuc_worker.py`, `docs/autoflow/n8n/test/` | ✅ เสร็จ |
 | 10 | เฟส 3: n8n workflows (Inbound & Kickoff, Quality Gate & LINE Control, 24/7 CU Watchdog + Error Trigger) ไลบรารีเดียวจาก `src/` (Broker single writer, LINE Flex/postback + `card_rev` + `webhookEventId` dedup, Gemini Paid Tier ฟังเพลง/เขียนบท/Vision QC 4 ด้าน/prompt_override, การ์ด Gate 4 แสดง Final QC) | `docs/autoflow/n8n/` (`workflows/*.json`, `src/`, `build.js`, `README.md`, `test/`) | ✅ เสร็จ |
-| 11 | เฟส 4: Queue Worker ที่คุยกับ Broker (ต้องลงชื่อ `BROKER_SECRET`, ใช้ `prompt_override` แทน prompt_en ถ้ามี และต่อท้าย `Camera: {camera_movement}.`) / Upscale Only / Smart Naming / ปุ่ม AutoMV ใน 3 repo + PR | – | ⏳ รอสั่ง |
+| 11 | เฟส 4: AutoFlow Background Worker ใน Studio: Broker client (HTTPS + `BROKER_SECRET` HMAC + idempotency key, Broker ล่ม → ไฟล์เหตุการณ์ชื่อไม่ซ้ำใน `_System/events/`), `drive.mount` เฉพาะไฟล์สื่อแบบ `.part` → rename | `studio/autoflow_broker.py` | ✅ เสร็จ |
+| 12 | เฟส 4: วนรับงาน Draft 6s (864x480 / 480x864) + Upscale Only, ข้ามช็อตที่ `content_hash` ตรง, heartbeat ทุก 60 วิ, ส่ง `load_s` (model load) / `render_s` / `cu_rate` ให้ Broker บันทึก CU ลง manifest, งาน Manual ได้ GPU ก่อน (GPU lock ร่วม), resume หลัง Studio รีสตาร์ท, ตรวจ storyboard rev + sha256 ที่อนุมัติ | `studio/autoflow_worker.py`, `studio/server.py` (`/api/autoflow`), `studio/jobs.py`, `studio/static/autoflow.js`, `index.html` (ปุ่ม AutoFlow) | ✅ เสร็จ |
+| 13 | เฟส 4: MiniMax H3 Ref2VA ตาม `render_frames` (17k+5) + ล้าง VRAM หลังทุกช็อต, prompt = look_bible + ฉาก/`prompt_override` + `Camera:`, VOCAL (`<Audio 1>` จาก Vocal Stem, เนื้อร้องในเครื่องหมายคำพูด, `fully_copy` ผ่าน `MiniMaxH3AddGuide` audio / `reference`), B-ROLL ไม่มีเสียงอ้างอิง | `studio/autoflow_prompt.py`, `studio/workflow_builder.py` (`add_audio_guide`) | ✅ เสร็จ |
+| 14 | เฟส 4: Conditional Frame Bridging (`continuous` / `cut` / `match_cut`) เลือกเฟรมคมสุดจาก 5 เฟรมท้ายด้วย Laplacian variance, continuous ติดกัน ≤ 4 ช็อต, ต่อเข้า `MiniMaxH3AddGuide` และ `ref_images` เมื่อ prompt อ้างถึง | `studio/autoflow_prompt.py` | ✅ เสร็จ |
+| 15 | เฟส 4: Upscale: SeedVR2 `temporal_overlap` 3 (2–4) + `frames_per_chunk` 4n+1 + `color_correction_method: lab`, FlashVSR 1.1 `AILab_FlashVSR_Advanced` (sageattention + tiling + vae_tiling, ถอยกลับโหนดเดิมได้), สูตร SeedVR2 / FlashVSR / SeedVR2 → FlashVSR / **Smart** (ใช้ได้ทั้ง Manual), ไฟล์กลาง CRF 12, ชื่อจาก ffprobe `_864x480_UP-1080p_FlashVSR1.1.mp4` · schema/validator/n8n รองรับ `smart` | `config/models_registry.yaml`, `studio/workflow_builder.py`, `docs/autoflow/schemas/`, `validate_autoflow.py`, `n8n/src/01_core.js`, `06_parse.js` | ✅ เสร็จ |
+| 16 | เฟส 4: Auto-Unassign: คิวว่าง > 10 นาที และทุกโปรเจกต์รอคนอนุมัติ → แจ้ง Broker (`stopping` + `unregister_worker`) → notebook flush Drive + `google.colab.runtime.unassign()` (Studio เป็น subprocess จึงส่งผ่านไฟล์สัญญาณ `/content/.rmb_autoflow_unassign`) | `studio/autoflow_worker.py`, `rmb_video_studio.ipynb` ขั้นที่ 5 (`AUTOFLOW`, `AUTOFLOW_AUTO_UNASSIGN`, Secrets `RMB_BROKER_*`) | ✅ เสร็จ |
+| 17 | เฟส 4 ส่วน rmb-music-colab (ปุ่ม `[🎬 ส่งเพลงเข้า AutoMV]`) / rmb-image-colab (worker ภาพอ้างอิง) | – | ⏳ รอสั่ง |
 
 ## สรุปเฟส 1 (Schema v1)
 - ไม่แก้โค้ด Studio เดิม (`studio/`, notebook, workflows) โหมด Manual ทำงานเหมือนเดิม
@@ -38,7 +44,20 @@ Branch: `claude/project-thread-07zuyj` (ยังไม่เปิด Pull Requ
 - validator ใหม่: prompt ต้องขึ้นต้นด้วย `look_bible.style_lock_en`, เตือน camera_movement ซ้ำใน prompt, เตือนช็อตลิปซิงก์ไม่มีคำในเครื่องหมายคำพูด, แท็กใน prompt_override ต้องตรง refs
 - AIhubSkill อ่านเฉพาะ README, AGENTS และ skill 3 ตัว (vocal-lipsync-reel, bright-family-story-reel, cinematic-3d-tech-story) ไม่ได้คัดลอกโค้ดหรือไฟล์มา
 
-## ผลทดสอบ (รอบล่าสุด)
+## สรุปเฟส 4 (rmb-video-colab)
+- โหมด Manual ไม่เปลี่ยนพฤติกรรม: AutoFlow ปิดเป็นค่าเริ่มต้น, งาน Manual ได้ GPU ก่อน (worker พักระหว่างช็อต), ถ้า ComfyUI ไม่มีโหนด `AILab_FlashVSR_Advanced` ใช้ `AILab_FlashVSR` เดิม
+- Colab อ่านสถานะผ่าน Broker (`get_manifest`) เท่านั้น อ่าน Drive เฉพาะ storyboard (ตรวจ rev + sha256) และไฟล์สื่อ
+- `BROKER_SECRET` ของ Colab ใช้ได้แล้ว (ข้อจำกัดใน DEPLOY.md เดิมหมดไป)
+- H3 ref slot ต้องต่อกัน: `renumber_refs` เรียง `<Picture n>` ใหม่ และเฟรมเชื่อมได้ช่องถัดไป
+- ยังไม่ได้ทดสอบบน Colab L4 + Apps Script จริง: ชื่อ input ของ `AILab_FlashVSR_Advanced` อ้างอิงจาก 1038lab/ComfyUI-FlashVSR (ถ้าไม่ตรง Studio ถอยไปโหนดเดิม)
+
+## ผลทดสอบ (รอบล่าสุด · เฟส 4)
+- `tests/test_autoflow_worker.py` ALL OK (58): BrokerClient (302 echo, HMAC, BUSY retry, outbox ชื่อไม่ซ้ำ, `.part`), Laplacian 5 เฟรมท้าย, bridge plan, render 6 ช็อต (length = render_frames, `/free` หลังทุกช็อต, prompt, VOCAL fully_copy/reference, B-ROLL, bridging + ref_images), content_hash resume, storyboard sha ไม่ตรง, ช็อตล้ม, lease_lost, Upscale Smart/SeedVR2 → FlashVSR + ชื่อไฟล์ + CRF 12 + fallback, Manual ก่อน, Auto-Unassign
+- `tests/test_server.py` ALL OK (108) · `tests/test_workflows.py` ALL OK · `tests/test_naming.py` ALL OK (16) · `tests/test_cu_ledger.py` ALL OK (14): โหมด Manual ผ่านครบ (+ SeedVR2 overlap, FlashVSR Advanced, fallback, `/api/autoflow`)
+- `tests/test_autoflow_schemas.py` ALL OK (60) · validator ตัวอย่าง ERROR 0 / WARN 0 · `test_broker_sim.js` ALL OK (78) · `tests/test_nuc_worker.py` ALL OK (85) · n8n `test_lib.js` ALL OK (57) หลัง build ใหม่
+- ไม่ได้รัน n8n E2E ซ้ำ (แก้ n8n แค่เพิ่มคำสั่ง/สูตร `smart` ซึ่ง test_lib ครอบแล้ว)
+
+## ผลทดสอบเฟส 3
 - `tests/test_autoflow_schemas.py` ALL OK (60) · ตัวอย่างผ่าน validator ERROR 0 / WARN 0
 - `node docs/autoflow/broker/test_broker_sim.js` ALL OK (78) รวม BROKER_SECRET (ไม่มีลายเซ็น / ลายเซ็นเก่า / ลายเซ็นของ action อื่น ถูกปฏิเสธ) และ retry พร้อม prompt_override
 - `tests/test_nuc_worker.py` ALL OK (85) รวม Final QC หลังต่อไฟล์, จับภาพดำ 3 วิ + เสียงเงียบ, ซับจากเนื้อร้องไม่ซ้อนกัน, ฝังซับในการเข้ารหัสรอบเดียวโดยจำนวนเฟรมไม่เปลี่ยน

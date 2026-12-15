@@ -22,6 +22,7 @@ const RECIPES = {
   seedvr2: { label: '1080p', tag: 'SeedVR2', th: 'SeedVR2', scale: 2, sec_per_shot: 95 },
   flashvsr: { label: '1080p', tag: 'FlashVSR1.1', th: 'FlashVSR 1.1', scale: 2, sec_per_shot: 50 },
   seedvr2_flashvsr: { label: '2K', tag: 'SeedVR2-FlashVSR1.1', th: 'SeedVR2 → FlashVSR', scale: 3, sec_per_shot: 150 },
+  smart: { label: '1080p', tag: 'Smart', th: 'Smart (ร้อง/พูด SeedVR2 · ภาพประกอบ FlashVSR)', scale: 2, sec_per_shot: 75 },
   none: { label: null, tag: null, th: 'ไม่อัพสเกล', scale: 1, sec_per_shot: 0 }
 };
 

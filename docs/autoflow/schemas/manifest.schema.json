@@ -313,9 +313,10 @@
                 "SeedVR2",
                 "FlashVSR1.1",
                 "SeedVR2-FlashVSR1.1",
+                "Smart",
                 null
               ],
-              "description": "ป้ายเครื่องมือที่ใช้ตั้งชื่อไฟล์ ตรงกับ tag ใน models_registry.yaml (Smart Output Naming)"
+              "description": "ป้ายเครื่องมือที่ใช้ตั้งชื่อไฟล์ ตรงกับ tag ใน models_registry.yaml (Smart Output Naming) Smart = ชื่อไฟล์รายช็อตใช้เครื่องมือจริง (SeedVR2 หรือ FlashVSR1.1)"
             }
           },
           "allOf": [
@@ -397,6 +398,25 @@
                   },
                   "tool_tag": {
                     "const": "SeedVR2-FlashVSR1.1"
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "recipe": {
+                    "const": "smart"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "target_label": {
+                    "const": "1080p"
+                  },
+                  "tool_tag": {
+                    "const": "Smart"
                   }
                 }
               }
@@ -1222,9 +1242,10 @@
         "seedvr2",
         "flashvsr",
         "seedvr2_flashvsr",
+        "smart",
         "none"
       ],
-      "description": "ตรงกับ key ใน upscalers ของ models_registry.yaml: seedvr2 -> 1080p, flashvsr -> 1080p (FlashVSR 1.1), seedvr2_flashvsr -> 2K, none = ไม่อัพสเกล"
+      "description": "ตรงกับ key ใน upscalers ของ models_registry.yaml: seedvr2 -> 1080p, flashvsr -> 1080p (FlashVSR 1.1), seedvr2_flashvsr -> 2K, smart -> 1080p (VOCAL/DIALOGUE ใช้ SeedVR2, B-ROLL ใช้ FlashVSR 1.1), none = ไม่อัพสเกล"
     },
     "trigger_channel": {
       "type": "string",

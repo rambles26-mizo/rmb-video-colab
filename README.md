@@ -17,6 +17,9 @@
    | `GEMINI_API_KEY` | ปุ่ม ✨ ของ Gemini ทั้งหมด | ปุ่ม AI เป็นสีเทา แปลไทยใช้ Google Translate แทน ระบบอื่นทำงานปกติ |
    | `RMB_WEBHOOK_URL` | แจ้งเตือนงานเสร็จ / error / ลิงก์เปลี่ยน | ไม่มีการแจ้งเตือน |
    | `ELEVENLABS_API_KEY` | การ์ด 🎙️ ElevenLabs สร้างเสียงพากย์ส่งเข้า Audio 1 | การ์ดเป็นสีเทา (กรอกคีย์ในหน้าเว็บแทนได้) |
+   | `RMB_BROKER_URL` | (AutoFlow) URL Web App ของ State Broker | สวิตช์ AutoFlow ใช้ไม่ได้ โหมด Manual ปกติ |
+   | `RMB_BROKER_TOKEN` | (AutoFlow) `TOKEN_COLAB_VIDEO` ของ Broker | เหมือนข้างบน |
+   | `RMB_BROKER_SECRET` | (AutoFlow) `BROKER_SECRET` ค่าเดียวกับใน Apps Script ใช้ลงชื่อ HMAC ทุกคำขอ | ถ้า Broker ตั้ง secret ไว้ ทุกคำขอได้ `UNAUTHORIZED` |
 
 3. กด **Open in Colab** → **Runtime → Change runtime type → L4 + High-RAM**
 4. รันตามลำดับ
@@ -200,6 +203,21 @@ RMB_Video_Source/
 
 ไม่อยากแก้ไฟล์ใน repo ก็สร้าง `WORK_DIR/models_registry.local.yaml` บน Drive ด้วยโครงสร้างเดียวกัน ระบบจะรวมทับให้เอง
 
+## AutoFlow Background Worker (RMB AutoFlow เฟส 4)
+
+ปุ่ม **AutoFlow** บนแถบบนของ Studio เปิด/ปิด worker ที่รับงานจาก State Broker ([docs/autoflow](docs/autoflow/README.md)) อยู่ใน process เดียวกับ Studio
+ค่าเริ่มต้นปิด เปิดตั้งแต่เริ่มได้ด้วย `AUTOFLOW = True` ในขั้นที่ 5 (ต้องมี Secrets `RMB_BROKER_*` และ Drive มี `MyDrive/RMB_AutoFlow/`)
+
+- **รับงาน 2 แบบ**: `render_drafts` ตัวร่าง 6 วินาที 864x480 / 480x864 ด้วย MiniMax H3 Ref2VA ยาว `render_frames` (กริด 17k+5 ที่ 24fps) และ `upscale` (Upscale Only หลังผ่าน Gate 3)
+- **คุยกับ Broker ทาง HTTPS เท่านั้น** (`claim`, `heartbeat`, `transition`, `job_done`) ลงชื่อ `RMB_BROKER_SECRET` และส่ง idempotency key ทุกคำขอ Broker ล่มเมื่อไรจะเขียนไฟล์เหตุการณ์ชื่อไม่ซ้ำลง `/RMB_AutoFlow/_System/events/` แทน ส่วน `drive.mount` ใช้เฉพาะไฟล์สื่อ (เขียน `.part` แล้วเปลี่ยนชื่อ)
+- **Prompt** = `look_bible.style_lock_en` + คำบรรยายฉาก (หรือ `prompt_override`) + `Camera: {camera_movement}.`
+  - `VOCAL` / `DIALOGUE`: ต่อ Vocal Stem เป็น `<Audio 1>` และใส่เนื้อร้อง/บทพูดในเครื่องหมายคำพูด โหมดเสียง `fully_copy` (ค่าเริ่มต้น ยึดแทร็กเสียงด้วย `MiniMaxH3AddGuide` ที่เฟรม 0) หรือ `reference`
+  - `B-ROLL`: ไม่ส่งเสียงอ้างอิง
+- **Frame Bridging**: เฉพาะช็อต `continuous` (ติดกันไม่เกิน 4 ช็อต, `cut` / `match_cut` ไม่เชื่อม) เลือกเฟรมคมที่สุด (Laplacian variance) จาก 5 เฟรมท้ายของช็อตก่อน ต่อเข้า `MiniMaxH3AddGuide` และเข้า `ref_images` ด้วยถ้า prompt อ้างถึงช็อตก่อน
+- **ล้าง VRAM ทุกช็อต** (`/free`) ทั้งสำเร็จและล้ม ไม่ล้างไม่ส่งผลให้ Broker, heartbeat ต่ออายุ lease ทุก 60 วินาที, ข้ามช็อตที่ `content_hash` ตรงกับผลเดิม, ส่ง `load_s` (model load), `render_s` และอัตรา CU ให้ Broker บันทึกลง `manifest.json`
+- **งาน Manual ได้ GPU ก่อนเสมอ**: worker รอระหว่างช็อตเมื่อมีงานในคิว Manual (ใช้ GPU lock ร่วมกัน)
+- **Auto-Unassign**: คิวว่างเกิน 10 นาที (`RMB_AUTOFLOW_IDLE_MIN`) และทุกโปรเจกต์รอคนอนุมัติที่ Gate → แจ้ง Broker → notebook flush Drive แล้วเรียก `google.colab.runtime.unassign()` (ปิดได้ใน `AUTOFLOW_AUTO_UNASSIGN`)
+
 ## Post-Upscale และอัพสเกล 2 ต่อ (SeedVR2 → FlashVSR 1.1 → 2K)
 
 | ตัวเลือก | ทำอะไร | ไฟล์/โหนด |
@@ -209,6 +227,10 @@ RMB_Video_Source/
 | RelayVSR ×2 | LightX2V เทรนมาต่อจาก H3 เร็ว | `upscale_relayvsr_x2` (โหนดในตัว `RelayVSRConditioning` + `VSRDecode`) |
 | FlashVSR 1.1 (×2) | คมชัดเร็ว | `upscale_flashvsr11` + custom node [1038lab/ComfyUI-FlashVSR](https://github.com/1038lab/ComfyUI-FlashVSR) |
 | SeedVR2 → FlashVSR 1.1 | 864×480 → SeedVR2 ×2 (1728×960) → FlashVSR ×1.5 → **2592×1440 (2K)** | ติ๊กทั้ง `upscale_seedvr2` และ `upscale_flashvsr11` |
+| Smart | เลือกตามชนิดช็อต: VOCAL/DIALOGUE → SeedVR2, B-ROLL → FlashVSR 1.1 (Manual ใช้ค่า `default`) | ตั้งใน `upscalers.smart` |
+
+- **ตั้งค่าใน `config/models_registry.yaml` (ใช้ทั้ง Manual และ AutoFlow)**: SeedVR2 `temporal_overlap: 3` (2–4), `frames_per_chunk: auto` หรือเลข 4n+1, `color_correction_method: lab` · FlashVSR 1.1 ใช้โหนด `AILab_FlashVSR_Advanced` เปิด `sageattention` + tiling (384/32) + `vae_tiling` สำหรับ L4 ถ้า ComfyUI ไม่มีโหนดนี้ใช้ `AILab_FlashVSR` เดิมแทนอัตโนมัติ
+- AutoFlow บันทึกไฟล์กลางที่ CRF 12 และตั้งชื่อด้วยขนาดจริงจาก ffprobe เช่น `S04_a2_864x480_UP-1080p_FlashVSR1.1.mp4`
 
 - อัพสเกลทำหลังเจนครบทุกช็อต ทีละรอบ และ **ล้าง VRAM ก่อนทุกรอบ**: H3 → free → SeedVR2 ทุกช็อต → free → FlashVSR ทุกช็อต (FlashVSR ตั้ง `unload_model` ไว้ด้วย)
 - ช็อตไหนอัพสเกลรอบใดไม่ผ่าน ใช้ไฟล์จากรอบก่อนหน้าแทน ไม่ทำให้งานล้ม ถ้าผลอัพสเกลไม่ครบทุกช็อต ไฟล์ `_FULL` จะต่อจากต้นฉบับ (ขนาดภาพเท่ากัน)
@@ -295,4 +317,5 @@ COMFY_URL=http://127.0.0.1:8188 python tests/test_workflows.py   # ให้ Com
 python tests/test_server.py                                      # Studio server ครบวงจรกับ ComfyUI จำลอง
 python tests/test_naming.py                                      # ชื่อไฟล์ผลลัพธ์ (ffprobe + tag อัพสเกล)
 python tests/test_cu_ledger.py                                   # บัญชี CU กลาง (หักยอด, ล็อก, หลายโปรเจกต์)
+python tests/test_autoflow_worker.py                             # AutoFlow worker กับ Broker + ComfyUI จำลอง
 ```

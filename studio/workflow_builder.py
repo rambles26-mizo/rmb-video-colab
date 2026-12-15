@@ -339,11 +339,13 @@ def build_video_shot(wf: dict, preset: dict, *, mode: str, prompt: str, width: i
                      seconds: float, seed: int, characters: list[dict], loras: list[dict],
                      use_turbo: bool, first_frame: str | None, last_frame: str | None,
                      filename_prefix: str, opts: dict | None = None, ref_videos: list[str] | None = None,
-                     ref_audios: list[str] | None = None) -> dict:
+                     ref_audios: list[str] | None = None, guide_audio: str | None = None) -> dict:
     """1 ช็อตวิดีโอ (ใช้ได้กับทุก preset ที่ mode เป็น ref2va / fl2va)
 
     characters  = [{"name": "tine00", "image": "tine00.png", "lora": "", "strength": 1.0}, ...]
     first_frame = ชื่อไฟล์ภาพที่ LoadImage อ่านได้ (เช่น "abc.png [temp]") ใช้ทำ "เชื่อมภาพต่อเนื่อง"
+    guide_audio = ไฟล์เสียง (เช่น vocal stem) ที่ "คัดลอกทั้งเส้น" ลงแทร็กเสียงของช็อตตั้งแต่เฟรม 0 ด้วย MiniMaxH3AddGuide
+                  (AutoFlow โหมด fully_copy ของช็อต VOCAL/DIALOGUE ให้ปากขยับตรงเสียงจริง) ใช้ได้เฉพาะ preset chain = guide
     """
     wf = copy.deepcopy(wf)
     refs = bool(preset.get("refs"))
@@ -374,12 +376,44 @@ def build_video_shot(wf: dict, preset: dict, *, mode: str, prompt: str, width: i
                 _add(wf, "LoadImage", {"image": first_frame}, "RMB:first_frame"), 0]
         elif chain == "slot":
             wf[find(wf, "RMB:first_frame")]["inputs"]["image"] = first_frame
+    if guide_audio and chain == "guide" and cond and find(wf, "RMB:audio_vae", False):
+        add_audio_guide(wf, guide_audio)
     if last_frame and chain == "input" and cond and preset.get("last_frame_input"):
         wf[cond]["inputs"][preset["last_frame_input"]] = [
             _add(wf, "LoadImage", {"image": last_frame}, "RMB:last_frame_in"), 0]
 
     wf[find(wf, "RMB:save")]["inputs"]["filename_prefix"] = filename_prefix
     return prune_unused(wf)
+
+
+def add_audio_guide(wf: dict, audio_file: str, frame_idx: int = 0) -> str:
+    """ต่อ MiniMaxH3AddGuide (audio) ท้ายสาย conditioning ของ guider: แทร็กเสียงของช็อตถูกยึดด้วยไฟล์นี้ตั้งแต่ frame_idx"""
+    cond, guider = find(wf, "RMB:cond"), find(wf, "RMB:guider")
+    positive = wf[guider]["inputs"]["conditioning"]
+    aud = _add(wf, "LoadAudio", {"audio": audio_file}, "RMB:guide_audio_file")
+    g = _add(wf, "MiniMaxH3AddGuide", {"positive": list(positive), "audio_vae": [find(wf, "RMB:audio_vae"), 0],
+                                       "latent": [cond, 1], "audio": [aud, 0], "frame_idx": int(frame_idx)},
+             "RMB:guide_audio")
+    wf[guider]["inputs"]["conditioning"] = [g, 0]
+    return g
+
+
+def resolve_smart(upscalers: dict, key: str, label: str | None = None) -> str:
+    """สูตร Smart: เลือกตัวอัพสเกลตามชนิดช็อต (by_label) ถ้าไม่รู้ชนิด (โหมด Manual) ใช้ default"""
+    up = (upscalers or {}).get(key) or {}
+    sm = up.get("smart")
+    if not sm:
+        return key
+    pick = (sm.get("by_label") or {}).get(label or "", sm.get("default"))
+    return pick if pick in upscalers and pick != key else sm.get("default", "flashvsr")
+
+
+def chunk_4n1(n) -> int | None:
+    """ขนาดก้อนเวลาของ SeedVR2 ต้องเป็น 4n+1 (1, 5, 9, ...) ปัดขึ้นให้ถูกกติกา"""
+    if n in (None, "", "auto"):
+        return None
+    n = max(1, int(n))
+    return n + (1 - n % 4) % 4
 
 
 def build_image(wf: dict, preset: dict, *, prompt: str, width: int, height: int, seed: int,
@@ -427,8 +461,38 @@ def build_upscale(wf: dict, upscaler: dict, *, video_file: str, seed: int, filen
         for k in ("preset", "unload_model"):
             if k in upscaler:
                 wf[fv]["inputs"][k] = upscaler[k]
+    adv = upscaler.get("advanced")
+    if fv and adv:
+        # FlashVSR 1.1 แบบ Advanced: เปิด sageattention + tiling (โมเดล/VAE) ให้พอดี L4 24GB
+        i = wf[fv]["inputs"]
+        wf[fv]["class_type"] = upscaler.get("advanced_node", "AILab_FlashVSR_Advanced")
+        wf[fv]["inputs"] = {"frames": i["frames"], "scale": int(i.get("scale", 2)), "seed": i.get("seed", 1),
+                            "unload_model": bool(upscaler.get("unload_model", True)), **adv}
+        if "audio" in i:
+            wf[fv]["inputs"]["audio"] = i["audio"]
+    ch = find(wf, "chunk", False)
+    if ch and wf[ch]["class_type"] == "SeedVR2TemporalChunk":
+        ov = upscaler.get("temporal_overlap")
+        if ov is not None:
+            wf[ch]["inputs"]["temporal_overlap"] = max(0, int(ov))
+        fpc = chunk_4n1(upscaler.get("frames_per_chunk"))
+        for k in [k for k in wf[ch]["inputs"] if k.startswith("chunking_mode")]:
+            del wf[ch]["inputs"][k]
+        wf[ch]["inputs"].update({"chunking_mode": "manual", "chunking_mode.frames_per_chunk": fpc} if fpc
+                                else {"chunking_mode": "auto"})
+    post = find(wf, "post", False)
+    if post and "color_correction_method" in wf[post]["inputs"]:
+        wf[post]["inputs"]["color_correction_method"] = upscaler.get("color_correction_method", "lab")
     sd = find(wf, "RMB:seed", False)
     if sd:
         wf[sd]["inputs"]["seed"] = int(seed)
-    wf[find(wf, "RMB:save")]["inputs"]["filename_prefix"] = filename_prefix
+    save = find(wf, "RMB:save")
+    wf[save]["inputs"]["filename_prefix"] = filename_prefix
+    crf = upscaler.get("crf")
+    if crf not in (None, "", "auto") and wf[save]["class_type"] == "SaveVideo":
+        i = wf[save]["inputs"]
+        for k in [k for k in i if k.startswith("format.")]:
+            del i[k]
+        i.update({"format": "mp4", "format.codec": "h264", "format.codec.encoding": "re-encode",
+                  "format.codec.encoding.crf": float(crf)})
     return prune_unused(wf)

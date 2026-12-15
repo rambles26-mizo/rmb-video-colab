@@ -391,8 +391,10 @@ def check_manifest(m: dict, where: str, rep: Report) -> None:
             elif not u["vram_freed"]:
                 rep.err(w, "อัพสเกลเสร็จแล้วต้องล้าง VRAM (upscale.vram_freed = true)")
             else:
+                tags = [up["tool_tag"]] if up["recipe"] != "smart" else (
+                    ["SeedVR2"] if s["label"] in ("VOCAL", "DIALOGUE") else ["FlashVSR1.1"])
                 exp = (f"06_Final/upscaled_6s/{s['shot_id']}_a{u['source_draft_attempt']}_{size}"
-                       f"_UP-{up['target_label']}_{up['tool_tag']}.mp4")
+                       f"_UP-{up['target_label']}_{tags[0]}.mp4")
                 if u["path"] != exp:
                     rep.err(w, f"upscale.path ควรเป็น {exp} (Smart Output Naming)")
         if s["status"] in ("pending_upscale", "upscaling", "done") and up["recipe"] != "none":

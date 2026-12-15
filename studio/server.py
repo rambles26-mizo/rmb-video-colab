@@ -30,11 +30,13 @@ import notify  # noqa: E402
 from comfy_client import ComfyClient  # noqa: E402
 from gemini import Gemini, GeminiUnavailable  # noqa: E402
 from jobs import JobManager  # noqa: E402
+from autoflow_worker import AutoflowWorker  # noqa: E402
 from monitor import Monitor  # noqa: E402
 from stats import Stats  # noqa: E402
 from cu_ledger import CULedger  # noqa: E402
 from elevenlabs import ElevenLabs, ElevenLabsError  # noqa: E402
 import naming  # noqa: E402
+import workflow_builder as wb  # noqa: E402
 
 STATIC = os.path.join(HERE, "static")
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".webp")
@@ -118,6 +120,8 @@ class Ctx:
         self.started_at = time.time()
         self._models_cache = (0, {})
         self.jobs: JobManager | None = None
+        self.autoflow: AutoflowWorker | None = None
+        self.gpu_lock: asyncio.Lock | None = None
 
     # ------------------------------------------------------------ registry + workflows
     def registry(self, force=False) -> dict:
@@ -260,6 +264,7 @@ def wf_info(ctx: Ctx, name: str | None) -> dict:
 def upscaler_info(reg: dict, key: str) -> dict:
     """ตัวคูณรวม + ชื่อเครื่องมือ (ใช้แสดงความละเอียดปลายทางโดยประมาณ และตั้งชื่อไฟล์)"""
     ups = reg.get("upscalers", {})
+    key = wb.resolve_smart(ups, key)
     up = ups.get(key) or {}
     steps = up.get("chain") or ([{"use": key}] if up.get("workflow") else [])
     factor, tools = 1.0, []
@@ -365,6 +370,28 @@ async def index(request):
 @routes.get("/api/state")
 async def api_state(request):
     return J(await asyncio.to_thread(ui_state, request.app["ctx"]))
+
+
+@routes.get("/api/autoflow")
+async def api_autoflow_status(request):
+    """สถานะ AutoFlow worker (สวิตช์ 🤖 ในหน้า Studio)"""
+    af = request.app["ctx"].autoflow
+    return J(af.status() if af else {"enabled": False, "state": "off", "configured": False})
+
+
+@routes.post("/api/autoflow")
+async def api_autoflow_set(request):
+    """เปิด/ปิด AutoFlow worker: {"enabled": true|false, "auto_unassign": true|false, "audio_mode": "fully_copy"|"reference"}"""
+    ctx = request.app["ctx"]
+    body = await request.json()
+    af = ctx.autoflow
+    if body.get("enabled") is False:
+        await af.stop()
+    af.configure(enabled=True if body.get("enabled") is True else None, auto_unassign=body.get("auto_unassign"),
+                 audio_mode=body.get("audio_mode"))
+    if body.get("enabled") is True and not af.broker.enabled:
+        return J({**af.status(), "error": "ยังไม่ได้ตั้ง RMB_BROKER_URL / RMB_BROKER_TOKEN ใน Colab Secrets"}, 400)
+    return J(af.status())
 
 
 @routes.get("/api/system-status")
@@ -1227,7 +1254,11 @@ async def on_startup(app):
     app["janitor"] = asyncio.create_task(_janitor_loop(ctx))
     await ctx.comfy.start()
     ctx.jobs = JobManager(ctx)
+    ctx.gpu_lock = asyncio.Lock()
     app["worker"] = asyncio.create_task(ctx.jobs.worker())
+    ctx.autoflow = AutoflowWorker(ctx)
+    if ctx.autoflow.enabled:                 # RMB_AUTOFLOW=1 เปิดตั้งแต่เริ่ม (ค่าเริ่มต้นปิด: โหมด Manual เหมือนเดิม)
+        ctx.autoflow.start()
     app["proxy_session"] = ClientSession(timeout=ClientTimeout(total=None, sock_connect=10), auto_decompress=False)
 
 
@@ -1283,6 +1314,8 @@ async def on_cleanup(app):
     app["janitor"].cancel()
     app["ctx"].cu.stop()
     app["worker"].cancel()
+    if app["ctx"].autoflow:
+        await app["ctx"].autoflow.stop()
     await app["proxy_session"].close()
     await app["ctx"].comfy.close()
 

@@ -52,6 +52,7 @@
         <div class="tiny muted mono" id="cpPath"></div>
       </div>
     </div>
+    <button class="pill btn" id="afPill" title="AutoFlow: รับงานจาก State Broker อัตโนมัติ (คลิกเพื่อเปิด/ปิด) งาน Manual ได้คิวก่อนเสมอ"><span class="led" id="afLed"></span>🤖 <span id="afText">AutoFlow ปิด</span></button>
     <button class="pill btn" id="gitPull" title="ดึงโค้ดล่าสุดจาก GitHub แล้วโหลด registry / workflow ใหม่">⟳ Sync</button>
     <label class="pill btn icon" title="โหลดค่าที่ตั้งไว้จากไฟล์ .json (Export ได้จากเมนูตั้งค่า)">📂<input type="file" id="importFile" accept=".json,application/json" hidden></label>
     <button class="pill btn icon" id="themeBtn" title="สลับธีม สว่าง / มืด">🌙</button>
@@ -575,5 +576,6 @@
 <script src="static/dashboard.js"></script>
 <script src="static/eleven.js"></script>
 <script src="static/upscale.js"></script>
+<script src="static/autoflow.js"></script>
 </body>
 </html>

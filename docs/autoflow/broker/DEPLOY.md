@@ -26,7 +26,7 @@ State Broker เป็นผู้เขียนคนเดียวของ 
 | Colab rmb-video-colab (Secrets) | `RMB_BROKER_URL`, `RMB_BROKER_TOKEN` = `TOKEN_COLAB_VIDEO`, `RMB_BROKER_SECRET` |
 | Colab rmb-image-colab (Secrets) | `RMB_BROKER_URL`, `RMB_BROKER_TOKEN` = `TOKEN_COLAB_IMAGE`, `RMB_BROKER_SECRET` |
 
-ถ้าตั้ง `BROKER_SECRET` ใน Apps Script ต้องใส่ค่าเดียวกันให้ทุกเครื่องก่อน ไม่งั้นทุกคำขอจะได้ `UNAUTHORIZED` (Colab เฟส 4 จะรองรับ ถ้าใช้ Colab ก่อนเฟส 4 ให้เว้น BROKER_SECRET ไว้ก่อน)
+ถ้าตั้ง `BROKER_SECRET` ใน Apps Script ต้องใส่ค่าเดียวกันให้ทุกเครื่องก่อน ไม่งั้นทุกคำขอจะได้ `UNAUTHORIZED` (Colab rmb-video-colab รองรับตั้งแต่เฟส 4: ใส่ `RMB_BROKER_SECRET` ใน Colab Secrets)
 
 7. ทดสอบ: เปิด `{Web app URL}?action=health` ในเบราว์เซอร์ ต้องได้ `{"ok":true,...}` และจาก NUC: `python nuc/nuc_worker.py check`
 

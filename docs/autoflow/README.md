@@ -1,6 +1,6 @@
 # RMB AutoFlow · เฟส 1–3: Schema, State Broker, Claude Desktop, NUC worker และ n8n
 
-ระบบผลิตวิดีโอ AI ยาว 2–5 นาทีแบบอัตโนมัติ (MV เพลง, ละครสั้นมีบทพูด, คลิปสั้นทั่วไป) ทำงานคู่ขนานกับหน้า Studio โหมด Manual เดิม เอกสารชุดนี้กำหนด **รูปแบบไฟล์กลาง** ที่ทุกเครื่องใช้คุยกันผ่าน Google Drive, **State Broker** ที่เป็นผู้เขียนสถานะคนเดียว และ **NUC worker** (เฟส 2 อยู่ที่ [`/nuc`](../../nuc/README.md)) และ **n8n workflows** (เฟส 3 อยู่ที่ [`n8n/`](n8n/README.md)) เฟส 4 (โค้ดใน 3 repo) จะเขียนตามกติกานี้
+ระบบผลิตวิดีโอ AI ยาว 2–5 นาทีแบบอัตโนมัติ (MV เพลง, ละครสั้นมีบทพูด, คลิปสั้นทั่วไป) ทำงานคู่ขนานกับหน้า Studio โหมด Manual เดิม เอกสารชุดนี้กำหนด **รูปแบบไฟล์กลาง** ที่ทุกเครื่องใช้คุยกันผ่าน Google Drive, **State Broker** ที่เป็นผู้เขียนสถานะคนเดียว และ **NUC worker** (เฟส 2 อยู่ที่ [`/nuc`](../../nuc/README.md)) และ **n8n workflows** (เฟส 3 อยู่ที่ [`n8n/`](n8n/README.md)) เฟส 4 เขียนตามกติกานี้ (Colab วิดีโอเสร็จแล้วใน [`studio/autoflow_worker.py`](../../studio/autoflow_worker.py))
 
 > เฟส 1–3 **ไม่ได้แก้โค้ด Studio เดิม** เพิ่มเฉพาะ `docs/autoflow/`, `nuc/` และไฟล์ทดสอบ `tests/test_autoflow_schemas.py`, `tests/test_nuc_worker.py` โหมด Manual ใช้งานได้เหมือนเดิม 100%
 
@@ -179,4 +179,5 @@ validator ตรวจสิ่งที่ JSON Schema ตรวจเองไ
 - **เฟส 1** ✅ – Schema v1 (`rev`, `lease`, `attempt`, `content_hash`, กริดเฟรม 17k+5), State Broker (Apps Script), Claude Desktop config + System Prompt, validator + ชุดทดสอบ
 - **เฟส 2** ✅ – [`nuc/nuc_worker.py`](../../nuc/README.md): Webhook server (HMAC), หั่นเสียงบนกริดเฟรมด้วย DP (จุดหายใจ/จุดลงห้อง/ขอบท่อน), voice master ของละคร, ตาราง 3x3 ติดเลขช็อต < 500KB, Image Proxy URL ให้ LINE, ต่อไฟล์ตัวเต็ม 2–5 นาที (dissolve ไม่ทำให้เวลาเลื่อน), ล้าง 04_Chunks
 - **เฟส 3** ✅ – [n8n workflow JSON 3 ตัว](n8n/README.md): Inbound & Kickoff, Quality Gate & LINE Control, 24/7 CU Watchdog + reconcile (Gemini API Paid Tier สำหรับวิเคราะห์เพลง, Vision QC 4 ด้าน, บทด่วน, prompt_override ตอน retry) + Skill `rmb-autoflow-director` + ซับ/Final QC บน NUC
-- **เฟส 4** – โค้ดใน `rmb-video-colab` / `rmb-music-colab` / `rmb-image-colab`: Background Queue Worker ที่คุยกับ Broker, Upscale Video Only, Smart Output Naming, ปุ่ม `[🎬 ส่งเพลงเข้า AutoMV]` โดยไม่กระทบ UI Manual เดิม
+- **เฟส 4 (rmb-video-colab)** ✅ – [AutoFlow Background Worker](../../README.md#autoflow-background-worker-rmb-autoflow-เฟส-4) ใน Studio (`studio/autoflow_worker.py` + สวิตช์ AutoFlow): claim/heartbeat/transition ผ่าน Broker พร้อม `BROKER_SECRET` + idempotency key (Broker ล่ม → `_System/events/`), ตัวร่าง H3 Ref2VA ยาว `render_frames` ล้าง VRAM ทุกช็อต, VOCAL (`fully_copy` / `reference`) / B-ROLL, Frame Bridging (Laplacian, continuous ≤ 4), Upscale Only (SeedVR2 / FlashVSR 1.1 / SeedVR2 → FlashVSR / Smart) ตั้งชื่อด้วย ffprobe, Auto-Unassign
+- **เฟส 4 (rmb-music-colab / rmb-image-colab)** – ปุ่ม `[🎬 ส่งเพลงเข้า AutoMV]` และ worker ภาพอ้างอิง โดยไม่กระทบ UI Manual เดิม
