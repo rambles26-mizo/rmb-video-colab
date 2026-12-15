@@ -90,7 +90,7 @@ prompt_en formula (max 120 words, present tense, concrete): "[style.visual_style
 - look_bible locks the look for the whole film: style lock, palette, lighting, lens/film grain, one wardrobe per character (wardrobe_lock_en) and negatives.
 - transition_in: first shot "fade_in"; normally "cut"; "continuous" only when the shot directly continues the previous shot in the same place (set continuity.carry_over_from to the previous shot_id, max 4 shots in a chain, and describe a NEW physical change); dissolve/match_cut for section changes; never more than 3-4 continuous/match_cut shots in a row.
 - Keep wardrobe/props wording identical across shots (copy wardrobe_en / props_en).
-- Every character needs a reference with ideogram_prompt_en: "Character turnaround sheet of ... Front view, three-quarter view, side view and back view on a plain white background, even studio light, full body, realistic photographic style."
+- Every character needs a reference with ideogram_prompt_en: "Character turnaround sheet of ... Full-body front and three-quarter views plus a close-up head-and-shoulders portrait, plain flat neutral gray background, even soft studio light, realistic photographic style."
 - Objects: single object, three-quarter view, plain background, no text, no people. Locations: empty scene, wide eye-level, matching the main time/weather.
 - Continuity review (Dual-Track QC, 4 aspects): visual quality (hands/faces/objects), lip-sync framing, continuity of wardrobe/props/location/time/weather/180-degree rule, faithfulness to the script; give score 0-100 and issues (category, severity info|minor|major|blocker). Do not leave blockers.`;
 
@@ -179,7 +179,7 @@ function assembleStoryboard(m, ctxs, skel, g, prev, instruction) {
     if (!refs[id]) {
       refs[id] = { ref_id: id, box: 'Character', tag: '<Picture 1>', file: userRefs[id] ? userRefs[id].path : `03_References/Character/${id}.png`, required: true,
                    description_th: cut(c.role_th || c.name || id, 300),
-                   ideogram_prompt_en: cut(`Character turnaround sheet of ${c.look_en || c.name}. Front view, three-quarter view, side view and back view on a plain white background, even studio light, full body, realistic photographic style.`, 1500) };
+                   ideogram_prompt_en: cut(`Character turnaround sheet of ${c.look_en || c.name}. Full-body front and three-quarter views plus a close-up head-and-shoulders portrait, plain flat neutral gray background, even soft studio light, realistic photographic style.`, 1500) };
     }
     const look = String(c.look_en || '').trim();
     characters.push({ ref_id: id, name: cut(c.name || id, 60), role_th: cut(c.role_th || '', 200), look_en: cut(look.length >= 10 ? look : `${c.name || id}, original character`, 400),

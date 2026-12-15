@@ -209,13 +209,19 @@ async function processInbox() {
   try {
     const list = (await broker('list_inbox', {})).data;
     for (const item of (list.tickets || []).slice(0, 10)) {
-      try { out.push(await processTicket(item)); } catch (e) { log('ticket ' + item.name + ' ' + e.stack); out.push({ ticket: item.name, error: e.message }); }
+      try { out.push(await processTicket(item, list.files || [])); } catch (e) { log('ticket ' + item.name + ' ' + e.stack); out.push({ ticket: item.name, error: e.message }); }
     }
   } finally { await unlock('inbox', owner); }
   return out;
 }
 
-async function processTicket(item) {
+/** ไฟล์แนบที่ยังไม่มีใน 00_Inbox (หรือยังซิงก์ไม่ครบขนาด) เช่น RMB Music วางเพลงผ่าน drive.mount แล้วเรียก put_ticket ทันที */
+function ticketFilesPending(tk, inboxFiles) {
+  const have = new Map((inboxFiles || []).map(f => [f.name, f.bytes]));
+  return (tk.files || []).filter(f => !have.has(f.name) || (have.get(f.name) != null && f.bytes && have.get(f.name) < f.bytes)).map(f => f.name);
+}
+
+async function processTicket(item, inboxFiles) {
   const reject = async (reason) => {
     await broker('ingest_ticket', { ticket_name: item.name, project_id: null, status: 'rejected', reason }, null);
     await linePush((item.ticket && item.ticket.line && item.ticket.line.to) || cfg().lineDefaultTo, text(`⚠️ ใบงาน ${item.name} ใช้ไม่ได้: ${cut(reason, 300)}`), 'reject:' + item.name).catch(() => {});
@@ -223,6 +229,11 @@ async function processTicket(item) {
   };
   if (item.error || !item.ticket) return reject(item.error || 'อ่านใบงานไม่ได้');
   const tk = item.ticket;
+  if (inboxFiles) {
+    const pend = ticketFilesPending(tk, inboxFiles);
+    const ageMin = (Date.now() - Date.parse(tk.created_at || 0)) / 60000;
+    if (pend.length && ageMin < 30) return { ticket: item.name, waiting_files: pend };   // รอ Drive ซิงก์ (ไม่เกิน 30 นาที)
+  }
   const v = await nucValidate(tk, 'inbox_ticket').catch(e => ({ valid: true, skipped: e.message }));
   if (!v.valid) return reject('ใบงานไม่ผ่าน schema: ' + v.errors.slice(0, 3).join('; '));
   if (tk.action === 'new_project') return newProjectFromTicket(item, tk);

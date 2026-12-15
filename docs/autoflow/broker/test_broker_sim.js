@@ -49,7 +49,7 @@ class MFolder {
 }
 const PROPS = {
   ROOT_FOLDER_ID: ROOT,
-  TOKEN_N8N: 'n'.repeat(32), TOKEN_NUC: 'u'.repeat(32), TOKEN_COLAB_VIDEO: 'v'.repeat(32), TOKEN_COLAB_IMAGE: 'i'.repeat(32),
+  TOKEN_N8N: 'n'.repeat(32), TOKEN_NUC: 'u'.repeat(32), TOKEN_COLAB_VIDEO: 'v'.repeat(32), TOKEN_COLAB_IMAGE: 'i'.repeat(32), TOKEN_COLAB_MUSIC: 'm'.repeat(32),
   LINE_OWNER_USER_IDS: ''
 };
 function fmt(d, tz, f) {
@@ -250,6 +250,24 @@ r = call(N8N, 'put_ticket', { ticket: Object.assign({}, tk, { ticket_id: '202612
 ok(!r.ok && r.code === 'BAD_REQUEST', 'ชื่อไฟล์แนบต้องขึ้นต้นด้วย ticket_id');
 r = call(N8N, 'ingest_ticket', { ticket_name: T3 + '.ticket.json', project_id: null, status: 'rejected', reason: 'ทดสอบ' });
 ok(r.ok && r.data.status === 'rejected' && !fs.existsSync(path.join(INBOX, T3 + '_song.m4a')), 'ปฏิเสธใบงาน: ย้ายใบงานและไฟล์แนบไป processed/', r);
+
+// RMB Music: ปุ่ม [🎬 ส่งเพลงเข้า AutoFlow] วางไฟล์ทาง drive.mount แล้วส่งแค่ใบงาน
+const MUS = PROPS.TOKEN_COLAB_MUSIC;
+const T4 = '20261215-140001_rmb_music_button_x9k2';
+fs.writeFileSync(path.join(INBOX, T4 + '_master.wav'), 'RIFFxxxx');
+const tkm = Object.assign({}, tk, { ticket_id: T4, channel: 'rmb_music_button', created_by: 'colab_music',
+  files: [{ role: 'master_audio', name: T4 + '_master.wav', mime: 'audio/wav', bytes: 8 }, { role: 'song_meta', name: T4 + '_song.json', mime: 'application/json', bytes: 2 }] });
+fs.writeFileSync(path.join(INBOX, T4 + '_song.json'), '{}');
+r = call(MUS, 'put_ticket', { ticket: tkm }, 'ticket:' + T4);
+ok(r.ok && !r.data.duplicate && fs.existsSync(path.join(INBOX, T4 + '.ticket.json')), 'colab_music (TOKEN_COLAB_MUSIC) สร้างใบงานจาก RMB Music ได้', r);
+r = call(MUS, 'put_ticket', { ticket: Object.assign({}, tkm, { ticket_id: '20261215-140002_line_mv_x9k3', channel: 'line_mv' }) }, 'k-music-002');
+ok(!r.ok && r.code === 'FORBIDDEN', 'colab_music สร้างได้เฉพาะใบงานช่องทาง rmb_music_button', r);
+r = call(MUS, 'put_ticket', { ticket: Object.assign({}, tkm, { ticket_id: '20261215-140003_rmb_music_button_x9k4' }), files: [{ name: '20261215-140003_rmb_music_button_x9k4_a.wav', base64: 'YQ==' }] }, 'k-music-003');
+ok(!r.ok && r.code === 'BAD_REQUEST', 'colab_music ไม่แนบไฟล์ base64 (ไฟล์ไปทาง Drive)', r);
+r = call(MUS, 'get_queue', {});
+ok(!r.ok && r.code === 'FORBIDDEN', 'colab_music อ่านคิว/แก้ manifest ไม่ได้', r);
+r = call(N8N, 'ingest_ticket', { ticket_name: T4 + '.ticket.json', project_id: null, status: 'rejected', reason: 'ทดสอบ' });
+ok(r.ok && !fs.existsSync(path.join(INBOX, T4 + '_song.json')), 'ใบงาน RMB Music ปิดได้ (ไฟล์ song_meta ถูกย้ายไปด้วย)', r);
 
 r = call(N8N, 'list_projects', { active_only: true });
 ok(r.ok && r.data.projects.length === 2 && r.data.projects.every(p => p.gates.gate1_storyboard && p.folder_id), 'list_projects สรุปทุกโปรเจกต์ (stage, gates, folder)', r);

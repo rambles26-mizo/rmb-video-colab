@@ -193,4 +193,11 @@ ok(s4.includes('Final QC') && s4.includes('-0.05 dB อาจแตก') && s4.i
 ok(s3.includes('#07 [ลิปซิงก์]') && s3.includes('#04 [ภาพ]'), 'การ์ด Gate 3 บอกด้าน QC (ภาพ/ลิปซิงก์)');
 ok(JSON.stringify(rmb.statusCard([{ project_id: mm.project_id, title: 'x', stage: 'drafting', active: true, gates: {}, stats: mm.stats }], { found: true, balance: 50, hours_left_l4: 27.7, active_sessions: [] }, { jobs: [], workers: [], paused: false })).includes('CU'), 'การ์ดสถานะ');
 
+const tkm = { files: [{ name: 'T_master.wav', bytes: 1000 }, { name: 'T_song.json', bytes: 50 }] };
+ok(rmb.ticketFilesPending(tkm, [{ name: 'T_master.wav', bytes: 400 }]).join() === 'T_master.wav,T_song.json'
+  && rmb.ticketFilesPending(tkm, [{ name: 'T_master.wav', bytes: 1000 }, { name: 'T_song.json', bytes: 50 }]).length === 0,
+  'ใบงาน RMB Music: รอไฟล์ใน 00_Inbox ซิงก์ครบขนาดก่อนสร้างโปรเจกต์');
+const tki = rmb.ticketInputs({ ticket_id: 'T', files: [{ role: 'song_meta', name: 'T_song.json' }, { role: 'master_audio', name: 'T_master.wav' }] });
+ok(tki.master_audio === '01_Input/master.wav', 'role song_meta ไม่กระทบ master_audio');
+
 console.log(`\nALL OK (${N})`);

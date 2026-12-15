@@ -1,6 +1,6 @@
 # BUILD_STATUS
 
-**สถานะ: 🟢 IN_REVIEW (RMB AutoFlow · เฟส 1–4 ของ rmb-video-colab เสร็จ · เปิด PR จาก `feat/rmb-autoflow`)**
+**สถานะ: 🟢 IN_REVIEW (RMB AutoFlow · เฟส 1–4 ครบทั้ง 3 repo · PR จาก `feat/rmb-autoflow`)**
 
 งาน: RMB AutoFlow ระบบผลิตวิดีโอ AI 2–5 นาทีอัตโนมัติ คู่ขนานกับโหมด Manual เดิม · เฟส 1 = Schema ไฟล์กลาง + State Broker + Claude Desktop · เฟส 2 = สคริปต์ฝั่ง Intel NUC · เฟส 3 = n8n workflows 3 ตัว + Skill `rmb-autoflow-director`
 
@@ -25,7 +25,7 @@ Branch: `feat/rmb-autoflow` (ต่อจาก `claude/project-thread-07zuyj` �
 | 14 | เฟส 4: Conditional Frame Bridging (`continuous` / `cut` / `match_cut`) เลือกเฟรมคมสุดจาก 5 เฟรมท้ายด้วย Laplacian variance, continuous ติดกัน ≤ 4 ช็อต, ต่อเข้า `MiniMaxH3AddGuide` และ `ref_images` เมื่อ prompt อ้างถึง | `studio/autoflow_prompt.py` | ✅ เสร็จ |
 | 15 | เฟส 4: Upscale: SeedVR2 `temporal_overlap` 3 (2–4) + `frames_per_chunk` 4n+1 + `color_correction_method: lab`, FlashVSR 1.1 `AILab_FlashVSR_Advanced` (sageattention + tiling + vae_tiling, ถอยกลับโหนดเดิมได้), สูตร SeedVR2 / FlashVSR / SeedVR2 → FlashVSR / **Smart** (ใช้ได้ทั้ง Manual), ไฟล์กลาง CRF 12, ชื่อจาก ffprobe `_864x480_UP-1080p_FlashVSR1.1.mp4` · schema/validator/n8n รองรับ `smart` | `config/models_registry.yaml`, `studio/workflow_builder.py`, `docs/autoflow/schemas/`, `validate_autoflow.py`, `n8n/src/01_core.js`, `06_parse.js` | ✅ เสร็จ |
 | 16 | เฟส 4: Auto-Unassign: คิวว่าง > 10 นาที และทุกโปรเจกต์รอคนอนุมัติ → แจ้ง Broker (`stopping` + `unregister_worker`) → notebook flush Drive + `google.colab.runtime.unassign()` (Studio เป็น subprocess จึงส่งผ่านไฟล์สัญญาณ `/content/.rmb_autoflow_unassign`) | `studio/autoflow_worker.py`, `rmb_video_studio.ipynb` ขั้นที่ 5 (`AUTOFLOW`, `AUTOFLOW_AUTO_UNASSIGN`, Secrets `RMB_BROKER_*`) | ✅ เสร็จ |
-| 17 | เฟส 4 ส่วน rmb-music-colab (ปุ่ม `[🎬 ส่งเพลงเข้า AutoMV]`) / rmb-image-colab (worker ภาพอ้างอิง) | – | ⏳ รอสั่ง |
+| 17 | เฟส 4 ส่วนที่ repo นี้ต้องรองรับ rmb-image-colab / rmb-music-colab: Broker actor `colab_music` (`TOKEN_COLAB_MUSIC` ใช้ได้แค่ `put_ticket` ใบงาน `rmb_music_button` ไม่แนบ base64), role `song_meta` + `music.style_prompt` / `duration_s` ใน inbox_ticket, n8n รอไฟล์ใน `00_Inbox` ซิงก์ครบขนาด (≤ 30 นาที) ก่อนสร้างโปรเจกต์, idempotency key ของ `gen_references` รวม attempts (เจนซ้ำหลังล้มได้), prompt Character Sheet พื้นเทา + ตัวเต็ม + หน้าใกล้ | `state_broker.gs`, `DEPLOY.md`, `inbox_ticket.schema.json`, `n8n/src/04_storyboard.js`, `07_engine.js`, `08_handlers.js`, `SYSTEM_PROMPT.md` | ✅ เสร็จ (PR rmb-image-colab / rmb-music-colab แยก) |
 
 ## สรุปเฟส 1 (Schema v1)
 - ไม่แก้โค้ด Studio เดิม (`studio/`, notebook, workflows) โหมด Manual ทำงานเหมือนเดิม
@@ -52,6 +52,7 @@ Branch: `feat/rmb-autoflow` (ต่อจาก `claude/project-thread-07zuyj` �
 - ยังไม่ได้ทดสอบบน Colab L4 + Apps Script จริง: ชื่อ input ของ `AILab_FlashVSR_Advanced` อ้างอิงจาก 1038lab/ComfyUI-FlashVSR (ถ้าไม่ตรง Studio ถอยไปโหนดเดิม)
 
 ## ผลทดสอบ (รอบล่าสุด · เฟส 4)
+- รอบเพิ่ม image/music: `test_broker_sim.js` ALL OK (83) รวม colab_music, n8n `test_lib.js` ALL OK (59) รวมรอไฟล์ 00_Inbox, `test_autoflow_schemas.py` ALL OK (60), validator ตัวอย่าง ERROR 0 / WARN 0
 - `tests/test_autoflow_worker.py` ALL OK (58): BrokerClient (302 echo, HMAC, BUSY retry, outbox ชื่อไม่ซ้ำ, `.part`), Laplacian 5 เฟรมท้าย, bridge plan, render 6 ช็อต (length = render_frames, `/free` หลังทุกช็อต, prompt, VOCAL fully_copy/reference, B-ROLL, bridging + ref_images), content_hash resume, storyboard sha ไม่ตรง, ช็อตล้ม, lease_lost, Upscale Smart/SeedVR2 → FlashVSR + ชื่อไฟล์ + CRF 12 + fallback, Manual ก่อน, Auto-Unassign
 - `tests/test_server.py` ALL OK (108) · `tests/test_workflows.py` ALL OK · `tests/test_naming.py` ALL OK (16) · `tests/test_cu_ledger.py` ALL OK (14): โหมด Manual ผ่านครบ (+ SeedVR2 overlap, FlashVSR Advanced, fallback, `/api/autoflow`)
 - `tests/test_autoflow_schemas.py` ALL OK (60) · validator ตัวอย่าง ERROR 0 / WARN 0 · `test_broker_sim.js` ALL OK (78) · `tests/test_nuc_worker.py` ALL OK (85) · n8n `test_lib.js` ALL OK (57) หลัง build ใหม่

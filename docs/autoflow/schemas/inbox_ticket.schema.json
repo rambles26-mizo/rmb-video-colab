@@ -213,6 +213,23 @@
                   "type": "string",
                   "maxLength": 240,
                   "description": "ชื่อไฟล์ต้นทางใน outputs/ ของ RMB Music"
+                },
+                "style_prompt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "maxLength": 2000,
+                  "description": "caption / style prompt ที่ใช้เจนเพลงใน RMB Music"
+                },
+                "duration_s": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "maximum": 660,
+                  "description": "ความยาวเพลงจริง (วินาที) จาก ffprobe"
                 }
               }
             }
@@ -273,13 +290,14 @@
               "master_audio",
               "voice_audio",
               "lyrics",
+              "song_meta",
               "plot",
               "source_image",
               "ref_character",
               "ref_object",
               "ref_location"
             ],
-            "description": "n8n ย้ายไป: master_audio/voice_audio/lyrics/plot/source_image -> 01_Input/, ref_* -> 03_References/{Character|Object|Location}/"
+            "description": "n8n ย้ายไป: master_audio/voice_audio/lyrics/song_meta/plot/source_image -> 01_Input/, ref_* -> 03_References/{Character|Object|Location}/"
           },
           "name": {
             "type": "string",
@@ -298,7 +316,8 @@
               "text/markdown",
               "image/png",
               "image/jpeg",
-              "image/webp"
+              "image/webp",
+              "application/json"
             ]
           },
           "bytes": {

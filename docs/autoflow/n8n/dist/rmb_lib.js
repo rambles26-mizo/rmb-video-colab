@@ -615,7 +615,7 @@ prompt_en formula (max 120 words, present tense, concrete): "[style.visual_style
 - look_bible locks the look for the whole film: style lock, palette, lighting, lens/film grain, one wardrobe per character (wardrobe_lock_en) and negatives.
 - transition_in: first shot "fade_in"; normally "cut"; "continuous" only when the shot directly continues the previous shot in the same place (set continuity.carry_over_from to the previous shot_id, max 4 shots in a chain, and describe a NEW physical change); dissolve/match_cut for section changes; never more than 3-4 continuous/match_cut shots in a row.
 - Keep wardrobe/props wording identical across shots (copy wardrobe_en / props_en).
-- Every character needs a reference with ideogram_prompt_en: "Character turnaround sheet of ... Front view, three-quarter view, side view and back view on a plain white background, even studio light, full body, realistic photographic style."
+- Every character needs a reference with ideogram_prompt_en: "Character turnaround sheet of ... Full-body front and three-quarter views plus a close-up head-and-shoulders portrait, plain flat neutral gray background, even soft studio light, realistic photographic style."
 - Objects: single object, three-quarter view, plain background, no text, no people. Locations: empty scene, wide eye-level, matching the main time/weather.
 - Continuity review (Dual-Track QC, 4 aspects): visual quality (hands/faces/objects), lip-sync framing, continuity of wardrobe/props/location/time/weather/180-degree rule, faithfulness to the script; give score 0-100 and issues (category, severity info|minor|major|blocker). Do not leave blockers.`;
 
@@ -704,7 +704,7 @@ function assembleStoryboard(m, ctxs, skel, g, prev, instruction) {
     if (!refs[id]) {
       refs[id] = { ref_id: id, box: 'Character', tag: '<Picture 1>', file: userRefs[id] ? userRefs[id].path : `03_References/Character/${id}.png`, required: true,
                    description_th: cut(c.role_th || c.name || id, 300),
-                   ideogram_prompt_en: cut(`Character turnaround sheet of ${c.look_en || c.name}. Front view, three-quarter view, side view and back view on a plain white background, even studio light, full body, realistic photographic style.`, 1500) };
+                   ideogram_prompt_en: cut(`Character turnaround sheet of ${c.look_en || c.name}. Full-body front and three-quarter views plus a close-up head-and-shoulders portrait, plain flat neutral gray background, even soft studio light, realistic photographic style.`, 1500) };
     }
     const look = String(c.look_en || '').trim();
     characters.push({ ref_id: id, name: cut(c.name || id, 60), role_th: cut(c.role_th || '', 200), look_en: cut(look.length >= 10 ? look : `${c.name || id}, original character`, 400),
@@ -1375,7 +1375,7 @@ function ticketInputs(ticket) {
   const out = { master_audio: null, lyrics: null, plot: null, source_images: [], voice: [], refs: [] };
   (ticket.files || []).forEach(f => {
     const clean = f.name.indexOf(ticket.ticket_id + '_') === 0 ? f.name.slice(ticket.ticket_id.length + 1) : f.name;
-    const dest = { master_audio: '01_Input', voice_audio: '01_Input/voice', lyrics: '01_Input', plot: '01_Input', source_image: '01_Input/source_images',
+    const dest = { master_audio: '01_Input', voice_audio: '01_Input/voice', lyrics: '01_Input', song_meta: '01_Input', plot: '01_Input', source_image: '01_Input/source_images',
       ref_character: '03_References/Character', ref_object: '03_References/Object', ref_location: '03_References/Location' }[f.role] || '01_Input';
     const p = dest + '/' + clean;
     if (f.role === 'master_audio') out.master_audio = p;
@@ -1602,11 +1602,11 @@ const STAGES = {
     if (need.length) {
       const n = countStage(m, 'references');
       const ids = need.map(r => r.ref_id);
-      await broker('enqueue', { job: { idempotency_key: `n8n:${pid}:genref:${n}:${sha256(ids.join(',')).slice(0, 8)}`, project_id: pid, kind: 'gen_references', priority: 3,
+      await broker('enqueue', { job: { idempotency_key: `n8n:${pid}:genref:${n}:${sha256(need.map(r => r.ref_id + ':' + (r.attempts || 0)).join(',')).slice(0, 8)}`, project_id: pid, kind: 'gen_references', priority: 3,
         targets: { shot_ids: [], ref_ids: ids }, manifest_rev: m.rev,
         params: { storyboard_rev: m.files.storyboard.approved_rev, aspect: m.settings.aspect, preset: null, upscale_recipe: null, new_seed: n > 1 } } });
       const refs = m.references.map(r => (ids.includes(r.ref_id) ? Object.assign({}, r, { status: 'queued', updated_at: nowIso() }) : r));
-      await broker('patch', { project_id: pid, ops: [{ path: 'references', value: refs }], expected_rev: m.rev }, `n8n:${pid}:refq:${n}:${sha256(ids.join(',')).slice(0, 8)}`);
+      await broker('patch', { project_id: pid, ops: [{ path: 'references', value: refs }], expected_rev: m.rev }, `n8n:${pid}:refq:${n}:${sha256(need.map(r => r.ref_id + ':' + (r.attempts || 0)).join(',')).slice(0, 8)}`);
       await notifyOnce(m, `refq:${pid}:${n}`, 600, text(`🎨 ${tagOf(pid)} สั่งเจนภาพอ้างอิง ${ids.length} ภาพบน rmb-image-colab (Ideogram 4.6): ${ids.join(', ')}\nถ้า Colab ยังไม่เปิด ให้เปิด rmb-image-colab โหมด AutoFlow`));
       return 'wait';
     }
@@ -2039,13 +2039,19 @@ async function processInbox() {
   try {
     const list = (await broker('list_inbox', {})).data;
     for (const item of (list.tickets || []).slice(0, 10)) {
-      try { out.push(await processTicket(item)); } catch (e) { log('ticket ' + item.name + ' ' + e.stack); out.push({ ticket: item.name, error: e.message }); }
+      try { out.push(await processTicket(item, list.files || [])); } catch (e) { log('ticket ' + item.name + ' ' + e.stack); out.push({ ticket: item.name, error: e.message }); }
     }
   } finally { await unlock('inbox', owner); }
   return out;
 }
 
-async function processTicket(item) {
+/** ไฟล์แนบที่ยังไม่มีใน 00_Inbox (หรือยังซิงก์ไม่ครบขนาด) เช่น RMB Music วางเพลงผ่าน drive.mount แล้วเรียก put_ticket ทันที */
+function ticketFilesPending(tk, inboxFiles) {
+  const have = new Map((inboxFiles || []).map(f => [f.name, f.bytes]));
+  return (tk.files || []).filter(f => !have.has(f.name) || (have.get(f.name) != null && f.bytes && have.get(f.name) < f.bytes)).map(f => f.name);
+}
+
+async function processTicket(item, inboxFiles) {
   const reject = async (reason) => {
     await broker('ingest_ticket', { ticket_name: item.name, project_id: null, status: 'rejected', reason }, null);
     await linePush((item.ticket && item.ticket.line && item.ticket.line.to) || cfg().lineDefaultTo, text(`⚠️ ใบงาน ${item.name} ใช้ไม่ได้: ${cut(reason, 300)}`), 'reject:' + item.name).catch(() => {});
@@ -2053,6 +2059,11 @@ async function processTicket(item) {
   };
   if (item.error || !item.ticket) return reject(item.error || 'อ่านใบงานไม่ได้');
   const tk = item.ticket;
+  if (inboxFiles) {
+    const pend = ticketFilesPending(tk, inboxFiles);
+    const ageMin = (Date.now() - Date.parse(tk.created_at || 0)) / 60000;
+    if (pend.length && ageMin < 30) return { ticket: item.name, waiting_files: pend };   // รอ Drive ซิงก์ (ไม่เกิน 30 นาที)
+  }
   const v = await nucValidate(tk, 'inbox_ticket').catch(e => ({ valid: true, skipped: e.message }));
   if (!v.valid) return reject('ใบงานไม่ผ่าน schema: ' + v.errors.slice(0, 3).join('; '));
   if (tk.action === 'new_project') return newProjectFromTicket(item, tk);
@@ -2253,6 +2264,6 @@ async function retryPromptOverrides(m, shotIds, note) {
   return Object.keys(out).length ? out : null;
 }
 
-return { VERSION: '1.0.0', cfg, parseText, parsePostback, parseShotIds, projectNameFrom, resolveProject, sanitizeAnalysis, assembleStoryboard, shotSkeleton, compactStoryboard, newManifest, ticketInputs, gate1Card, gate2Card, gate3Messages, gate4Card, statusCard, pbData, verifyLine, verifyNuc, uuidFromKey, renderFramesFor, wavFromPcm16, handleLineWebhook, processInbox, advance, advanceAll, handleNucCallback, watchdog, handleError, broker, getManifest, RmbError, nowIso, HELP_TH, STAGES, geminiStoryboard };
+return { VERSION: '1.0.0', cfg, parseText, parsePostback, parseShotIds, projectNameFrom, resolveProject, sanitizeAnalysis, assembleStoryboard, shotSkeleton, compactStoryboard, newManifest, ticketInputs, gate1Card, gate2Card, gate3Messages, gate4Card, statusCard, ticketFilesPending, pbData, verifyLine, verifyNuc, uuidFromKey, renderFramesFor, wavFromPcm16, handleLineWebhook, processInbox, advance, advanceAll, handleNucCallback, watchdog, handleError, broker, getManifest, RmbError, nowIso, HELP_TH, STAGES, geminiStoryboard };
 }
 module.exports = createRmb;

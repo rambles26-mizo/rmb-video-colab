@@ -119,7 +119,7 @@ function ticketInputs(ticket) {
   const out = { master_audio: null, lyrics: null, plot: null, source_images: [], voice: [], refs: [] };
   (ticket.files || []).forEach(f => {
     const clean = f.name.indexOf(ticket.ticket_id + '_') === 0 ? f.name.slice(ticket.ticket_id.length + 1) : f.name;
-    const dest = { master_audio: '01_Input', voice_audio: '01_Input/voice', lyrics: '01_Input', plot: '01_Input', source_image: '01_Input/source_images',
+    const dest = { master_audio: '01_Input', voice_audio: '01_Input/voice', lyrics: '01_Input', song_meta: '01_Input', plot: '01_Input', source_image: '01_Input/source_images',
       ref_character: '03_References/Character', ref_object: '03_References/Object', ref_location: '03_References/Location' }[f.role] || '01_Input';
     const p = dest + '/' + clean;
     if (f.role === 'master_audio') out.master_audio = p;
@@ -346,11 +346,11 @@ const STAGES = {
     if (need.length) {
       const n = countStage(m, 'references');
       const ids = need.map(r => r.ref_id);
-      await broker('enqueue', { job: { idempotency_key: `n8n:${pid}:genref:${n}:${sha256(ids.join(',')).slice(0, 8)}`, project_id: pid, kind: 'gen_references', priority: 3,
+      await broker('enqueue', { job: { idempotency_key: `n8n:${pid}:genref:${n}:${sha256(need.map(r => r.ref_id + ':' + (r.attempts || 0)).join(',')).slice(0, 8)}`, project_id: pid, kind: 'gen_references', priority: 3,
         targets: { shot_ids: [], ref_ids: ids }, manifest_rev: m.rev,
         params: { storyboard_rev: m.files.storyboard.approved_rev, aspect: m.settings.aspect, preset: null, upscale_recipe: null, new_seed: n > 1 } } });
       const refs = m.references.map(r => (ids.includes(r.ref_id) ? Object.assign({}, r, { status: 'queued', updated_at: nowIso() }) : r));
-      await broker('patch', { project_id: pid, ops: [{ path: 'references', value: refs }], expected_rev: m.rev }, `n8n:${pid}:refq:${n}:${sha256(ids.join(',')).slice(0, 8)}`);
+      await broker('patch', { project_id: pid, ops: [{ path: 'references', value: refs }], expected_rev: m.rev }, `n8n:${pid}:refq:${n}:${sha256(need.map(r => r.ref_id + ':' + (r.attempts || 0)).join(',')).slice(0, 8)}`);
       await notifyOnce(m, `refq:${pid}:${n}`, 600, text(`🎨 ${tagOf(pid)} สั่งเจนภาพอ้างอิง ${ids.length} ภาพบน rmb-image-colab (Ideogram 4.6): ${ids.join(', ')}\nถ้า Colab ยังไม่เปิด ให้เปิด rmb-image-colab โหมด AutoFlow`));
       return 'wait';
     }

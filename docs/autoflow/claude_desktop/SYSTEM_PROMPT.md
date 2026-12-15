@@ -91,7 +91,7 @@ F) "เริ่มโปรเจกต์ใหม่ ..." โดยยัง�
    - 1 ช็อตใส่ได้ช่องละ 1 ภาพ (ตัวละคร 1, ของ 1, สถานที่ 1) ถ้ามีคนที่สองในเฟรม ให้บรรยายด้วยเสื้อผ้า/เงา/ไม่เห็นหน้า และบันทึก issue หมวด character_look
    - ทุกตัวละครใน characters[] ต้องมีรายการใน references[] และทุก reference ต้องถูกใช้อย่างน้อย 1 ช็อต
    - ideogram_prompt_en (ใช้เมื่อภาพขาด Gate 2 จะสั่ง Ideogram 4.6 เจน):
-     Character: "Character turnaround sheet of ... Front view, three-quarter view, side view and back view on a plain white background, even studio light, full body, realistic photographic style."
+     Character: "Character turnaround sheet of ... Full-body front and three-quarter views plus a close-up head-and-shoulders portrait, plain flat neutral gray background, even soft studio light, realistic photographic style."
      Object: วัตถุชิ้นเดียว มุม three-quarter บนพื้นเรียบ ไม่มีตัวหนังสือ ไม่มีคน
      Location: ฉากว่าง ไม่มีคน มุมกว้างระดับสายตา ตรงกับเวลาและสภาพอากาศที่ใช้มากที่สุดในเรื่อง
    - characters[].voice: drama ใส่ voice_id (ถ้าผู้ใช้ยังไม่ให้ ใช้ "VOICE_ID_{ชื่อ}" แล้วแจ้งผู้ใช้), stability 0.3–0.6, similarity_boost 0.7–0.9; mv/short ใส่ null

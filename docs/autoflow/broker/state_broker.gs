@@ -102,6 +102,8 @@ function handle_(req) {
   if (!actor) return { ok: false, code: 'UNAUTHORIZED', error: 'token ไม่ถูกต้อง' };
   var fn = ACTIONS[req.action];
   if (!fn) return { ok: false, code: 'BAD_REQUEST', error: 'ไม่รู้จัก action ' + req.action };
+  // RMB Music มีสิทธิ์แค่ส่งใบงาน (ไม่อ่าน manifest/คิว)
+  if (actor === 'colab_music' && ['put_ticket', 'health'].indexOf(req.action) < 0) return { ok: false, code: 'FORBIDDEN', error: 'colab_music ใช้ได้เฉพาะ put_ticket' };
   var secret = prop_('BROKER_SECRET');
   if (secret) {
     var ts = Number(req.ts);
@@ -681,6 +683,7 @@ var WRITE_PATHS = [
 ];
 var INBOX_ROLE_DEST = {
   master_audio: '01_Input', voice_audio: '01_Input/voice', lyrics: '01_Input', plot: '01_Input', source_image: '01_Input/source_images',
+  song_meta: '01_Input',
   ref_character: '03_References/Character', ref_object: '03_References/Object', ref_location: '03_References/Location'
 };
 var MAX_WRITE_BYTES = 40 * 1024 * 1024;
@@ -893,9 +896,16 @@ function actCuStatus_(actor, a) {
  * args { ticket, files: [{ name, base64, mime }] } เขียนไฟล์แนบก่อน แล้วค่อยเขียนใบงาน (ผู้อ่านไม่เห็นใบงานที่ไฟล์ยังไม่ครบ)
  */
 function actPutTicket_(actor, a) {
-  need_(actor, ['n8n']);
+  need_(actor, ['n8n', 'colab_music']);
   var t = a.ticket;
   if (!t || t.schema !== 'rmb-autoflow/inbox_ticket@1') fail_('BAD_REQUEST', 'ต้องส่งใบงาน schema rmb-autoflow/inbox_ticket@1');
+  // RMB Music (ปุ่ม [🎬 ส่งเพลงเข้า AutoFlow]): วางไฟล์เพลงใน 00_Inbox ทาง drive.mount เอง ส่งมาแค่ใบงานใหม่
+  if (actor === 'colab_music') {
+    if (t.channel !== 'rmb_music_button' || t.created_by !== 'colab_music' || t.action !== 'new_project' || t.project_id) {
+      fail_('FORBIDDEN', 'colab_music ส่งได้เฉพาะใบงาน new_project ช่องทาง rmb_music_button');
+    }
+    if ((a.files || []).length) fail_('BAD_REQUEST', 'colab_music ส่งไฟล์ผ่าน Drive (00_Inbox) ไม่แนบ base64');
+  }
   if (!/^[0-9]{8}-[0-9]{6}_(line_t2v|line_i2v|line_mv|line_voice|claude_desktop|rmb_music_button|drive_inbox|n8n_form)_[a-z0-9]{4}$/.test(t.ticket_id || '')) fail_('BAD_REQUEST', 'ticket_id ไม่ถูกรูปแบบ');
   var inbox = subFolder_(root_(), '00_Inbox', true);
   var name = t.ticket_id + '.ticket.json';
@@ -1181,7 +1191,7 @@ function writeJson_(folder, name, obj) {
 // ======================================================================= misc helpers
 function actorFromToken_(token) {
   if (!token) return null;
-  var map = { TOKEN_N8N: 'n8n', TOKEN_NUC: 'nuc_worker', TOKEN_COLAB_VIDEO: 'colab_video', TOKEN_COLAB_IMAGE: 'colab_image' };
+  var map = { TOKEN_N8N: 'n8n', TOKEN_NUC: 'nuc_worker', TOKEN_COLAB_VIDEO: 'colab_video', TOKEN_COLAB_IMAGE: 'colab_image', TOKEN_COLAB_MUSIC: 'colab_music' };
   for (var k in map) {
     var v = prop_(k);
     if (v && v.length >= 24 && safeEqual_(v, token)) return map[k];
@@ -1272,7 +1282,7 @@ function json_(obj) {
 /** รันครั้งเดียวจาก editor เพื่อสร้าง token สุ่ม 4 ตัวลง Script properties (แล้วคัดลอกไปใส่ .env / n8n / Colab Secrets) */
 function setupTokens() {
   var props = PropertiesService.getScriptProperties();
-  ['TOKEN_N8N', 'TOKEN_NUC', 'TOKEN_COLAB_VIDEO', 'TOKEN_COLAB_IMAGE'].forEach(function (k) {
+  ['TOKEN_N8N', 'TOKEN_NUC', 'TOKEN_COLAB_VIDEO', 'TOKEN_COLAB_IMAGE', 'TOKEN_COLAB_MUSIC'].forEach(function (k) {
     if (!props.getProperty(k)) props.setProperty(k, Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, ''));
   });
   Logger.log('สร้าง token แล้ว ดูได้ที่ Project Settings → Script properties');

@@ -13,7 +13,7 @@ const VERSION = '1.0.0';
 const files = fs.readdirSync(SRC).filter(f => /^\d\d_.*\.js$/.test(f)).sort();
 const libBody = files.map(f => fs.readFileSync(path.join(SRC, f), 'utf8')).join('\n');
 const EXPORTS = ['cfg', 'parseText', 'parsePostback', 'parseShotIds', 'projectNameFrom', 'resolveProject', 'sanitizeAnalysis', 'assembleStoryboard', 'shotSkeleton',
-  'compactStoryboard', 'newManifest', 'ticketInputs', 'gate1Card', 'gate2Card', 'gate3Messages', 'gate4Card', 'statusCard', 'pbData', 'verifyLine', 'verifyNuc',
+  'compactStoryboard', 'newManifest', 'ticketInputs', 'gate1Card', 'gate2Card', 'gate3Messages', 'gate4Card', 'statusCard', 'ticketFilesPending', 'pbData', 'verifyLine', 'verifyNuc',
   'uuidFromKey', 'renderFramesFor', 'wavFromPcm16', 'handleLineWebhook', 'processInbox', 'advance', 'advanceAll', 'handleNucCallback', 'watchdog', 'handleError',
   'broker', 'getManifest', 'RmbError', 'nowIso', 'HELP_TH', 'STAGES', 'geminiStoryboard'];
 const factory = `function createRmb(ctx) {\n'use strict';\n${libBody}\nreturn { VERSION: '${VERSION}', ${EXPORTS.join(', ')} };\n}`;
