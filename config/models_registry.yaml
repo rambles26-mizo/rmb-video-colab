@@ -187,6 +187,21 @@ files:
     url: https://huggingface.co/Comfy-Org/Wan_2.1_ComfyUI_repackaged/resolve/main/split_files/diffusion_models/wan2.1_t2v_1.3B_fp16.safetensors
     size_gb: 2.8
 
+  wan21_vace_1_3b:
+    category: wan
+    folder: diffusion_models
+    file: wan2.1_vace_1.3B_fp16.safetensors
+    url: https://huggingface.co/Comfy-Org/Wan_2.1_ComfyUI_repackaged/resolve/main/split_files/diffusion_models/wan2.1_vace_1.3B_fp16.safetensors
+    size_gb: 7.0
+    note: "Wan 2.1 VACE 1.3B ใช้กับโหมด Ref Video → Clone (V2V) เบา ใช้กับ L4 ได้สบาย"
+  wan21_vace_14b:
+    category: wan
+    folder: diffusion_models
+    file: wan2.1_vace_14B_fp16.safetensors
+    url: https://huggingface.co/Comfy-Org/Wan_2.1_ComfyUI_repackaged/resolve/main/split_files/diffusion_models/wan2.1_vace_14B_fp16.safetensors
+    size_gb: 32.0
+    note: "Wan 2.1 VACE 14B fp16 คุณภาพสูง แต่ใหญ่มาก (แนะนำ A100 / RAM สูง)"
+
   # ---------- HunyuanVideo 1.5 ----------
   hy15_t2v_720p:
     category: hunyuan
@@ -348,6 +363,14 @@ bundles:
     label: "Wan 2.1 T2V 1.3B (เบา)"
     category: wan
     files: [wan21_t2v_1_3b, wan_umt5_fp8, wan21_vae]
+  wan21_vace_1_3b:
+    label: "Wan 2.1 VACE 1.3B (โคลนการเคลื่อนไหวจากวิดีโอ V2V)"
+    category: wan
+    files: [wan21_vace_1_3b, wan_umt5_fp8, wan21_vae]
+  wan21_vace_14b:
+    label: "Wan 2.1 VACE 14B fp16 (V2V คุณภาพสูง, ใหญ่มาก)"
+    category: wan
+    files: [wan21_vace_14b, wan_umt5_fp8, wan21_vae]
   hunyuan15_t2v:
     label: "HunyuanVideo 1.5 720p T2V"
     category: hunyuan
@@ -380,7 +403,7 @@ bundles:
 
 # ---------------------------------------------------------------------
 #  presets: ตัวเลือกโมเดลในหน้า Studio
-#    mode        = ref2va | fl2va | image          (แท็บด้านบนของ Studio)
+#    mode        = ref2va | fl2va | image | v2v    (แท็บด้านบนของ Studio · v2v = Ref Video → Clone ด้วย Wan VACE)
 #    workflow    = ไฟล์ใน workflows/
 #    models      = {tag: ไฟล์}  tag ตรงกับ title โหนด "RMB:<tag>" (ค่าเป็น dict ได้ เช่น DualCLIPLoader)
 #    turbo_lora  = LoRA เร่งสปีด [{file, strength, target: unet|unet_low}]
@@ -513,6 +536,41 @@ presets:
     prompt_style: >-
       HunyuanVideo 1.5 (silent video). Detailed English paragraph: subject, action, scene, lighting, camera angle and
       movement, cinematic style. Text to render on screen goes in double quotes. 60-120 words.
+  wan21_vace_1_3b_v2v:
+    label: "Wan 2.1 VACE 1.3B · โคลนการเคลื่อนไหวจากวิดีโอ (V2V) ★"
+    mode: v2v
+    workflow: wan_vace_v2v.json
+    bundles: [wan21_vace_1_3b]
+    models:
+      unet: wan2.1_vace_1.3B_fp16.safetensors
+      clip: umt5_xxl_fp8_e4m3fn_scaled.safetensors
+      vae: wan_2.1_vae.safetensors
+    sampling:
+      base: {steps: 20, cfg: 6.0, sampler: uni_pc, scheduler: simple}
+    frames: {fps: 16, rule: wan}
+    refs: false
+    chain: none
+    v2v: {max_seconds: 10, control: canny, strength: 1.0}
+    prompt_style: &vace_style >-
+      Wan 2.1 VACE video-to-video (silent, 16 fps). The motion comes from the control video, so describe the NEW look:
+      subject appearance, outfit, environment, lighting, art style and lens. One English paragraph, no sound, no timelines.
+      40-90 words.
+  wan21_vace_14b_v2v:
+    label: "Wan 2.1 VACE 14B · V2V คุณภาพสูง (หนัก)"
+    mode: v2v
+    workflow: wan_vace_v2v.json
+    bundles: [wan21_vace_14b]
+    models:
+      unet: wan2.1_vace_14B_fp16.safetensors
+      clip: umt5_xxl_fp8_e4m3fn_scaled.safetensors
+      vae: wan_2.1_vae.safetensors
+    sampling:
+      base: {steps: 20, cfg: 6.0, sampler: uni_pc, scheduler: simple}
+    frames: {fps: 16, rule: wan}
+    refs: false
+    chain: none
+    v2v: {max_seconds: 8, control: canny, strength: 1.0}
+    prompt_style: *vace_style
   h3_image_turnaround:
     label: "MiniMax H3 Image · Character Turnaround"
     mode: image
@@ -650,6 +708,8 @@ guard:
     wan14b:  {match: "wan22_14b", green: 45, yellow: 75,  s_per_unit: 120}
     wan5b:   {match: "wan22_5b",  green: 90, yellow: 150, s_per_unit: 45}
     wan13b:  {match: "wan21",     green: 60, yellow: 100, s_per_unit: 30}
+    vace13:  {match: "wan21_vace_1_3b", green: 60, yellow: 100, s_per_unit: 40}
+    vace14:  {match: "wan21_vace_14b",  green: 30, yellow: 55,  s_per_unit: 160}
     hunyuan: {match: "hunyuan",   green: 50, yellow: 90,  s_per_unit: 290}
     flux:    {match: "flux",      green: 2.2, yellow: 4.5, s_per_unit: 38, image: true}
   upscalers:

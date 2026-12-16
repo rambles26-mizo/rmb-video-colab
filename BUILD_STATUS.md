@@ -2,23 +2,23 @@
 
 **สถานะ: 🟢 COMPLETED**
 
-งาน: 🧊 C++ 3D Scene (Code-to-Video ด้วยคลังสไตล์ petergpt/cpp-3d-styles, MIT) · Studio v2.6.0
+งาน: จัด UI/UX ใหม่เป็นแท็บงาน + 6 โหมดเริ่มต้น + V2V (Wan 2.1 VACE) + แถบ Pipeline + ไฟ AutoFlow · Studio v2.7.0
 
-ต่อจาก: PR #2 (`claude/livelog-delete-chips`, v2.5.0)
+ต่อจาก: PR #3 (`claude/cpp3d-scene`, v2.6.0)
 
 | # | ส่วน | ไฟล์หลัก | สถานะ |
 |---|---|---|---|
-| 1 | ติดตั้งแบบประหยัดพื้นที่: sparse clone เฉพาะสกิล ~80 MB ลง /content, ไม่โหลด Release 1.1 GB, ตรวจ g++ C++20 (สำรอง clang) + ffmpeg | `rmb_video_studio.ipynb` ขั้นที่ 2 | ✅ เสร็จ |
-| 2 | Backend: คลังสไตล์/ค้นหา, แยกซอร์ส, ตรวจโค้ด + ไบนารี, คอมไพล์, เรนเดอร์หลายคอร์ใน sandbox, คิว CPU แยกจาก GPU, `POST /api/render_cpp_3d`, ส่งต่อ V2V | `studio/cpp3d.py`, `studio/cpp3d_job.py`, `studio/jobs.py`, `studio/server.py`, `config/models_registry.yaml` | ✅ เสร็จ |
-| 3 | Gemini ดัดแปลงโค้ดตามคำบรรยาย + แก้ error คอมไพล์ 2 รอบ + ถอยไปฉากต้นฉบับเมื่อไม่ผ่าน | `studio/gemini.py` | ✅ เสร็จ |
-| 4 | Frontend: แท็บ 🧊 C++ 3D Scene, คลังสไตล์พร้อมภาพ, บรรยายฉาก, 3–6 วิ, 16:9/9:16, ป้าย MIT, ผลลัพธ์ + ✨ อัพสเกล + 🎞 ใช้เป็นวิดีโออ้างอิง | `studio/static/cpp3d.js`, `index.html`, `style.css`, `app.js` | ✅ เสร็จ |
-| – | ทดสอบ + README | `tests/test_cpp3d.py`, `README.md` | ✅ เสร็จ |
+| 1 | แท็บ 🎬 สร้างงาน / 🎞 สตอรี่บอร์ด / ✨ เครื่องมือเสริม (อัพสเกล + C++ 3D) / 📁 คลังผลงาน + Dashboard + 📜 Live Log | `index.html`, `tabs.js`, `gallery.js`, `style.css` | ✅ เสร็จ |
+| 2 | 6 โหมดเริ่มต้น P2I / T2V / I2V / I2S / V2I·V2V / FL2V | `flow.js`, `app.js` | ✅ เสร็จ |
+| 3 | V2V: workflow `wan_vace_v2v.json` (Canny / raw + ภาพอ้างอิง), เตรียมคลิป 16 fps อัตโนมัติ, Preset `wan21_vace_1_3b_v2v` / `14b` | `workflows/`, `workflow_builder.py`, `jobs.py`, registry, notebook ขั้นที่ 3 | ✅ เสร็จ |
+| 4 | V2I: ดึงคีย์เฟรม + Gemini อ่านสไตล์วิดีโอ · I2S: ภาพล็อกลุคให้ Gemini แตกช็อต | `server.py`, `gemini.py` | ✅ เสร็จ |
+| 5 | แถบ Pipeline 5 ขั้น (phase / skip / ETA) ทุกแท็บ | `jobs.py`, `cpp3d_job.py`, `tabs.js` | ✅ เสร็จ |
+| 6 | ไฟ AutoFlow: `RMB_BROKER_URL/TOKEN/SECRET`, `RMB_WEBHOOK_URL` เทา / เขียว / ส้ม / แดง + คลิกตรวจใหม่ | `autoflow.py`, `notify.py`, `server.py`, notebook ขั้นที่ 5 | ✅ เสร็จ |
 
 ## ผลทดสอบ
-- `tests/test_cpp3d.py` ALL OK (48 เมื่อตั้ง `RMB_CPP3D_REAL`, 45 เมื่อใช้คลังจำลองอย่างเดียว) · `tests/test_server.py` ALL OK (138) · `test_naming` 16 · `test_cu_ledger` 14 · `test_workflows` ALL OK
-- คลังจริง: ซอร์สทั้ง 255 ชุดผ่านตัวตรวจโค้ด, คอมไพล์ + เรนเดอร์จริง 13 สไตล์ด้วย g++ 13, #503 แบบ 9:16 3 วิ เรนเดอร์ผ่านหน้าเว็บใน 26 วิ (3 คอร์)
-- Playwright เดสก์ท็อป + มือถือ: ไม่มี JS error, สลับโหมดไป-กลับ ComfyUI ได้, ส่งเป็น Video 1 ของ Ref2VA ได้
-- ยังไม่ได้ทดสอบ: บน Colab จริง (g++ 11 ของ Ubuntu 22.04) และการเรียก Gemini จริง (ทดสอบด้วย Gemini จำลอง)
+- `test_server` ALL OK (158) · `test_autoflow` ALL OK (24) · `test_workflows` ALL OK (รวม V2V) · `test_cpp3d` 45 · `test_naming` 16 · `test_cu_ledger` 14
+- Playwright 1600×960 + มือถือ 390: ไม่มี JS error, 6 โหมดเลือก Preset ถูก, คำขอ V2V มี `control`, ดึงคีย์เฟรม 6 ภาพ, แถบ Pipeline ตามงาน C++ 3D จริงจนจบ, ไฟ AutoFlow เทา/เขียว/แดง กับ Broker จำลอง
+- ยังไม่ได้ทดสอบ: Wan VACE บน GPU จริง และ Apps Script Broker จริง
 
 ## วิธีอัปเดตใน Colab
-หลัง merge: รันขั้นที่ 2 (ติ๊ก CPP3D) แล้วกด ⚠ รีสตาร์ท Studio
+หลัง merge: รันขั้นที่ 2 → ขั้นที่ 3 (ติ๊ก `wan21_vace_1_3b` ถ้าจะใช้ V2V) → ขั้นที่ 5 (ใส่ Secrets `RMB_BROKER_*` ถ้าจะใช้ AutoFlow) แล้วกด ⚠ รีสตาร์ท Studio

@@ -27,6 +27,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "studio"))
 os.environ.pop("GEMINI_API_KEY", None)
 os.environ.pop("RMB_WEBHOOK_URL", None)
+for _k in ("RMB_BROKER_URL", "RMB_BROKER_TOKEN", "RMB_BROKER_SECRET", "RMB_AUTOFLOW"):
+    os.environ.pop(_k, None)
 import server  # noqa: E402
 
 
@@ -392,8 +394,8 @@ async def main():
             ok(os.path.exists(os.path.join(work, "studio_stats.json")), "สถิติเก็บใน WORK_DIR/studio_stats.json (ข้ามเซสชัน)")
             ok(len(db["recent"]) == 6 and db["recent"][0]["kind"] == "video" and db["recent"][0]["render_s"]
                and db["recent"][0]["duration_s"], "ผลงานล่าสุด 6 ชิ้น พร้อมความยาวคลิปและเวลาเรนเดอร์")
-            ok([x["key"] for x in db["services"]] == ["drive", "comfy", "gemini", "gpu", "eleven", "registry"]
-               and db["services"][2]["state"] == "warn", "Service Health: Drive / ComfyUI / Gemini / GPU / ElevenLabs / Registry (Gemini ไม่มีคีย์ = เหลือง)")
+            ok([x["key"] for x in db["services"]] == ["drive", "comfy", "gemini", "gpu", "eleven", "autoflow", "registry"]
+               and db["services"][2]["state"] == "warn", "Service Health: Drive / ComfyUI / Gemini / GPU / ElevenLabs / AutoFlow / Registry (Gemini ไม่มีคีย์ = เหลือง)")
 
             # ---------------- บัญชี CU กลาง
             ledger = os.path.join(tmp, "colab_cu_ledger.json")
@@ -411,6 +413,13 @@ async def main():
                 ss2 = await r.json()
             ok(abs(ss2["cu"]["balance"] - 587.08) < 0.1 and "io" in ss2 and ss2["gemini"]["state"] == "off" and "busy" in ss2,
                "system-status: ยอด CU, อัตรารับส่งข้อมูล, Gemini, สถานะงาน สำหรับ HUD")
+            ok(ss2["autoflow"]["state"] == "unset" and not ss2["autoflow"]["configured"],
+               "system-status: AutoFlow ยังไม่ได้ตั้งค่า → unset (ไฟเทา ไม่ใช่ error)")
+            async with s.post(f"{base}/api/autoflow/check", json={}) as r:
+                ok(r.status == 200 and (await r.json())["state"] == "unset", "กดตรวจ AutoFlow ตอนยังไม่ตั้งค่า → unset ไม่ยิงอะไร")
+            async with s.get(f"{base}/api/dashboard") as r:
+                svc = {x["key"]: x for x in (await r.json())["services"]}
+            ok(svc["autoflow"]["state"] == "off", "Dashboard มีบริการ AutoFlow (สถานะปิด)")
             st2 = server.Stats(work)
             ok(st2.summary()["total_jobs"] == 4, "โหลดสถิติเดิมกลับมาได้หลังรีสตาร์ท")
 
@@ -679,6 +688,55 @@ async def main():
             ok(next(c for c in ch["chips"] if c["id"] == gid)["hidden"] and ch["hidden"] == 1, "ซ่อนปุ่มเริ่มต้นได้")
             async with s.post(f"{base}/api/chips/restore", json={}) as r:
                 ok((await r.json())["hidden"] == 0, "คืนปุ่มเริ่มต้นที่ซ่อนได้")
+
+            # ---------------- v2.7 · Pipeline Stepper + 🎥 V2V (Wan VACE) + V2I คีย์เฟรม + ส่งผลงานไปเป็นไฟล์อ้างอิง
+            ok(next(p for p in st["presets"] if p["key"] == "wan21_vace_1_3b_v2v")["caps"].get("v2v") is True,
+               "api/state: preset V2V มี caps.v2v")
+            refd = os.path.join(work, "refmods")
+            shutil.copy(sample, os.path.join(refd, "dance.mp4"))
+            v2v_req = {"preset": "wan21_vace_1_3b_v2v", "name": "clone", "width": 864, "height": 480, "seed": 11,
+                       "shots": [{"prompt": "a silver knight dancing || extra beat", "seconds": 30}, {"prompt": "ignored"}],
+                       "control": {"video": "dance.mp4", "type": "canny", "strength": 0.9}}
+            async with s.post(f"{base}/api/jobs", json=dict(v2v_req, control={})) as r:
+                ok(r.status == 400 and "วิดีโอต้นแบบ" in (await r.json())["error"], "V2V ไม่มีวิดีโอต้นแบบ → 400")
+            n_before = len(fake.prompts)
+            async with s.post(f"{base}/api/jobs", json=v2v_req) as r:
+                jv = await r.json()
+            ok(jv["phase"] == "prepare" and "upscale" in jv["phase_skip"] and jv["shots"] == 1, "V2V: รับงาน 1 ช็อต เริ่มที่ขั้นเตรียมระบบ")
+            jv = await wait_job(s, base, jv["id"])
+            ok(jv["status"] == "done", f"V2V: เรนเดอร์ผ่าน ({jv.get('error')})")
+            ok(jv["phase"] == "save" and jv["phase_done"] == ["prepare", "shots", "render", "save"],
+               f"Pipeline: ผ่านครบทุกขั้น ข้ามอัปสเกล ({jv['phase_done']})")
+            pv = list(fake.prompts.values())[n_before]
+            lat = next(n for n in pv.values() if n["class_type"] == "WanVaceToVideo")["inputs"]
+            lv = next(n for n in pv.values() if n["class_type"] == "LoadVideo")["inputs"]["file"]
+            ok(pv[lat["control_video"][0]]["class_type"] == "Canny" and lat["strength"] == 0.9 and lat["length"] == 161,
+               "V2V: ต่อ Canny เข้า WanVaceToVideo · ความยาวถูกจำกัด 10 วิ (161 เฟรม)")
+            ok(lv.startswith("_v2v/") and os.path.isfile(os.path.join(refd, lv)) and "||" not in json.dumps(pv),
+               "V2V: แปลงวิดีโอต้นแบบเป็น 16 fps ลง refmods/_v2v/ และตัดตัวคั่น || ออก")
+            ok("_v2v" not in json.dumps((await (await s.get(f"{base}/api/state")).json())["media"]),
+               "ไฟล์ _v2v/ ไม่โผล่ในรายการไฟล์อ้างอิง")
+            async with s.get(f"{base}/api/jobs/{jv['id']}") as r:
+                ok("eta_s" in await r.json(), "api/jobs/{id} มี eta_s สำหรับ Pipeline Stepper")
+            async with s.get(f"{base}/api/jobs") as r:
+                lst = await r.json()
+            ok(next(j for j in lst if j["id"] == jv["id"])["prompt"].startswith("a silver knight"), "api/jobs มี prompt ย่อสำหรับคลังผลงาน")
+            async with s.post(f"{base}/api/v2i/keyframes", json={"video": "dance.mp4", "n": 3}) as r:
+                kf = await r.json()
+            ok(r.status == 200 and len(kf["frames"]) == 3 and all(os.path.isfile(os.path.join(refd, f["name"])) for f in kf["frames"])
+               and all(f["name"] in kf["media"]["images"] for f in kf["frames"]), "V2I: ดึงคีย์เฟรม 3 ภาพลง refmods/keyframes/")
+            async with s.post(f"{base}/api/v2i/keyframes", json={"video": "../outputs/_jobs.json"}) as r:
+                ok(r.status == 404, "V2I: ไฟล์นอก refmods / ไม่ใช่วิดีโอ → 404")
+            vid = next(i["path"] for i in (await (await s.get(f"{base}/api/outputs?limit=50")).json())["items"] if i["path"].endswith(".mp4"))
+            async with s.post(f"{base}/api/outputs/to-ref", json={"file": vid}) as r:
+                tr = await r.json()
+            ok(r.status == 200 and tr["name"] == "outputs/" + os.path.basename(vid) and tr["name"] in tr["media"]["videos"],
+               "ส่งผลงานใน outputs/ ไปเป็นวิดีโอต้นแบบ (refmods/outputs/)")
+            for bad in ("../hidden_history.json", "/etc/passwd", "_jobs.json"):
+                async with s.post(f"{base}/api/outputs/to-ref", json={"file": bad}) as r:
+                    ok(r.status == 404, f"to-ref นอก outputs / ไม่ใช่สื่อ ถูกปฏิเสธ: {bad}")
+            async with s.post(f"{base}/api/ai/split", json={"script": "x", "lock_image": tr["name"]}) as r:
+                ok(r.status == 400, "แตก Storyboard แบบล็อกภาพ: ไม่มีคีย์ Gemini → 400 ไม่ล่ม")
 
             # ---------------- ล้างไฟล์ชั่วคราว
             tdir = os.path.join(tmp, "temp")

@@ -44,6 +44,8 @@
     loadHistoryStrip();
     const rs = $("#recentStrip"); if (rs) rs.dataset.key = "";
     if (document.body.classList.contains("view-dashboard")) window.RMBDash?.dashShown();
+    $$("#galGrid .gcard").forEach((c) => { if ((t.job_id && c.dataset.id === t.job_id) || (t.file && c.dataset.rel === t.file)) c.hidden = true; });
+    RMB.galleryDirty?.();
     RMB.refreshHiddenCount();
   }
 

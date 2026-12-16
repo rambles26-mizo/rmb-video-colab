@@ -11,8 +11,17 @@ from __future__ import annotations
 import json
 import os
 import threading
+import time
 import urllib.parse
 import urllib.request
+
+# ผลการส่งครั้งล่าสุด {ok, at, error} ใช้แสดงไฟ AutoFlow (None = ยังไม่เคยส่ง)
+last: dict | None = None
+
+
+def _record(ok: bool, error: str = "") -> None:
+    global last
+    last = {"ok": ok, "at": time.time(), "error": error[:120]}
 
 
 def webhook_url() -> str:
@@ -54,6 +63,21 @@ def _send(url: str, event: str, title: str, text: str, extra: dict) -> None:
     urllib.request.urlopen(urllib.request.Request(url, data=body, headers=headers, method="POST"), timeout=15).read()
 
 
+def send_sync(event: str, title: str, text: str, **extra) -> bool:
+    """ส่งแบบรอผล (ใช้ตอนผู้ใช้กดทดสอบ) คืน True ถ้าสำเร็จ"""
+    url = webhook_url()
+    if not url:
+        return False
+    try:
+        _send(url, event, title, text, extra)
+        _record(True)
+        return True
+    except Exception as e:
+        code = getattr(e, "code", None)
+        _record(False, f"HTTP {code}" if code else type(e).__name__)
+        return False
+
+
 def send(event: str, title: str, text: str, **extra) -> bool:
     """ส่งแบบไม่บล็อก คืน False ถ้าไม่ได้ตั้ง URL"""
     url = webhook_url()
@@ -63,7 +87,10 @@ def send(event: str, title: str, text: str, **extra) -> bool:
     def run():
         try:
             _send(url, event, title, text, extra)
+            _record(True)
         except Exception as e:  # แจ้งเตือนล้มเหลวต้องไม่ทำให้งานเรนเดอร์ล้ม
+            code = getattr(e, "code", None)
+            _record(False, f"HTTP {code}" if code else type(e).__name__)
             print(f"[notify] ส่ง webhook ไม่สำเร็จ: {type(e).__name__}: {e}", flush=True)
 
     threading.Thread(target=run, daemon=True).start()

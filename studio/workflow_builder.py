@@ -320,6 +320,36 @@ def _set_fps(wf: dict, frames: dict | None) -> None:
         wf[v]["inputs"]["fps"] = float(frames.get("fps", 24))
 
 
+def _set_control(wf: dict, control: dict | None) -> None:
+    """🎥 V2V (Wan VACE): วิดีโอควบคุมการเคลื่อนไหว + ภาพอ้างอิงหน้าตา/สไตล์ (ไม่บังคับ)
+
+    control = {"video": "v2v/x_16fps.mp4", "type": "canny" | "raw", "strength": 1.0, "reference": "a.png"}
+    canny = ใช้เส้นขอบของวิดีโอ (คงท่าทาง/องค์ประกอบ เปลี่ยนหน้าตาได้มาก) · raw = ใช้ภาพจริงทั้งเฟรม (ผลใกล้ต้นฉบับ)
+    """
+    lat = find(wf, "RMB:latent", False)
+    if not lat or wf[lat]["class_type"] != "WanVaceToVideo":
+        return
+    c = control or {}
+    li = wf[lat]["inputs"]
+    vin = find(wf, "RMB:control_video_in", False)
+    if c.get("video") and vin:
+        wf[vin]["inputs"]["file"] = c["video"]
+        if c.get("type") == "raw":
+            li["control_video"] = [find(wf, "RMB:control_frames"), 0]
+        else:
+            cn = find(wf, "RMB:control_canny", False)
+            if cn:
+                for k in ("low_threshold", "high_threshold"):
+                    if c.get(k) is not None:
+                        wf[cn]["inputs"][k] = float(c[k])
+    else:
+        li.pop("control_video", None)          # ไม่มีวิดีโอควบคุม = VACE สร้างจากข้อความ (+ ภาพอ้างอิง)
+    if c.get("strength") is not None:
+        li["strength"] = max(0.0, min(2.0, float(c["strength"])))
+    if c.get("reference"):
+        li["reference_image"] = [_add(wf, "LoadImage", {"image": c["reference"]}, "RMB:vace_reference"), 0]
+
+
 # ---------------------------------------------------------------- builders
 def resolve_variant(preset: dict, first_frame: str | None) -> tuple[dict, str | None]:
     """Wan: ช็อตที่มีเฟรมแรกให้สลับไป workflow I2V อัตโนมัติ คืน (preset ที่ใช้จริง, ชื่อ workflow)"""
@@ -339,8 +369,8 @@ def build_video_shot(wf: dict, preset: dict, *, mode: str, prompt: str, width: i
                      seconds: float, seed: int, characters: list[dict], loras: list[dict],
                      use_turbo: bool, first_frame: str | None, last_frame: str | None,
                      filename_prefix: str, opts: dict | None = None, ref_videos: list[str] | None = None,
-                     ref_audios: list[str] | None = None) -> dict:
-    """1 ช็อตวิดีโอ (ใช้ได้กับทุก preset ที่ mode เป็น ref2va / fl2va)
+                     ref_audios: list[str] | None = None, control: dict | None = None) -> dict:
+    """1 ช็อตวิดีโอ (ใช้ได้กับทุก preset ที่ mode เป็น ref2va / fl2va / v2v)
 
     characters  = [{"name": "tine00", "image": "tine00.png", "lora": "", "strength": 1.0}, ...]
     first_frame = ชื่อไฟล์ภาพที่ LoadImage อ่านได้ (เช่น "abc.png [temp]") ใช้ทำ "เชื่อมภาพต่อเนื่อง"
@@ -358,6 +388,7 @@ def build_video_shot(wf: dict, preset: dict, *, mode: str, prompt: str, width: i
     if refs:
         _set_refs(wf, characters)
         _set_ref_media(wf, ref_videos or [], ref_audios or [])
+    _set_control(wf, control)
     apply_render_options(wf, preset, opts)
 
     chain = preset.get("chain", "none")
