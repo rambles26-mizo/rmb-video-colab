@@ -56,6 +56,8 @@ class JobManager:
         self.order: list[str] = []
         self.queue: asyncio.Queue = asyncio.Queue()
         self.current: str | None = None
+        self.cpu_queue: asyncio.Queue = asyncio.Queue()   # 🧊 C++ 3D Scene (ใช้ CPU ไม่แย่ง GPU ของ ComfyUI)
+        self.cpu_current: str | None = None
         self.path = os.path.join(app_ctx.output_dir, "_jobs.json")
         self._load()
 
@@ -155,6 +157,44 @@ class JobManager:
         self.save()
         return job
 
+    def submit_cpp3d(self, request: dict) -> dict:
+        """🧊 C++ 3D Scene: {"brief", "style": 503 | "#503", "seconds": 3-6, "aspect": "16:9" | "9:16", "use_ai": true}"""
+        eng = getattr(self.ctx, "cpp3d", None)
+        if not eng or not eng.available:
+            raise ValueError("ยังไม่ได้ติดตั้งคลังสไตล์ C++ 3D: ติ๊ก CPP3D ในขั้นที่ 2 ของ notebook แล้วรันใหม่")
+        if not eng.compiler().get("ok"):
+            raise ValueError("ไม่พบคอมไพเลอร์ C++20 (g++/clang++) รันขั้นที่ 2 ของ notebook ใหม่")
+        try:
+            n = int(str(request.get("style", "")).strip().lstrip("#"))
+            rec = eng.recipe(n)
+        except Exception:
+            raise ValueError("เลือกสไตล์ก่อน (เช่น #503)")
+        aspect = request.get("aspect") or "16:9"
+        if aspect not in eng.cfg["sizes"]:
+            raise ValueError("สัดส่วนภาพต้องเป็น 16:9 หรือ 9:16")
+        lo, hi = eng.cfg["seconds"]
+        try:
+            seconds = float(request.get("seconds") or hi)
+        except (TypeError, ValueError):
+            raise ValueError("ความยาวไม่ถูกต้อง")
+        if not lo <= seconds <= hi:
+            raise ValueError(f"ความยาวต้องอยู่ระหว่าง {lo}-{hi} วินาที")
+        brief = str(request.get("brief") or "").strip()[:2000]
+        name = re.sub(r"[^\w\-]+", "_", request.get("name") or "").strip("_") or "C3D"
+        jid = uuid.uuid4().hex[:8]
+        req = {"kind": "cpp3d", "style": n, "brief": brief, "seconds": seconds, "aspect": aspect, "name": name,
+               "use_ai": request.get("use_ai", True) is not False, "preset": f"cpp3d:{n}"}
+        job = {"id": jid, "name": f"{name}_{datetime.now().strftime('%Y%m%d_%H%M%S')}", "request": req,
+               "mode": "cpp3d", "preset_label": f"C++ 3D · #{n} {rec.get('style', '')}"[:60], "status": "queued",
+               "progress": 0.0, "shot": 0, "shots": 1, "detail": "", "log": [], "results": [], "full": None,
+               "error": None, "created_at": time.time(), "finished_at": None}
+        self.jobs[jid] = job
+        self.order.append(jid)
+        self._log(job, f"รับงาน C++ 3D แล้ว (#{n}, {seconds:g} วิ, {aspect}) รอคิว CPU")
+        self.cpu_queue.put_nowait(jid)
+        self.save()
+        return job
+
     def cancel(self, jid: str):
         job = self.jobs.get(jid)
         if not job:
@@ -205,6 +245,8 @@ class JobManager:
 
     def rerun(self, jid: str, from_shot: int = 1, same_seed: bool = True) -> dict:
         old = self.jobs[jid]
+        if old.get("mode") == "cpp3d":
+            return self.submit_cpp3d(copy.deepcopy(old["request"]))
         req = copy.deepcopy(old["request"])
         req.pop("shots_input", None)
         shots = [s for s in req["shots"] if s.get("prompt", "").strip()]
@@ -221,6 +263,19 @@ class JobManager:
         return self.submit(req)
 
     # ------------------------------------------------------------ worker
+    async def cpu_worker(self):
+        """คิวงาน CPU: เรนเดอร์ C++ 3D Scene ทีละงาน ขนานกับคิว GPU"""
+        while True:
+            jid = await self.cpu_queue.get()
+            job = self.jobs.get(jid)
+            if not job or job["status"] != "queued":
+                continue
+            self.cpu_current = jid
+            try:
+                await self._execute(job)
+            finally:
+                self.cpu_current = None
+
     async def worker(self):
         while True:
             jid = await self.queue.get()
@@ -228,33 +283,38 @@ class JobManager:
             if not job or job["status"] != "queued":
                 continue
             self.current = jid
-            job["status"] = "running"
-            job["started_at"] = time.time()
             try:
-                await self._run(job)
-                job["status"] = "done"
-                job["progress"] = 100.0
-                self._log(job, "✅ เสร็จทั้งหมด")
-                notify.send("job_done", f"🎬 RMB Studio: งานเสร็จ {job['name']}",
-                            f"{job['shots']} {'ภาพ' if job['mode'] == 'image' else 'ช็อต'} · {job['preset_label']}"
-                            + (f"\nไฟล์รวม: {job['full']['filename']}" if job.get("full") else ""), job=job["id"])
-            except Exception as e:
-                job["status"] = "cancelled" if job.get("_cancel") else "error"
-                job["error"] = str(e)
-                self._log(job, f"❌ {e}")
-                if re.search(r"out of memory|OutOfMemory|CUDA error: out|allocat", str(e), re.I):
-                    self._log(job, "💡 VRAM/RAM ไม่พอ: ลดความละเอียด (เช่น 864×480) หรือความยาว, ปิดอัพสเกล, "
-                                   "หรือใส่ --reserve-vram 1 ใน EXTRA_ARGS ขั้นที่ 5 · ล้างหน่วยความจำ ComfyUI ให้แล้ว")
-                    await self.ctx.comfy.free()
-                if job["status"] == "error":
-                    notify.send("error", f"⚠️ RMB Studio: เรนเดอร์ไม่ผ่าน {job['name']}", str(e)[:800], job=job["id"])
+                await self._execute(job)
             finally:
-                job["finished_at"] = time.time()
                 self.current = None
-                self.save()
-                stats = getattr(self.ctx, "stats", None)
-                if stats:
-                    await asyncio.to_thread(stats.record, job)
+
+    async def _execute(self, job: dict):
+        job["status"] = "running"
+        job["started_at"] = time.time()
+        try:
+            await self._run(job)
+            job["status"] = "done"
+            job["progress"] = 100.0
+            self._log(job, "✅ เสร็จทั้งหมด")
+            notify.send("job_done", f"🎬 RMB Studio: งานเสร็จ {job['name']}",
+                        f"{job['shots']} {'ภาพ' if job['mode'] == 'image' else 'ช็อต'} · {job['preset_label']}"
+                        + (f"\nไฟล์รวม: {job['full']['filename']}" if job.get("full") else ""), job=job["id"])
+        except Exception as e:
+            job["status"] = "cancelled" if job.get("_cancel") else "error"
+            job["error"] = str(e)
+            self._log(job, f"❌ {e}")
+            if job.get("mode") != "cpp3d" and re.search(r"out of memory|OutOfMemory|CUDA error: out|allocat", str(e), re.I):
+                self._log(job, "💡 VRAM/RAM ไม่พอ: ลดความละเอียด (เช่น 864×480) หรือความยาว, ปิดอัพสเกล, "
+                               "หรือใส่ --reserve-vram 1 ใน EXTRA_ARGS ขั้นที่ 5 · ล้างหน่วยความจำ ComfyUI ให้แล้ว")
+                await self.ctx.comfy.free()
+            if job["status"] == "error":
+                notify.send("error", f"⚠️ RMB Studio: เรนเดอร์ไม่ผ่าน {job['name']}", str(e)[:800], job=job["id"])
+        finally:
+            job["finished_at"] = time.time()
+            self.save()
+            stats = getattr(self.ctx, "stats", None)
+            if stats:
+                await asyncio.to_thread(stats.record, job)
 
     def _log(self, job: dict, msg: str):
         job["log"].append(f"[{datetime.now().strftime('%H:%M:%S')}] {msg}")
@@ -302,6 +362,9 @@ class JobManager:
     async def _run(self, job: dict):
         if job.get("mode") == "upscale":
             return await self._run_upscale_only(job)
+        if job.get("mode") == "cpp3d":
+            import cpp3d_job
+            return await cpp3d_job.run(self, job)
         req = job["request"]
         reg = self.ctx.registry()
         preset = reg["presets"][req["preset"]]

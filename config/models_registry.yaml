@@ -695,6 +695,19 @@ prompt_chips:
   - {label: "Slow Motion", text: "slow motion"}
   - {label: "Shallow Depth of Field", text: "shallow depth of field, creamy bokeh background"}
 
+# 🧊 C++ 3D Scene (คลังสไตล์ petergpt/cpp-3d-styles, MIT) เรนเดอร์ด้วย CPU ในคิวแยก ไม่แย่ง GPU ของ ComfyUI
+cpp3d:
+  fps: 24
+  sizes: {"16:9": [1024, 576], "9:16": [576, 1024]}
+  seconds: [3, 6]               # ความยาวต่ำสุด-สูงสุด (ฉากต้นฉบับยาว 6 วิ = 144 เฟรม)
+  max_frames: 144
+  workers: 0                    # 0 = ใช้ทุกคอร์ลบ 1 (โปรเซสลูกตั้ง nice 10 ให้ ComfyUI ได้คอร์ก่อน)
+  compile_timeout: 240          # วินาที
+  render_timeout: 1800
+  mem_gb: 6                     # เพดานหน่วยความจำต่อโปรเซส
+  max_source_kb: 160
+  gemini_fix_rounds: 2          # ให้ Gemini แก้ error คอมไพล์ได้กี่รอบ ก่อนถอยไปเรนเดอร์ฉากต้นฉบับ
+
 gemini:
   model: gemini-3.8-flash        # ตระกูล Flash: เร็ว รองรับภาพ เปลี่ยนเป็นรุ่นใหม่กว่าได้ที่นี่
   vision_max_px: 1024            # ย่อภาพก่อนส่งให้ Gemini วิเคราะห์

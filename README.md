@@ -129,9 +129,11 @@ rmb-video-colab/
 │   ├── gemini.py                 ← Gemini (แปล/แตกช็อต/Vision/Diagnose)
 │   ├── elevenlabs.py             ← ElevenLabs TTS (สถานะโควตา, รายชื่อเสียง, สร้างเสียง)
 │   ├── naming.py                 ← ตั้งชื่อไฟล์ผลลัพธ์ตามขนาดจริง (ffprobe) และเครื่องมืออัพสเกล
+│   ├── cpp3d.py                  ← 🧊 คลังสไตล์ C++ 3D, ตรวจโค้ด/ไบนารี, คอมไพล์ + เรนเดอร์ใน sandbox
+│   ├── cpp3d_job.py              ← งาน C++ 3D ในคิว CPU (Gemini ดัดแปลงโค้ด → เรนเดอร์ → .mp4 + .json + .zip)
 │   ├── userdata.py               ← การ์ดที่ซ่อน, ลบไฟล์ใน outputs/ อย่างปลอดภัย, สถิติคีย์ลัด Prompt, log ของ Backend
 │   ├── notify.py                 ← Webhook
-│   └── static/                   ← index.html, style.css, app.js, dashboard.js, eleven.js, upscale.js, livelog.js, manage.js (ไม่มี dependency)
+│   └── static/                   ← index.html, style.css, app.js, dashboard.js, eleven.js, upscale.js, livelog.js, manage.js, cpp3d.js (ไม่มี dependency)
 ├── tests/                        ← test_workflows.py, test_server.py, make_dummy_models.py
 └── requirements.txt
 ```
@@ -265,6 +267,26 @@ RMB_Video_Source/
 - `＋ พรีเซต` เพิ่มปุ่มเอง (ชื่อปุ่ม + ข้อความ Prompt) · `✎ จัดการ` ลบพรีเซตของฉัน / ซ่อนปุ่มเริ่มต้น (`↺` คืนได้)
 - API: `GET /api/chips`, `POST /api/chips/{use,sync,custom,remove,restore}`
 
+## 🧊 C++ 3D Scene (Code-to-Video ด้วย CPU)
+
+แท็บ **🧊 C++ 3D Scene** ในแถวโหมด แยกจากโหมด ComfyUI (ไม่ใช้ GPU และไม่แตะคิว Wan/H3) เรนเดอร์ฉาก 3 มิติจากโค้ด C++20
+โดยอิงคลัง 630 สไตล์ของ [petergpt/cpp-3d-styles](https://github.com/petergpt/cpp-3d-styles)
+
+**ติดตั้ง (ขั้นที่ 2, ติ๊ก `CPP3D`):** sparse clone `--depth 1 --filter=blob:none` เฉพาะ `skills/code-to-video-cpp` (สูตร, ซอร์ส C++, ภาพตัวอย่าง, สคริปต์) ราว 80 MB ลง `/content/cpp-3d-styles` (ดิสก์ Colab ไม่ใช่ Drive) ไม่โหลดไฟล์ Release 1.1 GB และตรวจว่า `g++` คอมไพล์ C++20 ได้ (ไม่ได้จะติดตั้ง clang ให้) + มี `ffmpeg`
+
+**ใช้งาน:** ค้นหาสไตล์ (เลข `#503` หรือคำ เช่น `rain neon reflections`) → บรรยายฉาก → เลือก 3–6 วินาที และ 16:9 (1024×576) / 9:16 (576×1024) → **🧊 สร้างโค้ด + เรนเดอร์**
+1. แยกซอร์สของสไตล์ไป temp ด้วยสคริปต์ของรีโปเอง
+2. มี `GEMINI_API_KEY` + คำบรรยาย: Gemini อ่านสูตร (transfer, form, optics, timing) + ไฟล์ที่สูตรบอกให้แก้ แล้วส่งไฟล์ที่แก้กลับมาเป็น JSON ปรับจังหวะให้จบใน N เฟรม และจัดกล้องตามสัดส่วนภาพ ถ้าตรวจหรือคอมไพล์ไม่ผ่านจะส่ง error ให้แก้ได้ 2 รอบ ไม่ผ่านก็ถอยไปฉากต้นฉบับ
+3. ไม่มีคีย์หรือไม่มีคำบรรยาย: เรนเดอร์ฉากต้นฉบับ ช่วงเฟรมที่ครอบเฟรมเด่นของสไตล์
+4. คอมไพล์ `-std=c++20 -O3` แล้วรันแบบแบ่งช่วงเฟรมให้หลายคอร์ (โปรแกรมพ่น RGB24 ออก stdout → ffmpeg ทีละช่วง → ต่อไฟล์)
+5. ผลลัพธ์ `outputs/cpp3d/{ชื่อ}_{เวลา}_cpp503_576x1024.mp4` + `.json` (สไตล์, คำบรรยาย, Gemini, log คอมไพล์, license) + `.zip` (ซอร์ส C++ ที่ใช้จริง + LICENSE) ขึ้นในการ์ดประวัติ กด ✨ อัพสเกล หรือ 🎞 ใช้เป็นวิดีโออ้างอิง (คัดลอกไป `refmods/cpp3d/` แล้วใส่เป็น Video 1 ของ Ref2VA) ได้
+
+**ความปลอดภัยของโค้ดจาก AI:** include ได้เฉพาะ header มาตรฐานในรายการหรือไฟล์ในโฟลเดอร์เดียวกัน, ห้าม `asm`/`fstream`/`filesystem`/`thread`/`#embed`, ไบนารีต้องไม่ import ฟังก์ชันระบบ (system, fork, exec, fopen, open, socket, dlopen ...), รันด้วย `unshare -n --setuid nobody` (ไม่มีเครือข่าย เขียน Drive ไม่ได้) พร้อม env ว่าง (ไม่มีคีย์ API), จำกัดเวลา CPU/หน่วยความจำ/ขนาดไฟล์, nice 10 และรับเฉพาะเฟรมเท่าจำนวนที่สั่ง ซอร์สต้นฉบับทั้ง 255 ชุดผ่านตัวตรวจนี้
+
+**License:** โค้ด สูตร และสกิลของ cpp-3d-styles เป็น MIT (Copyright (c) 2026 petergpt and contributors) ไฟล์ .zip, .json และ metadata ของ mp4 แนบข้อความนี้ไว้ ส่วนของบุคคลที่สาม (เช่น ฟุตเทจ Apple ใน Parkour) ไม่ได้ถูกโคลนมา ตรวจสอบสิทธิ์รายไฟล์ก่อนใช้เชิงพาณิชย์
+
+API: `GET /api/cpp3d/status`, `GET /api/cpp3d/styles?q=&collection=`, `GET /api/cpp3d/styles/{n}`, `GET /api/cpp3d/still/{n}`, `POST /api/render_cpp_3d {style, brief, seconds, aspect, use_ai, name}`, `POST /api/cpp3d/to-ref {file}` · ตั้งค่าใน `cpp3d:` ของ registry
+
 ## ElevenLabs สร้างเสียงพากย์ → Audio 1 (Lip-Sync)
 
 การ์ด **🎙️ ElevenLabs สร้างเสียงพากย์** อยู่ในการ์ดไฟล์อ้างอิง (คอลัมน์ซ้าย)
@@ -312,6 +334,7 @@ pip install -r requirements.txt
 python tests/test_workflows.py                                   # ตรวจโครงสร้างทุก Preset
 COMFY_URL=http://127.0.0.1:8188 python tests/test_workflows.py   # ให้ ComfyUI จริง validate ด้วย
 python tests/test_server.py                                      # Studio server ครบวงจรกับ ComfyUI จำลอง
+python tests/test_cpp3d.py                                       # C++ 3D Scene (คลังจำลอง + g++ + ffmpeg จริง)
 python tests/test_naming.py                                      # ชื่อไฟล์ผลลัพธ์ (ffprobe + tag อัพสเกล)
 python tests/test_cu_ledger.py                                   # บัญชี CU กลาง (หักยอด, ล็อก, หลายโปรเจกต์)
 ```

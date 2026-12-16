@@ -29,6 +29,8 @@
     <button data-mode="ref2va" class="on">✨ Ref2VA</button>
     <button data-mode="fl2va">🎞️ FL2VA / T2V</button>
     <button data-mode="image">🖼️ Image</button>
+    <i class="mode-sep" aria-hidden="true"></i>
+    <button data-mode="cpp3d" class="c3-tab" title="🧊 C++ 3D Scene: เรนเดอร์ฉาก 3 มิติด้วยโค้ด C++ (CPU) แยกจากโหมด ComfyUI">🧊 C++ 3D<span class="c3-long"> Scene</span></button>
   </nav>
   <div class="hdr-right">
     <div class="sdots" aria-label="สถานะระบบ">
@@ -573,6 +575,63 @@
   </div>
 </template>
 
+<!-- ======================= 🧊 C++ 3D Scene (CPU, แยกจาก ComfyUI) ======================= -->
+<main id="cpp3dView" class="c3">
+  <section class="col c3-lib">
+    <div class="card c3-libcard">
+      <div class="card-h"><span class="dot c3dot"></span>🧊 คลังสไตล์ C++ 3D <span class="badge" id="c3Total">0</span><span class="sp"></span>
+        <span class="c3-lic" title="ที่มา: github.com/petergpt/cpp-3d-styles · Copyright (c) 2026 petergpt and contributors">⚖ MIT - ตรวจสอบสิทธิ์รายไฟล์ก่อนใช้เชิงพาณิชย์</span></div>
+      <div class="row c3-filter">
+        <input id="c3Search" type="search" placeholder="ค้นหา: เลขสไตล์ (#503) หรือคำ เช่น rain neon reflections, paper, glass">
+        <select id="c3Col" class="w-auto"><option value="">ทุกหมวด</option></select>
+      </div>
+      <div class="c3-grid" id="c3Grid"></div>
+      <div class="c3-empty" id="c3Empty" hidden></div>
+    </div>
+  </section>
+  <section class="col c3-side">
+    <div class="banner warn-banner" id="c3Off" hidden></div>
+    <div class="card c3-pick" id="c3Pick">
+      <div class="c3-pickhead">
+        <div class="c3-still" id="c3Still"></div>
+        <div class="c3-pickinfo">
+          <div class="row"><b class="c3-num" id="c3Num">#–</b><b id="c3Name">เลือกสไตล์จากคลังด้านซ้าย</b></div>
+          <div class="small muted" id="c3Sig"></div>
+          <div class="c3-tags" id="c3Tags"></div>
+        </div>
+      </div>
+      <details class="c3-more"><summary class="small">สูตรของสไตล์นี้ (Gemini ใช้ดัดแปลงโค้ด)</summary><div class="small muted" id="c3Recipe"></div></details>
+    </div>
+    <div class="card">
+      <div class="card-h"><span class="dot c3dot"></span>บรรยายฉาก</div>
+      <textarea id="c3Brief" rows="4" maxlength="2000" placeholder="เช่น เรือข้ามฟากลำสุดท้ายเพิ่งออกไป เห็นแสงไฟสะท้อนในแอ่งน้ำบนท่าเรือ ล้อจักรยานกลิ้งเข้ามาแล้วหยุด"></textarea>
+      <div class="grid2 c3-opts">
+        <label class="lbl">ความยาว<div class="seg" id="c3Sec"><button data-v="3">3 วิ</button><button data-v="4">4 วิ</button><button data-v="5">5 วิ</button><button data-v="6" class="on">6 วิ</button></div></label>
+        <label class="lbl">สัดส่วนภาพ<div class="seg" id="c3Aspect"><button data-v="16:9" class="on">16:9</button><button data-v="9:16">9:16</button></div></label>
+      </div>
+      <label class="check"><input type="checkbox" id="c3Ai" checked> ✨ ให้ Gemini ดัดแปลงโค้ด C++ ตามคำบรรยาย <span class="ai-tag">Gemini</span></label>
+      <div class="hint" id="c3AiHint"></div>
+      <div class="row c3-go"><input id="c3Name2" placeholder="ชื่องาน (ไม่บังคับ)" class="w-name"><span class="sp"></span>
+        <button class="primary" id="c3Go">🧊 สร้างโค้ด + เรนเดอร์</button></div>
+      <div class="tiny muted">ใช้ CPU ในคิวแยก ไม่แย่ง GPU ของ ComfyUI · ไม่มีคำบรรยายหรือไม่มีคีย์ Gemini = เรนเดอร์ฉากต้นฉบับของสไตล์</div>
+    </div>
+    <div class="card c3-out">
+      <div class="card-h"><span class="dot c3dot"></span>ผลลัพธ์<span class="sp"></span><span class="small muted" id="c3Status">ยังไม่มีงาน</span></div>
+      <div class="progress"><div id="c3Bar"></div></div>
+      <div class="c3-stage" id="c3Stage"><div class="empty">ผลงานจะแสดงที่นี่</div></div>
+      <div class="row wrap gap c3-acts" id="c3Acts" hidden>
+        <a class="btnlike sm" id="c3Dl" download>⬇ MP4</a>
+        <a class="btnlike sm" id="c3Zip" download>📦 ซอร์ส C++ (.zip)</a>
+        <button class="sm up-btn" id="c3Up" title="ส่งเข้า ✨ Upscale Video Only">✨ อัพสเกล</button>
+        <button class="sm accent-btn" id="c3Ref" title="คัดลอกไป refmods/cpp3d/ แล้วใส่เป็น Video 1 ในโหมด Ref2VA (V2V)">🎞 ใช้เป็นวิดีโออ้างอิง (V2V)</button>
+        <button class="sm" id="c3Again" title="เรนเดอร์ใหม่ด้วยค่าเดิม">↻ อีกเทค</button>
+      </div>
+      <pre class="log c3-log" id="c3Log">&gt; เลือกสไตล์ บรรยายฉาก แล้วกด 🧊 สร้างโค้ด + เรนเดอร์</pre>
+      <div class="c3-recent" id="c3Recent"></div>
+    </div>
+  </section>
+</main>
+
 <!-- ======================= 📜 Live Log drawer ======================= -->
 <div class="drawer-bg" id="logDrawerBg" hidden></div>
 <aside class="drawer glass" id="logDrawer" hidden aria-label="Live Log">
@@ -616,5 +675,6 @@
 <script src="static/upscale.js"></script>
 <script src="static/livelog.js"></script>
 <script src="static/manage.js"></script>
+<script src="static/cpp3d.js"></script>
 </body>
 </html>

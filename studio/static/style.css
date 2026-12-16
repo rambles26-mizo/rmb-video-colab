@@ -547,3 +547,59 @@ body.view-dashboard .modes { visibility: hidden; }
 .ocard .odel { top: 6px; right: 6px; }
 .ocard:hover .badges, .ocard:focus-within .badges { right: 34px; }
 @media (hover: none) { .ocard .badges { right: 34px; } }
+
+/* ---------- v2.6 · 🧊 C++ 3D Scene (CPU, แยกจาก ComfyUI) ---------- */
+.modes .mode-sep { width: 1px; margin: 6px 2px; background: var(--line2); flex: none; }
+.modes button.c3-tab { color: #7fe9ff; }
+.modes button.c3-tab.on { background: linear-gradient(135deg, #12d6c4, #2fb8ff 55%, #b04cff); color: #fff; box-shadow: 0 4px 16px rgba(47,211,176,.4); }
+#cpp3dView { display: none; }
+body.view-cpp3d #workstation { display: none !important; }
+body.view-cpp3d:not(.view-dashboard) #cpp3dView { display: grid; }
+body.view-cpp3d:not(.view-dashboard) .modes { visibility: visible; }
+.c3 { position: fixed; top: var(--hdr); bottom: var(--ftr); left: 0; right: 0; gap: 10px; padding: 10px;
+  grid-template-columns: minmax(0, 1.25fr) minmax(360px, .95fr); }
+.c3dot { background: #12d6c4 !important; box-shadow: 0 0 10px #12d6c4; }
+.c3-libcard { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.c3-lic { font-size: 11px; padding: 2px 9px; border-radius: 999px; border: 1px solid rgba(245,184,74,.5); color: var(--warn); background: rgba(245,184,74,.08); white-space: nowrap; }
+.c3-filter { margin: 4px 0 10px; } .c3-filter select { width: 170px; flex: none; }
+.c3-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); grid-auto-rows: max-content; gap: 8px; overflow: auto; min-height: 0; flex: 1; padding: 2px; align-content: start; }
+.c3-card { display: flex; flex-direction: column; align-items: stretch; gap: 3px; padding: 0 0 7px; text-align: left; white-space: normal; overflow: hidden; border-radius: 11px; background: var(--field); }
+.c3-card .c3-img { position: relative; aspect-ratio: 16 / 9; background: var(--stage); display: block; }
+.c3-card img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.c3-card i { position: absolute; left: 5px; top: 5px; font-style: normal; font-size: 10.5px; padding: 1px 6px; border-radius: 6px; background: rgba(5,6,10,.75); color: #7fe9ff; font-family: ui-monospace, Menlo, monospace; }
+.c3-card b { font-size: 12px; padding: 0 8px; line-height: 1.3; }
+.c3-card small { font-size: 10.5px; padding: 0 8px; color: var(--muted); }
+.c3-card:hover { border-color: rgba(47,211,176,.6); }
+.c3-card.on { border-color: #12d6c4; box-shadow: 0 0 0 1px #12d6c4, 0 0 18px rgba(18,214,196,.25); }
+.c3-empty { padding: 20px; text-align: center; color: var(--muted); }
+.c3-pickhead { display: flex; gap: 10px; align-items: flex-start; }
+.c3-still { width: 46%; flex: none; aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden; background: var(--stage); border: 1px solid var(--line); }
+.c3-still img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.c3-pickinfo { min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+.c3-num { color: #7fe9ff; font-family: ui-monospace, Menlo, monospace; }
+.c3-tags { display: flex; flex-wrap: wrap; gap: 4px; } .c3-tags .badge { font-size: 10.5px; }
+.c3-more { margin-top: 6px; } .c3-more p { margin: 4px 0; }
+.c3-opts { margin: 2px 0 2px; }
+.c3-go { margin-top: 8px; } .c3-go .w-name { width: 180px; }
+.c3-out .progress { margin: 2px 0 8px; } #c3Bar.err { background: var(--danger); }
+.c3-stage { border-radius: 10px; overflow: hidden; background: var(--stage); display: grid; place-items: center; min-height: 160px; max-height: 46vh; }
+.c3-stage video { width: 100%; max-height: 46vh; object-fit: contain; display: block; }
+.c3-acts { margin: 8px 0 2px; }
+.c3-log { max-height: 180px; font-size: 11px; white-space: pre-wrap; word-break: break-word; }
+.c3-recent { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; align-items: center; } .c3-recent > div { width: 100%; }
+.c3-rj { width: 88px; padding: 0; flex-direction: column; overflow: hidden; border-radius: 8px; gap: 0; }
+.c3-rj video, .c3-rj .c3-rx { width: 100%; aspect-ratio: 16 / 10; object-fit: cover; display: grid; place-items: center; background: var(--stage); pointer-events: none; }
+.c3-rj small { font-size: 9.5px; padding: 2px 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; width: 100%; }
+.c3-rj.error { border-color: rgba(255,93,108,.5); }
+.hcard .c3ref { font-size: 10.5px; padding: 2px 6px; border-radius: 6px; border: 0; background: rgba(18,214,196,.9); color: #05060a; cursor: pointer; flex: none; }
+.warn-banner { position: static; transform: none; border-radius: var(--r); }
+@media (max-width: 1100px) { .c3 { grid-template-columns: 1fr; overflow-y: auto; grid-auto-rows: min-content; } .c3 .col { overflow: visible; } .c3-grid { max-height: 60vh; } }
+@media (max-width: 860px) {
+  body.view-cpp3d:not(.view-dashboard) #cpp3dView { display: flex; flex-direction: column; }
+  .c3 { position: static; margin-top: var(--hdr); margin-bottom: calc(var(--ftr) + 8px); padding: 8px; }
+  .c3-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); max-height: 52vh; }
+  .c3-pickhead { flex-direction: column; } .c3-still { width: 100%; }
+  .c3-lic { white-space: normal; } .c3-go .w-name { width: 120px; }
+  .modes .mode-sep, .modes .c3-long { display: none; }
+}
+@media (max-width: 480px) { .modes { overflow-x: auto; scrollbar-width: none; } .modes button { font-size: 12px; padding: 7px 5px; flex: 1 0 auto; } }

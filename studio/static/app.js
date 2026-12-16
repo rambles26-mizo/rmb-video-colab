@@ -84,7 +84,8 @@ RMB.loadState = loadState;
 // ====================================================================== render settings → UI
 function applyUI() {
   // modes + presets
-  $$("#modes button").forEach((b) => b.classList.toggle("on", b.dataset.mode === S.mode));
+  const c3 = document.body.classList.contains("view-cpp3d");
+  $$("#modes button").forEach((b) => b.classList.toggle("on", c3 ? b.dataset.mode === "cpp3d" : b.dataset.mode === S.mode));
   const list = presetsForMode(S.mode);
   if (!list.some((p) => p.key === S.presetByMode[S.mode]) && list[0]) S.presetByMode[S.mode] = list[0].key;
   $("#preset").innerHTML = list.map((p) => `<option value="${esc(p.key)}">${esc(p.label)}${p.missing.length ? " · ⚠ ขาดไฟล์" : ""}</option>`).join("");
@@ -928,12 +929,13 @@ async function loadHistoryStrip() {
     const media = img ? `<img loading="lazy" src="${url}" alt="">` : `<video preload="metadata" muted src="${url}#t=0.4"></video>`;
     return `<div class="hcard" data-id="${j.id}" data-url="${url}" data-name="${esc(j.name)}" data-img="${img ? 1 : ""}" data-f="${esc(JSON.stringify(f))}" title="${esc(j.name)} · ${esc(j.preset_label)}">${media}
       <button class="hdel" title="🗑 ลบการ์ดนี้ (เลือกได้ว่าจะซ่อนจากหน้าเว็บ หรือลบไฟล์ใน Drive ด้วย)" aria-label="ลบการ์ด">✕</button>
-      <div class="hb"><span class="${j.status === "done" ? "" : "st-err"}">${esc(j.name.replace(/_\d{8}_\d{6}$/, ""))}</span>${img ? "" : `<button class="upx" title="✨ อัพสเกลวิดีโอนี้ (เลือกสูตรได้ ไม่ต้องเจนใหม่)">✨</button>`}${j.mode === "upscale" ? "" : `<button class="reuse" title="♻ ดึง Prompt, Seed, Aspect และภาพอ้างอิงของงานนี้กลับมา">${img ? "♻ ดึงค่าเดิม" : "♻"}</button>`}</div></div>`;
+      <div class="hb"><span class="${j.status === "done" ? "" : "st-err"}">${esc(j.name.replace(/_\d{8}_\d{6}$/, ""))}</span>${img ? "" : `<button class="upx" title="✨ อัพสเกลวิดีโอนี้ (เลือกสูตรได้ ไม่ต้องเจนใหม่)">✨</button>`}${j.mode === "cpp3d" ? `<button class="c3ref" title="🎞 ใช้เป็นวิดีโออ้างอิง (V2V) ในโหมด Ref2VA">🎞</button>` : ""}${j.mode === "upscale" || j.mode === "cpp3d" ? "" : `<button class="reuse" title="♻ ดึง Prompt, Seed, Aspect และภาพอ้างอิงของงานนี้กลับมา">${img ? "♻ ดึงค่าเดิม" : "♻"}</button>`}</div></div>`;
   }).join("");
   $$("#histStrip .hcard").forEach((c) => {
     c.onclick = (e) => {
       if (e.target.closest(".reuse")) return reuseJob(c.dataset.id);
       if (e.target.closest(".hdel")) return RMB.askDelete?.({ job_id: c.dataset.id, name: c.dataset.name, url: c.dataset.url, img: !!c.dataset.img });
+      if (e.target.closest(".c3ref")) { const f = JSON.parse(c.dataset.f); return RMB.cpp3dToRef?.([f.subfolder, f.filename].filter(Boolean).join("/")); }
       if (e.target.closest(".upx")) { const f = JSON.parse(c.dataset.f); return RMB.openUpscale?.([[f.subfolder, f.filename].filter(Boolean).join("/")]); }
       showResult(JSON.parse(c.dataset.f));
     };

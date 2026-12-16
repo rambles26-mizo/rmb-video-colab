@@ -108,7 +108,7 @@ class HiddenHistory:
 
 
 # ======================================================================= ลบไฟล์ถาวร
-COMPANION_EXT = (".png", ".jpg", ".jpeg", ".webp", ".json")
+COMPANION_EXT = (".png", ".jpg", ".jpeg", ".webp", ".json", ".zip")
 
 
 def companions(output_dir: str, rel: str) -> list[str]:

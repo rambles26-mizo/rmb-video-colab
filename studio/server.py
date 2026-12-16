@@ -36,12 +36,13 @@ from cu_ledger import CULedger  # noqa: E402
 from elevenlabs import ElevenLabs, ElevenLabsError  # noqa: E402
 import naming  # noqa: E402
 import userdata  # noqa: E402
+from cpp3d import Cpp3D, LICENSE_NOTE as CPP3D_LICENSE  # noqa: E402
 
 STATIC = os.path.join(HERE, "static")
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".webp")
 VIDEO_EXT = (".mp4", ".mov", ".webm", ".mkv")
 AUDIO_EXT = (".wav", ".mp3", ".flac", ".m4a", ".ogg", ".aac")
-UI_VERSION = "2.5.0"
+UI_VERSION = "2.6.0"
 DEFAULT_WORK_DIR = "/content/drive/MyDrive/ComfyUI/RMB_Video_Source"
 
 
@@ -115,6 +116,7 @@ class Ctx:
         self._registry = None
         self._registry_at = 0
         self.gemini = Gemini((self.registry() or {}).get("gemini"))
+        self.cpp3d = Cpp3D(getattr(args, "cpp3d_dir", None), (self.registry() or {}).get("cpp3d"))   # 🧊 C++ 3D Scene
         self.eleven = ElevenLabs(self.work_dir)
         self.tunnel_url = os.environ.get("RMB_TUNNEL_URL")
         self.needs_restart = False
@@ -299,7 +301,8 @@ def ui_state(ctx: Ctx) -> dict:
             "favorites": sorted(ctx.favorites()), "ui_version": UI_VERSION,
             "guard": reg.get("guard", {}), "timing": ctx.stats.timing(), "chips": reg.get("prompt_chips", []),
             "work_dir": ctx.work_dir, "output_dir": ctx.output_dir, "ai": ctx.gemini.status(),
-            "webhook": notify.kind(notify.webhook_url()), "quota": reg.get("quota", {})}
+            "webhook": notify.kind(notify.webhook_url()), "quota": reg.get("quota", {}),
+            "cpp3d": ctx.cpp3d.status()}
 
 
 def system_status(ctx: Ctx) -> dict:
@@ -956,6 +959,79 @@ async def api_chips_restore(request):
     return _chips(ctx)
 
 
+# ----------------------------------------------------------------------- 🧊 C++ 3D Scene
+@routes.get("/api/cpp3d/status")
+async def api_cpp3d_status(request):
+    return J(await asyncio.to_thread(request.app["ctx"].cpp3d.status))
+
+
+@routes.get("/api/cpp3d/styles")
+async def api_cpp3d_styles(request):
+    eng, q = request.app["ctx"].cpp3d, request.query
+    if not eng.available:
+        return J({"items": [], "collections": [], "total": 0})
+    items = await asyncio.to_thread(eng.search, q.get("q", ""), min(200, int(q.get("limit", 60))), q.get("collection", ""))
+    cols = sorted({s["collection"] for s in eng.styles() if s["collection"]})
+    return J({"items": items, "collections": cols, "total": len(eng.styles())})
+
+
+@routes.get("/api/cpp3d/styles/{n}")
+async def api_cpp3d_style(request):
+    eng = request.app["ctx"].cpp3d
+    try:
+        d = eng.recipe(int(request.match_info["n"]))
+    except Exception:
+        return J({"error": "ไม่พบสไตล์"}, 404)
+    r = d.get("recipe") or {}
+    return J({"n": d["number"], "id": d["id"], "style": d.get("style"), "title": d.get("title"), "action": d.get("action"),
+              "mechanism": d.get("mechanism"), "transfer": d.get("transfer"), "risk": d.get("risk"), "poster": d.get("poster"),
+              "collection": d.get("collection"), "recipe": {k: r.get(k) for k in ("mood", "scale", "camera", "movement", "light",
+                                                                                  "tags", "form", "surface", "optics", "timing")},
+              "license": CPP3D_LICENSE})
+
+
+@routes.get("/api/cpp3d/still/{n}")
+async def api_cpp3d_still(request):
+    try:
+        p = request.app["ctx"].cpp3d.still(int(request.match_info["n"]))
+    except ValueError:
+        p = None
+    if not p:
+        return J({"error": "not found"}, 404)
+    return web.FileResponse(p, headers={"Cache-Control": "max-age=86400"})
+
+
+@routes.post("/api/render_cpp_3d")
+async def api_render_cpp_3d(request):
+    try:
+        job = request.app["ctx"].jobs.submit_cpp3d(await request.json())
+    except ValueError as e:
+        return J({"error": str(e)}, 400)
+    return J(request.app["ctx"].jobs.public(job["id"]))
+
+
+@routes.post("/api/cpp3d/to-ref")
+async def api_cpp3d_to_ref(request):
+    """ส่งคลิปจาก outputs/ ไปเป็นวิดีโออ้างอิง (refmods/cpp3d/) สำหรับโหมด V2V/Ref2VA ของ ComfyUI"""
+    ctx, b = request.app["ctx"], await request.json()
+    src = _safe(ctx.output_dir, str(b.get("file") or ""))
+    if not src or not src.lower().endswith(VIDEO_EXT):
+        return J({"error": "ไม่พบไฟล์วิดีโอใน outputs/"}, 404)
+    dst_dir = os.path.join(ctx.input_dir, "cpp3d")
+    os.makedirs(dst_dir, exist_ok=True)
+    name = os.path.basename(src)   # ชื่อใน outputs/ ไม่ซ้ำอยู่แล้ว ถ้าเคยส่งไปแล้วใช้ไฟล์เดิม
+    dst = os.path.join(dst_dir, name)
+    if not os.path.exists(dst):
+        await asyncio.to_thread(_copy_part, src, dst)
+    return J({"ok": True, "name": f"cpp3d/{name}", "media": ctx.ref_media()})
+
+
+def _copy_part(src, dst):
+    import shutil
+    shutil.copyfile(src, dst + ".part")
+    os.replace(dst + ".part", dst)
+
+
 # ----------------------------------------------------------------------- ✨ Upscale Video Only
 UPLOAD_SUB = "uploads"
 
@@ -1362,6 +1438,9 @@ async def on_startup(app):
     await ctx.comfy.start()
     ctx.jobs = JobManager(ctx)
     app["worker"] = asyncio.create_task(ctx.jobs.worker())
+    app["cpu_worker"] = asyncio.create_task(ctx.jobs.cpu_worker())
+    if ctx.cpp3d.available:
+        app["cpp3d_probe"] = asyncio.create_task(asyncio.to_thread(ctx.cpp3d.status))   # หาคอมไพเลอร์ล่วงหน้า
     app["proxy_session"] = ClientSession(timeout=ClientTimeout(total=None, sock_connect=10), auto_decompress=False)
     ctx.slog.add(f"RMB Video Studio v{UI_VERSION} เริ่มทำงาน · ComfyUI {ctx.args.comfy_url}")
 
@@ -1470,6 +1549,8 @@ def main(argv=None):
     ap.add_argument("--output-dir", default=None, help="output ของ ComfyUI (ค่าเริ่มต้น WORK_DIR/outputs)")
     ap.add_argument("--local-models-dir", default="/content/ComfyUI/models")
     ap.add_argument("--comfy-log", default="/content/comfyui.log")
+    ap.add_argument("--cpp3d-dir", default=os.environ.get("RMB_CPP3D_DIR", "/content/cpp-3d-styles"),
+                    help="sparse clone ของ petergpt/cpp-3d-styles (ขั้นที่ 2 ของ notebook)")
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=7860)
     args = ap.parse_args(argv)
