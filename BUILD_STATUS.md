@@ -2,29 +2,20 @@
 
 **สถานะ: 🟢 COMPLETED**
 
-งาน: ระบบตั้งชื่อไฟล์ผลลัพธ์อัตโนมัติตามความละเอียดจริง (Smart Output Naming) + โหมด ✨ อัพสเกลไฟล์วิดีโอที่มีอยู่ (Upscale Video Only) · Studio v2.4.0
+งาน: 📜 Live Log บนแถบด้านบน + 🗑 ลบการ์ดประวัติ 2 แบบ + ⌨ คีย์ลัด Prompt 2 บรรทัด เรียงตามความถี่ เพิ่ม/ลบพรีเซตได้ · Studio v2.5.0
 
-Commit ล่าสุดของฟีเจอร์: `b59fcba` (ก่อนหน้า: `b63fccc` v2.3.0)
+ก่อนหน้า: `16ec4d0` (v2.4.0 · Smart Output Naming + Upscale Video Only)
 
 | # | ส่วน | ไฟล์หลัก | สถานะ |
 |---|---|---|---|
-| 0 | ไฟล์สถานะงาน | `BUILD_STATUS.md` | ✅ เสร็จ |
-| 1 | Smart Output Naming (ffprobe → `_864x480`, `_UP-1080p_SeedVR2`, `_UP-1080p_FlashVSR1.1`, `_UP-2K_SeedVR2-FlashVSR1.1`, `_UP-4x_UltraSharp`) | `studio/naming.py`, `studio/jobs.py`, `config/models_registry.yaml` | ✅ เสร็จ |
-| 2 | Backend งาน Upscale Only (ไฟล์จาก outputs/ หรืออัปโหลด) + ล้าง VRAM ก่อน/หลังทุกขั้น | `studio/jobs.py`, `studio/server.py` | ✅ เสร็จ |
-| 3 | Frontend: ปุ่ม ✨ บน Recent Takes + หน้าต่าง Upscale Video Only (ลากไฟล์/เลือกจาก outputs, ความละเอียดต้นทาง → ปลายทาง, ชื่อไฟล์ที่จะได้) | `studio/static/index.html`, `upscale.js`, `app.js`, `style.css` | ✅ เสร็จ |
-| – | ทดสอบ + README | `tests/*`, `README.md` | ✅ เสร็จ |
+| 1 | ปุ่ม 📜 Live Log ข้าง Dashboard → หน้าต่าง log สด ComfyUI / Backend API / งานปัจจุบัน, เลื่อนตามอัตโนมัติ, Copy Log, Clear | `studio/static/livelog.js`, `studio/server.py` (StudioLog + middleware) | ✅ เสร็จ |
+| 2 | ✕ บนการ์ดประวัติ → ลบเฉพาะจากหน้าเว็บ (`hidden_history.json`) / ลบถาวรจาก Drive (.mp4 + ปก + .json) · `POST /api/history/delete` จำกัดใต้ outputs/ | `studio/userdata.py`, `studio/jobs.py`, `studio/server.py`, `studio/static/manage.js` | ✅ เสร็จ |
+| 3 | คีย์ลัด Prompt 31 ปุ่ม, แสดง 2 บรรทัด + `▾ ทั้งหมด`, เรียงตาม usageCount/lastUsed (`prompt_chips.json` + localStorage), `＋ พรีเซต`, ลบ/ซ่อน | `config/models_registry.yaml`, `studio/userdata.py`, `studio/static/manage.js` | ✅ เสร็จ |
+| – | ทดสอบ + README | `tests/test_server.py`, `README.md` | ✅ เสร็จ |
 
-## สรุป
-- ชื่อไฟล์เรนเดอร์: `{ชื่องาน}_{เวลา}[_sNN]_{W}x{H}.mp4` จากขนาดจริงด้วย ffprobe
-- ชื่อไฟล์อัพสเกล: `{ชื่อเดิม}_UP-{ระดับ}_{เครื่องมือ}.mp4` อัพสเกลซ้ำต่อ tag ใหม่ ไม่ต่อ tag ซ้ำ ไม่เขียนทับ (ชนชื่อได้ `_v2`, `_v3`) ไฟล์ต้นฉบับยังอยู่
-- ไฟล์รวม: `{ชื่องาน}_FULL_{W}x{H}.mp4` / `_FULL_UP-...`
-- Upscale Only: เข้าจากปุ่ม ✨ บนการ์ด Recent Takes หรือปุ่ม ✨ Upscale Video Only (อัปโหลดลง `outputs/uploads/`) · API `/api/upscale`, `/api/upscale/{sources,probe,upload}`
-- ไฟล์เดิมที่สร้างก่อน v2.4.0 คงชื่อเดิม เฉพาะไฟล์ใหม่ที่ใช้ระบบชื่อใหม่
-
-## ผลทดสอบ (CPU, ComfyUI จริง + โมเดลจำลอง)
-- `tests/test_server.py` ALL OK (103) · `tests/test_naming.py` ALL OK (16) · `tests/test_cu_ledger.py` ALL OK (14) · `tests/test_workflows.py` ALL OK
-- Playwright: หน้า Studio ไม่มี JS error, ทดสอบหน้าต่าง Upscale บนจอเดสก์ท็อปและมือถือ
-- ยังไม่ได้ทดสอบ: GPU L4 จริง และ node FlashVSR (1038lab) จริง
+## ผลทดสอบ
+- `tests/test_server.py` ALL OK (138) · `tests/test_naming.py` ALL OK (16) · `tests/test_cu_ledger.py` ALL OK (14) · `tests/test_workflows.py` ALL OK
+- Playwright (เดสก์ท็อป 1440 + มือถือ 390): ไม่มี JS error, คีย์ลัดอยู่ใน 2 บรรทัด, เรียงตามที่กดบ่อยหลังรีโหลด, ซ่อน/ลบการ์ดแล้วไม่กลับมา
 
 ## วิธีอัปเดตใน Colab
-รันขั้นที่ 2 (git pull) หรือกด ⟳ Sync ใน Studio แล้วกด ⚠ รีสตาร์ท
+หลัง merge: รันขั้นที่ 2 (git pull) หรือกด ⟳ Sync ใน Studio แล้วกด ⚠ รีสตาร์ท

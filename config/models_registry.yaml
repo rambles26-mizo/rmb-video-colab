@@ -675,6 +675,25 @@ prompt_chips:
   - {label: "Clear Thai Dialogue", text: "speaks clearly in Thai:"}
   - {label: "Ambient Sound", text: "natural ambient sound"}
   - {label: "No Music", text: "no background music"}
+  - {label: "Zoom Out", text: "slow pull-back zoom out"}
+  - {label: "Orbit / 360 Shot", text: "smooth 360-degree orbit around the subject"}
+  - {label: "Dolly In", text: "slow dolly-in toward the subject"}
+  - {label: "Crane / Drone Shot", text: "sweeping crane drone shot from above"}
+  - {label: "Tilt Up", text: "camera tilts up slowly"}
+  - {label: "Tilt Down", text: "camera tilts down slowly"}
+  - {label: "Static Camera", text: "static locked-off camera"}
+  - {label: "Medium Shot", text: "medium shot"}
+  - {label: "Over-the-Shoulder", text: "over-the-shoulder shot"}
+  - {label: "POV Shot", text: "first-person POV shot"}
+  - {label: "High Angle", text: "high-angle shot looking down"}
+  - {label: "Dutch Angle", text: "tilted dutch angle"}
+  - {label: "Macro Close-up", text: "extreme macro close-up with fine detail"}
+  - {label: "Cinematic Lighting", text: "cinematic lighting with soft contrast"}
+  - {label: "Rim Light", text: "strong rim light outlining the subject"}
+  - {label: "Neon Cyberpunk", text: "neon cyberpunk lighting, magenta and cyan glow"}
+  - {label: "Dramatic Shadows", text: "dramatic hard shadows, low-key lighting"}
+  - {label: "Slow Motion", text: "slow motion"}
+  - {label: "Shallow Depth of Field", text: "shallow depth of field, creamy bokeh background"}
 
 gemini:
   model: gemini-3.8-flash        # ตระกูล Flash: เร็ว รองรับภาพ เปลี่ยนเป็นรุ่นใหม่กว่าได้ที่นี่
