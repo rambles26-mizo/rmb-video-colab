@@ -211,7 +211,7 @@
     });
   }
 
-  function render() { if (!$("#shots")) return; decorate(); timeline(); syncTakes(); RMB.storyTabsPaint?.(); RMB.shotEditorPaint?.(); }
+  function render() { if (!$("#shots")) return; decorate(); timeline(); syncTakes(); RMB.storyTabsPaint?.(); RMB.shotEditorPaint?.(); RMB.miniTimelinePaint?.(); }
   // v2.12: ให้แท็บย่อย (storytabs.js) อ่านฉาก / สถานะ / Take ปัจจุบันได้โดยไม่ต้องคำนวณซ้ำ
   RMB.storyInfo = { scenes, status, cur, url: ourl };
 
@@ -325,7 +325,8 @@
     const files = shots().filter((s) => cur(s)).map((s) => cur(s).up || cur(s).file);
     const skipped = shots().filter((s) => !cur(s) && s.prompt.trim()).length;
     if (files.length < 2) return toast("ต้องมีอย่างน้อย 2 ช็อตที่มีวิดีโอแล้ว");
-    const r = await api("api/story/concat", { files, name: S.jobName || "story" });
+    const trims = RMB.storyTrims?.();   // v2.15 Mini-Timeline: ส่งเฉพาะเมื่อมี Trim (ไม่มี = คำขอเหมือนเดิม)
+    const r = await api("api/story/concat", trims ? { files, name: S.jobName || "story", trims } : { files, name: S.jobName || "story" });
     const parts = r.file.split("/"), filename = parts.pop();
     RMB.showResult({ filename, subfolder: parts.join("/") });
     RMB.galleryDirty?.();

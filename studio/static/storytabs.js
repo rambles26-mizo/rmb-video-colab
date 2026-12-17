@@ -31,7 +31,7 @@
       b.classList.toggle("on", on); b.setAttribute("aria-selected", String(on));
     });
     if (k === "chars") loadChars();
-    if (k !== "timeline") stopPrev();
+    if (k !== "timeline") stopPrev(); else setTimeout(() => RMB.miniTimelinePaint?.(), 0);
     paint();
     if (!quiet && document.body.dataset.view === "story") window.scrollTo(0, 0);
   }

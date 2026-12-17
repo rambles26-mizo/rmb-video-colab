@@ -39,6 +39,11 @@
 | 6 | คู่มือหน้าเว็บ |
 | 7 | ปิดทุกอย่างและซิงก์ Drive |
 
+## v2.15: Mini-Timeline
+- แท็บ ⏱ Timeline มี **4 แทร็ก**: Video / Voice / BGM / Subtitle (Voice, BGM, Subtitle แสดงสิ่งที่ Prompt อ้างถึง อ่านอย่างเดียว)
+- **ลากคลิป** เพื่อเรียงลำดับช็อต · คลิกคลิปเพื่อ **Trim In / Out** แล้ว 🎬 รวมเป็น 1 MP4 จะตัดตามช่วงที่เลือก (ไฟล์ต้นฉบับไม่ถูกแก้)
+- `/api/story/concat` รับ `trims` แบบไม่บังคับ ไม่ส่ง = ผลเหมือนเดิม
+
 ## v2.14: Character Sheet
 - แท็บ 👤 ตัวละคร → ปุ่ม **📋 Sheet**: ภาพโปรไฟล์ + **Front / Back / Side / Face** + Sheet (แผ่นรวม) ต่อตัวละคร
 - ภาพมุมหาให้อัตโนมัติจากชื่อไฟล์ใน `refmods/` เช่น `from_image/alice_front.png`, `alice_back.png` (ให้ rmb-image-colab ส่งชื่อแบบนี้เข้า `refmods/from_image/`) · เลือกเอง / ⬆ อัปโหลด / ＋ ใส่ในช็อต ต่อมุม
