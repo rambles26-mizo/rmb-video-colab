@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import struct
 import time
 import uuid
@@ -12,6 +13,11 @@ import aiohttp
 
 class ComfyError(RuntimeError):
     pass
+
+
+FREE_MIN_RATIO = float(os.environ.get("RMB_VRAM_FREE_MIN_RATIO", "0.6") or 0.6)   # L4 24GB → ต้องว่าง ≥ ~13.5 GB
+FREE_VERIFY_S = 15.0       # ComfyUI ล้างโมเดล + gc ใน prompt worker ภายใน ~10 วินาที
+FREE_POLL_S = 1.0
 
 
 class ComfyClient:
@@ -29,6 +35,7 @@ class ComfyClient:
         self._step_times: list[float] = []
         self._tasks: list[asyncio.Task] = []
         self.preview = {"seq": 0, "data": None, "mime": "image/jpeg", "at": 0.0, "prompt_id": None}
+        self.last_free: dict | None = None         # ผลล้าง VRAM ครั้งล่าสุด (free())
 
     @staticmethod
     def _empty_render():
@@ -136,12 +143,59 @@ class ComfyClient:
         items = (q.get("queue_running") or []) + (q.get("queue_pending") or [])
         return any(len(it) > 1 and it[1] == pid for it in items)
 
-    async def free(self):
-        """ล้างโมเดลออกจาก VRAM/RAM (เรียกระหว่างเปลี่ยนจากโมเดลหลักไปอัพสเกล)"""
+    async def vram(self) -> dict | None:
+        """VRAM ของ GPU ตัวแรกจาก /system_stats ของ ComfyUI (GB) คืน None ถ้าอ่านไม่ได้ (ComfyUI เก่า / ไม่มี GPU / ไม่ตอบ)
+        vram_free ของ ComfyUI = หน่วยความจำว่างของการ์ด + ส่วนที่ PyTorch จองไว้แต่ไม่ได้ใช้"""
+        try:
+            st = await self.get("/system_stats", timeout=5)
+            dev = next(d for d in (st or {}).get("devices") or [] if d.get("vram_total"))
+            gb = 1024 ** 3
+            return {"free_gb": round(float(dev.get("vram_free") or 0) / gb, 2),
+                    "total_gb": round(float(dev["vram_total"]) / gb, 2), "device": dev.get("name")}
+        except Exception:
+            return None
+
+    async def free(self, verify: bool = False, min_free_ratio: float | None = None,
+                   wait_s: float | None = None) -> dict:
+        """ล้างโมเดลออกจาก VRAM/RAM แล้วคืนผลจริง (ไม่โยน exception: งาน Manual เรียกได้เหมือนเดิม)
+        verify=False (ค่าเริ่มต้น ใช้กับโหมด Manual): แค่ส่งคำสั่ง ok = ComfyUI รับคำสั่ง ไม่รอเช็ก VRAM
+        verify=True (AutoFlow): เช็ก /system_stats ซ้ำจนว่างพอก่อนรายงาน vram_freed ให้ Broker
+
+        {"ok": bool, "error": str | None, "verified": bool, "free_gb": float | None, "total_gb": float | None}
+        ok = ComfyUI รับคำสั่ง /free และ (ถ้าอ่าน /system_stats ได้) VRAM ว่างกลับมา ≥ min_free_ratio ของการ์ดภายใน wait_s วินาที
+        ComfyUI ล้างโมเดลใน thread ของคิวหลังรับคำสั่ง จึงต้องรอเช็กซ้ำสั้น ๆ  ถ้าอ่าน VRAM ไม่ได้เลย verified = False
+        (ถือว่าสำเร็จตามที่ ComfyUI รับคำสั่ง เพื่อไม่ให้ ComfyUI รุ่นที่ไม่มี /system_stats ทำงานล้มทุกช็อต)"""
+        res = {"ok": False, "error": None, "verified": False, "free_gb": None, "total_gb": None}
+        min_free_ratio = FREE_MIN_RATIO if min_free_ratio is None else min_free_ratio
+        wait_s = FREE_VERIFY_S if wait_s is None else wait_s
         try:
             await self.post("/free", {"unload_models": True, "free_memory": True}, timeout=30)
-        except Exception:
-            pass
+        except Exception as e:  # noqa: BLE001
+            res["error"] = f"ComfyUI ไม่รับคำสั่ง /free: {type(e).__name__}: {str(e)[:200]}"
+            self.last_free = res
+            return res
+        if not verify:
+            res["ok"] = True
+            self.last_free = res
+            return res
+        end = time.time() + wait_s
+        while True:
+            v = await self.vram()
+            if v:
+                res.update(free_gb=v["free_gb"], total_gb=v["total_gb"], verified=True)
+                if v["total_gb"] <= 0 or v["free_gb"] >= v["total_gb"] * min_free_ratio:
+                    res["ok"] = True
+                    break
+            elif not res["verified"]:
+                res["ok"] = True          # อ่าน VRAM ไม่ได้: เชื่อผลของคำสั่ง /free (verified = False)
+                break
+            if time.time() >= end:
+                res["error"] = (f"VRAM ยังว่างแค่ {res['free_gb']:.1f}/{res['total_gb']:.1f} GB หลังล้าง "
+                                f"(ต้องการ ≥ {min_free_ratio:.0%})")
+                break
+            await asyncio.sleep(FREE_POLL_S)
+        self.last_free = res
+        return res
 
     async def _history(self, pid: str):
         try:

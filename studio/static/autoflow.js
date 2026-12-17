@@ -6,6 +6,7 @@
   if (!pill) return;
   const TH = { off: "ปิด", starting: "กำลังเริ่ม", idle: "ว่าง รอคิว", busy: "กำลังทำงาน", manual: "พักให้ Manual",
     not_configured: "ยังไม่ตั้ง Broker", unassigning: "กำลังปิดเครื่อง", unassigned: "ปิดเครื่องแล้ว" };
+  const ACT = { cpp3d: "🧊 C++ 3D", storyboard: "แก้ Storyboard", ui: "ใช้งานหน้า Studio" };
   let st = null;
   function render() {
     if (!st) return;
@@ -18,6 +19,9 @@
     pill.title = `AutoFlow ${st.worker_id || ""}\nสถานะ: ${TH[st.state] || st.state}` +
       `\nเสียงช็อตร้อง/พูด: ${st.audio_mode} · Auto-Unassign: ${st.auto_unassign ? "เปิด" : "ปิด"}` +
       `\nเรนเดอร์ ${st.stats.shots_rendered} · ข้าม (hash ตรง) ${st.stats.shots_skipped} · อัพสเกล ${st.stats.shots_upscaled} · ล้ม ${st.stats.shots_failed}` +
+      (st.user_activity ? `\nกิจกรรม Manual ล่าสุด: ${ACT[st.user_activity.source] || st.user_activity.source} ${Math.floor(st.user_activity.ago_s / 60)} นาทีที่แล้ว (ไม่นับเป็นเวลาว่าง)` : "") +
+      (st.last_free ? `\nล้าง VRAM ล่าสุด: ${st.last_free.ok ? "✅" : "⚠️ " + (st.last_free.error || "ไม่ผ่าน")}` +
+        (st.last_free.free_gb != null ? ` · ว่าง ${st.last_free.free_gb}/${st.last_free.total_gb} GB` : "") : "") +
       (st.outbox ? `\nBroker ล่ม: เขียน events ไว้ ${st.outbox} ไฟล์` : "") +
       (st.log && st.log.length ? "\n\n" + st.log.slice(-6).join("\n") : "") + "\n\nคลิกเพื่อเปิด/ปิด";
   }

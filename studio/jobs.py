@@ -545,8 +545,11 @@ class JobManager:
             self.save()
             # ⚡ Draft Mode ของ Storyboard: ล้าง VRAM หลังจบทุกช็อต (กติกา L4 24GB) โหมดปกติไม่เปลี่ยนพฤติกรรม
             if req.get("free_vram_each_shot") and mode != "image":
-                await self.ctx.comfy.free()
-                self._log(job, f"{label}: 🧹 ล้าง VRAM หลังจบช็อตแล้ว")
+                fr = await self.ctx.comfy.free()
+                if not isinstance(fr, dict) or fr.get("ok"):
+                    self._log(job, f"{label}: 🧹 ล้าง VRAM หลังจบช็อตแล้ว")
+                else:   # เดิมกลืน error แล้วเขียนว่าล้างแล้วเสมอ
+                    self._log(job, f"{label}: ⚠️ ล้าง VRAM ไม่ผ่าน ({fr.get('error')}) ช็อตถัดไปอาจ VRAM ไม่พอ")
 
         # อัพสเกลทีหลังทุกช็อต ทีละรอบ (stage): ล้าง VRAM ก่อนทุกรอบ แล้วโหลดโมเดลอัพสเกลรอบนั้นครั้งเดียวใช้กับทุกช็อต
         # เช่น อัพสเกล 2 ต่อ: H3 → free → SeedVR2 ทุกช็อต → free → FlashVSR ทุกช็อต (ลดโอกาส OOM บน L4 24GB)
