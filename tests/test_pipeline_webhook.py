@@ -91,7 +91,7 @@ def data(m, **kw):
 
 async def unit(base, n8n):
     logs = []
-    wh = pw.PipelineWebhook(timeout_s=0.3, retries=2, backoff_s=0.01, secret="", log_fn=logs.append)
+    wh = pw.PipelineWebhook(timeout_s=0.3, retries=2, backoff_s=0.01, secret="", token="", log_fn=logs.append)
     m = manifest(base)
 
     # ---------------------------------------------------------------- local_auto / ปิด
@@ -191,6 +191,19 @@ async def unit(base, n8n):
     ok(pw.PipelineWebhook().secret == "envsecret", "อ่าน secret จาก env")
     os.environ.pop("RMB_PIPELINE_WEBHOOK_SECRET")
     await sw.close()
+
+    # ---------------------------------------------------------------- X-RMB-Token จาก Colab Secret (ชนะค่าใน manifest)
+    n8n.hits.clear()
+    mt = manifest(base)
+    mt["webhooks"]["headers"]["x-rmb-token"] = "from-drive"
+    tw = pw.PipelineWebhook(token="from-secret", secret="", backoff_s=0.01)
+    tw.on_event("pipeline_done", data(mt), mt)
+    await tw.drain()
+    ok(n8n.hits[0]["headers"].get("X-RMB-Token") == "from-secret", "RMB_PIPELINE_WEBHOOK_TOKEN → X-RMB-Token (ชนะค่าใน manifest)")
+    os.environ["RMB_PIPELINE_WEBHOOK_TOKEN"] = " envtok "
+    ok(pw.PipelineWebhook().token == "envtok", "อ่าน token จาก env")
+    os.environ.pop("RMB_PIPELINE_WEBHOOK_TOKEN")
+    await tw.close()
 
     # ---------------------------------------------------------------- manifest เสีย ไม่ทำให้พัง
     wh.on_event("step_done", {}, {"mode": "cross_colab", "webhooks": {"enabled": True, "on_step_done": 5}})

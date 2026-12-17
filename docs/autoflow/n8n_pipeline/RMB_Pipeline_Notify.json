@@ -1,0 +1,119 @@
+{
+  "name": "RMB_Pipeline_Notify",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "rmb-pipeline",
+        "authentication": "headerAuth",
+        "responseMode": "onReceived",
+        "options": {
+          "rawBody": true
+        }
+      },
+      "id": "45d1f333-a83a-484b-aca1-03bba573104c",
+      "name": "Webhook_RMB_Pipeline",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "bba607e7-f795-4808-a1cd-963ce31e5327",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_RMB_Pipeline_Token",
+          "name": "RMB_Pipeline_Token"
+        }
+      },
+      "notes": "Header Auth: X-RMB-Token (ค่าเดียวกับ Colab Secret RMB_PIPELINE_WEBHOOK_TOKEN)"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// สร้างโดย docs/autoflow/n8n_pipeline/build.js จาก src/build_line_message.js\n// Build_LINE_Message · รับ webhook จาก studio/pipeline_webhook.py แล้วประกอบ LINE Push (Flex, Dark Slate)\n// ฝังอยู่ใน Code node ของ RMB_Pipeline_Notify.json (แก้ไฟล์นี้แล้วรัน node build.js ใหม่)\n//\n// ⚙ ตั้งค่า: env ของ n8n (self-hosted) ชนะค่าคงที่ด้านล่าง · n8n Cloud อ่าน env ใน Code node ไม่ได้ → แก้ค่าคงที่แทน\n//   RMB_LINE_DEFAULT_TO              LINE User ID ผู้รับ (ขึ้นต้นด้วย U ตามด้วย hex 32 ตัว) · ชื่อเดียวกับ workflow AutoFlow เดิม\n//   RMB_PIPELINE_STEP_PUSH           milestones (ค่าเริ่มต้น) | all | off · ควบคุมจำนวนข้อความ on_step_done (โควตา LINE ฟรี 300/เดือน)\n//   RMB_PIPELINE_WEBHOOK_SECRET      (ไม่บังคับ) ตรวจ X-RMB-Signature · self-hosted ต้องตั้ง NODE_FUNCTION_ALLOW_BUILTIN=crypto\n// LINE_CHANNEL_ACCESS_TOKEN และ X-RMB-Token ไม่อยู่ในโค้ดนี้: ใส่ใน n8n Credentials (ดู README.md)\nconst LINE_USER_ID = 'REPLACE_WITH_LINE_USER_ID';\nconst STEP_PUSH = 'milestones';\nconst WEBHOOK_SECRET = '';\n\nconst env = (k, d) => { try { const v = $env[k]; return v === undefined || v === null || v === '' ? d : String(v); } catch (e) { return d; } };\nconst TO = env('RMB_LINE_DEFAULT_TO', LINE_USER_ID);\nconst POLICY = env('RMB_PIPELINE_STEP_PUSH', STEP_PUSH);\nconst SECRET = env('RMB_PIPELINE_WEBHOOK_SECRET', WEBHOOK_SECRET);\n\nconst item = $input.first().json;\nconst headers = Object.fromEntries(Object.entries(item.headers || {}).map(([k, v]) => [String(k).toLowerCase(), String(v)]));\nconst body = (item.body && typeof item.body === 'object') ? item.body : item;\n\nif (!/^U[0-9a-f]{32}$/.test(TO)) throw new Error('ยังไม่ได้ตั้ง LINE User ID: แก้ LINE_USER_ID ใน Code node หรือ env RMB_LINE_DEFAULT_TO');\nconst EVENTS = ['step_done', 'awaiting_approval', 'pipeline_done', 'error'];\nif (!EVENTS.includes(body.event)) throw new Error('event ไม่รู้จัก: ' + body.event);\nif (!/^[A-Za-z0-9][A-Za-z0-9_\\-]{2,63}$/.test(String(body.pipeline_id || ''))) throw new Error('pipeline_id ไม่ถูกต้อง');\n\n// ---- ลายเซ็น (ไม่บังคับ): HMAC-SHA256(secret, ts + \".\" + body) แบบ verifyNuc ----\nif (SECRET) {\n  const crypto = require('crypto');\n  const ts = headers['x-rmb-timestamp'] || '';\n  const sig = headers['x-rmb-signature'] || '';\n  if (!/^[0-9]+$/.test(ts) || Math.abs(Date.now() / 1000 - Number(ts)) > 300) throw new Error('X-RMB-Timestamp หมดอายุ / ไม่มี');\n  // ไบต์จริงจาก Webhook (options.rawBody) เหมือน workflow AutoFlow เดิม · ไม่มี → JSON แบบกระชับ (ตรงกับ Python เมื่อไม่มีทศนิยม)\n  let raw;\n  try { raw = await this.helpers.getBinaryDataBuffer(0, 'data'); } catch (e) { raw = Buffer.from(JSON.stringify(body)); }\n  const exp = crypto.createHmac('sha256', SECRET).update(Buffer.concat([Buffer.from(ts + '.'), raw])).digest('hex');\n  if (sig.length !== exp.length || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(exp))) throw new Error('X-RMB-Signature ไม่ตรง');\n}\n\n// ---- กันซ้ำ: Colab ลองส่งซ้ำด้วย key เดิม → ไม่ push ซ้ำ (เก็บ 300 key ล่าสุดใน static data ของ workflow) ----\nconst key = headers['x-rmb-idempotency-key'] || String(body.event_id || '');\nconst store = $getWorkflowStaticData('global');\nstore.seen = Array.isArray(store.seen) ? store.seen : [];\nif (key && store.seen.includes(key)) return [];\nif (key) { store.seen.push(key); if (store.seen.length > 300) store.seen.splice(0, store.seen.length - 300); }\n\n// ---- นโยบายจำนวนข้อความของ on_step_done ----\n// milestones = แจ้งเฉพาะ อัปสเกลรวดเสร็จ, รวม MP4 เสร็จ, ตัวร่างช็อตไหนล้ม (ข้ามตรวจไฟล์ + ตัวร่างรายช็อตที่ผ่าน)\nif (body.event === 'step_done') {\n  if (POLICY === 'off') return [];\n  if (POLICY !== 'all' && !(['upscale', 'concat'].includes(body.step) || body.ok === false)) return [];\n}\n\n// ---- ข้อความ ----\nconst clip = (s, n) => { s = String(s ?? '').trim() || '-'; return s.length > n ? s.slice(0, n - 1) + '…' : s; };\nconst STATUS_TH = { queued: 'รอเริ่ม', importing: 'ตรวจไฟล์อ้างอิง', drafting: 'วาดตัวร่าง', awaiting_approval: 'รออนุมัติ',\n  upscaling: 'อัปสเกลรวด', concatenating: 'รวม MP4', done: 'เสร็จแล้ว', failed: 'ล้มเหลว', cancelled: 'หยุดแล้ว' };\nconst STEP_TH = { import_refs: 'ตรวจไฟล์อ้างอิงครบ', draft: 'ตัวร่าง', upscale: 'อัปสเกลรวด', concat: 'รวม MP4', cancel: 'ยกเลิก', pipeline: 'pipeline' };\nconst p = body.progress || {};\nconst st = p.states || {};\nconst total = Number(p.total || 0);\nconst done = Number(st.upscaled || 0);\n\nlet color, label, headline, lines = [];\nif (body.event === 'pipeline_done') {\n  color = '#10B981'; label = '🎬 Final MP4 เสร็จแล้ว';\n  headline = clip(body.title, 120);\n  lines.push(['ไฟล์', 'outputs/' + clip(body.final_path, 200)]);\n} else if (body.event === 'error') {\n  color = '#EF4444'; label = '⚠️ Pipeline มีปัญหา';\n  headline = clip(body.error, 300);\n  lines.push(['ขั้น', STEP_TH[body.step] || clip(body.step, 40)]);\n  if (Array.isArray(body.failed) && body.failed.length) lines.push(['ช็อตที่ล้ม', clip(body.failed.join(', '), 200)]);\n  lines.push(['ทำต่อ', 'เปิด Studio > ▶ Automate Flow แล้วกด ▶ Run (ทำต่อจาก checkpoint)']);\n} else if (body.event === 'awaiting_approval') {\n  color = '#F59E0B'; label = '🕑 ตัวร่างครบ รออนุมัติ';\n  headline = clip(body.title, 120);\n  lines.push(['รออนุมัติ', clip((body.shots || []).join(', ') || String(st.draft_done || 0) + ' ช็อต', 200)]);\n  lines.push(['ทำต่อ', 'เปิด Studio > ▶ Automate Flow แล้วกด ✅ อนุมัติทั้งหมด']);\n} else {\n  color = '#38BDF8'; label = '✅ ' + (STEP_TH[body.step] || clip(body.step, 40));\n  headline = clip(body.title, 120);\n  if (body.shot_id) lines.push(['ช็อต', clip(body.shot_id, 40) + (body.ok === false ? ' ❌' : ' ✓')]);\n  if (body.ok === false) lines.push(['สาเหตุ', clip(body.error, 300)]);\n  if (body.final_path) lines.push(['ไฟล์', 'outputs/' + clip(body.final_path, 200)]);\n}\nlines.unshift(['สถานะ', (STATUS_TH[body.status] || clip(body.status, 30)) + ' · ' + (body.mode || '-')]);\nlines.unshift(['ID', clip(body.pipeline_id, 64)]);\n\nconst row = ([k, v]) => ({ type: 'box', layout: 'baseline', spacing: 'sm', contents: [\n  { type: 'text', text: k, size: 'xs', color: '#64748B', flex: 2 },\n  { type: 'text', text: clip(v, 300), size: 'xs', color: '#E2E8F0', flex: 5, wrap: true }] });\nconst pct = total ? Math.round((100 * done) / total) : 0;\nconst bar = { type: 'box', layout: 'vertical', spacing: 'xs', contents: [\n  { type: 'text', text: `ความคืบหน้า ${done}/${total || '-'} ช็อต · รออนุมัติ ${st.draft_done || 0} · ล้ม ${st.failed || 0}`, size: 'xxs', color: '#94A3B8' },\n  { type: 'box', layout: 'horizontal', height: '6px', backgroundColor: '#334155', cornerRadius: '3px',\n    contents: [{ type: 'box', layout: 'vertical', width: `${Math.max(pct, 1)}%`, backgroundColor: color, cornerRadius: '3px', contents: [{ type: 'filler' }] }] }] };\n\nconst bubble = {\n  type: 'bubble', size: 'mega',\n  styles: { header: { backgroundColor: '#1E293B' }, body: { backgroundColor: '#0F172A' } },\n  header: { type: 'box', layout: 'vertical', paddingAll: '16px', spacing: 'xs', contents: [\n    { type: 'text', text: 'RMB AutoFlow · Automate Flow', size: 'xxs', color: '#94A3B8', weight: 'bold' },\n    { type: 'text', text: label, size: 'sm', color, weight: 'bold' }] },\n  body: { type: 'box', layout: 'vertical', paddingAll: '16px', spacing: 'md', contents: [\n    { type: 'text', text: headline, size: body.event === 'error' ? 'sm' : 'lg', color: '#F8FAFC', weight: 'bold', wrap: true },\n    ...lines.map(row), { type: 'separator', color: '#334155' }, bar] }\n};\n\n// X-Line-Retry-Key: ต้องเป็น UUID → แปลงจาก event_id (hex 32) ให้ส่งซ้ำแล้ว LINE ไม่ push ซ้ำ (ตอบ 409)\nconst hex = String(body.event_id || '').toLowerCase();\nconst retryKey = /^[0-9a-f]{32}$/.test(hex) ? `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}` : '';\n\nreturn [{ json: { retryKey, payload: { to: TO, messages: [{ type: 'flex', altText: clip(`${label} · ${body.title || body.pipeline_id}`, 400), contents: bubble }] } } }];\n"
+      },
+      "id": "eaa10de0-6e31-49f0-a3ae-dcaef7424860",
+      "name": "Build_LINE_Message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        0
+      ],
+      "notes": "ตั้ง LINE_USER_ID ที่ต้นโค้ด (หรือ env RMB_LINE_DEFAULT_TO) · คืนค่าว่าง = ไม่ต้องแจ้ง (กันซ้ำ / นโยบาย milestones)"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.line.me/v2/bot/message/push",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Line-Retry-Key",
+              "value": "={{ $json.retryKey }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.payload) }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "565f95c3-5045-4c98-a082-45c532948ecf",
+      "name": "Push_LINE_Pipeline",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        520,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_LINE_MIZO_Flow_Auth",
+          "name": "LINE_MIZO_Flow_Auth"
+        }
+      },
+      "notes": "Header Auth: Authorization = Bearer <LINE_CHANNEL_ACCESS_TOKEN> · X-Line-Retry-Key กัน push ซ้ำ"
+    }
+  ],
+  "connections": {
+    "Webhook_RMB_Pipeline": {
+      "main": [
+        [
+          {
+            "node": "Build_LINE_Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build_LINE_Message": {
+      "main": [
+        [
+          {
+            "node": "Push_LINE_Pipeline",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "tags": []
+}

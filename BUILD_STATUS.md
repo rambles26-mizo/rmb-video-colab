@@ -44,7 +44,7 @@ Branch: `feat/rmb-autoflow` · merge `main` (Studio v2.5 Live Log/ลบกา�
 | 33 | **Automate Flow PR A · `job_manifest.json` (ไฟล์ใหม่)**: schema 1.0 (mode `local_auto` / `cross_colab`, options, assets `refmods/from_image/` / `from_music/`, shots, webhooks, output, checkpoints) + ตรวจ + บันทึก atomic ใต้ไฟล์ล็อก + สถานะรายช็อต + Resume | `studio/pipeline_manifest.py`, `tests/test_pipeline_manifest.py` | ✅ เสร็จ (PR #19) |
 | 34 | **Automate Flow PR B · ตัวคุมลำดับ + `/api/pipeline/*`**: Import Ref → Render Draft (1 ช็อต/งาน, Draft Mode) → อนุมัติ (`auto_approve`) → Batch Upscale → Concat MP4 (+ ผสมเพลง) ผ่าน API เดิมทาง HTTP, Resume / ลองใหม่เฉพาะช็อตที่ล้ม / ยกเลิก | `studio/pipeline_runner.py`, `studio/server.py` (`/api/pipeline/*`), `tests/test_pipeline_runner.py` | ✅ เสร็จ (PR #20) |
 | 35 | **Automate Flow PR C · หน้าเว็บ (Studio v2.17.0)**: แท็บ ▶ Automate Flow ใน ✨ เครื่องมือเสริม: รายการ pipeline บน Drive, เลือกไฟล์ manifest, สลับโหมด, `auto_approve`, ▶ Run Full Pipeline, แถบความคืบหน้ารายช็อต, ✅/🔄 รายช็อต + อนุมัติทั้งหมด, ⏹ หยุด, เปิด Final MP4 | `studio/static/pipeline.js`, `index.html`, `tabs.js`, `style.css`, `server.py` (`/options`), `tests/test_pipeline_ui.py` + `pipeline_ui.spec.js` | ✅ เสร็จ (PR #21) |
-| 36 | **Automate Flow PR D · webhook n8n / LINE OA**: `on_event` → JSON ไป `on_step_done` / `on_pipeline_done` / `on_error` เฉพาะ cross_colab, non-blocking (คิวเดียวเรียงลำดับ), timeout + retry 2 ครั้ง, idempotency key, HMAC ไม่บังคับ, ล้ม = log เตือน ไม่หยุด pipeline | `studio/pipeline_webhook.py`, `studio/server.py` (ผูก webhook), `tests/test_pipeline_webhook.py` | 🟡 รอรีวิว |
+| 36 | **Automate Flow PR D · webhook n8n / LINE OA**: `on_event` → JSON ไป `on_step_done` / `on_pipeline_done` / `on_error` เฉพาะ cross_colab, non-blocking (คิวเดียวเรียงลำดับ), timeout + retry 2 ครั้ง, idempotency key, HMAC ไม่บังคับ, ล้ม = log เตือน ไม่หยุด pipeline | `studio/pipeline_webhook.py`, `studio/server.py` (ผูก webhook), `rmb_video_studio.ipynb` (ส่ง Secret 2 ตัว), `tests/test_pipeline_webhook.py`, `docs/autoflow/n8n_pipeline/` | 🟡 รอรีวิว |
 
 ## Automate Flow · PR D (รอบนี้ · `pipeline_webhook.py` · แจ้ง n8n / LINE OA)
 `server._pipelines()` ผูก `PipelineWebhook.on_event` เข้ากับ PipelineRunner ให้เอง (ยังลง 📜 Live Log เหมือนเดิม)
@@ -59,11 +59,22 @@ Branch: `feat/rmb-autoflow` · merge `main` (Studio v2.5 Live Log/ลบกา�
 | timeout / retry | ครั้งละ 10 วิ · ลองซ้ำ 2 ครั้ง (หน่วง 1 → 2 วิ) เมื่อเครือข่ายล่ม / timeout / 408 / 425 / 429 / 5xx · 4xx อื่นไม่ลองซ้ำ |
 | ล้มเหลว | log เตือน + 📜 Live Log "⚠️ webhook … ส่งไม่สำเร็จ … pipeline ทำงานต่อ" · ไม่ raise ไม่หยุด pipeline |
 
+| X-RMB-Token | Colab Secret `RMB_PIPELINE_WEBHOOK_TOKEN` → header `X-RMB-Token` (ชนะค่าใน manifest จึงไม่ต้องเก็บ token บน Drive) · notebook ขั้นเปิด Studio ส่ง `RMB_PIPELINE_WEBHOOK_TOKEN` / `RMB_PIPELINE_WEBHOOK_SECRET` ให้ Studio (เพิ่มในรายการ Secrets เดิม) |
+
+### n8n + LINE OA (`docs/autoflow/n8n_pipeline/`)
+| ไฟล์ | ทำอะไร |
+|---|---|
+| `RMB_Pipeline_Notify.json` | workflow import ได้ทันที: Webhook `POST /webhook/rmb-pipeline` (Header Auth `X-RMB-Token`, rawBody) → Code `Build_LINE_Message` → HTTP push `api.line.me/v2/bot/message/push` (credential `LINE_MIZO_Flow_Auth` เดิม, `X-Line-Retry-Key`, retry 3) |
+| `src/build_line_message.js` + `build.js` | การ์ด Flex Dark Slate 4 แบบ (step_done 🔵 / awaiting_approval 🟡 / pipeline_done 🟢 / error 🔴) + แถบความคืบหน้า · กันซ้ำด้วย idempotency key (static data 300 ตัว) · นโยบาย `RMB_PIPELINE_STEP_PUSH` = milestones (ค่าเริ่มต้น ประหยัดโควตา LINE ฟรี 300/เดือน) / all / off · ตรวจ HMAC (ไม่บังคับ) · LINE User ID จาก env `RMB_LINE_DEFAULT_TO` หรือค่าคงที่ (n8n Cloud) |
+| `README.md` | ตำแหน่ง `LINE_CHANNEL_ACCESS_TOKEN` / `LINE_USER_ID` / `X-RMB-Token`, ขั้น import, curl ทดสอบ (5 payload, token ผิด, key ซ้ำ, HMAC), ตั้งค่า manifest |
+| `ANALYSIS.md` | คอขวด 7 จุด, ความเสี่ยง 9 ข้อ (Studio ไม่มี auth, n8n CVE-2026-21858/25049, token บน Drive ฯลฯ), ปรับปรุงเล็ก 4 ข้อ, เฟสถัดไป: Approve/Reject จาก LINE ผ่าน `commands/` บน Drive, แจ้ง Colab เงียบ / pipeline ค้าง / CU ใกล้หมด, สรุปรายวัน |
+| `test/` | `test_build_line_message.js` 33 checks (รันโค้ดใน workflow จริง + ลายเซ็นจาก Python จริง) + `payloads/*.json` 5 ไฟล์สำหรับ curl |
+
 - ไฟล์ใหม่ 1 ไฟล์ + `server.py` ผูก/ปิดตอน cleanup · ไม่แตะ `autoflow_broker.py` / `autoflow_worker.py` / `jobs.py` / `notify.py` / หน้าเว็บ / notebook / โหมด Manual
 - ถอดกลับ: ลบ 3 บรรทัดที่สร้าง `PipelineWebhook` ใน `_pipelines()` (pipeline ยังทำงาน แค่ไม่แจ้ง n8n)
 
 ### ผลทดสอบรอบนี้
-`test_pipeline_webhook` 25 checks (n8n จำลอง): local_auto / enabled false ไม่ยิง, เส้นทาง 4 ชนิดเรียงลำดับถูก, JSON + headers + ไม่ส่ง prompt, on_event คืนทันที (< 20 ms) แม้ n8n ช้า, 500→503→200 สำเร็จด้วย idempotency key เดิม, 429 ลองซ้ำ, 400 ไม่ลองซ้ำ, 5xx × 3 / timeout × 3 / ต่อไม่ได้ = log เตือนไม่ raise, HMAC ตรงกับแบบ n8n, รวมกับ PipelineRunner: n8n ล่มทุกขั้น pipeline ยังจบ done + on_pipeline_done ได้ final_path, server ผูกให้เอง · `test_pipeline_runner` 59 · `test_pipeline_ui` 31 · `test_server` 221 · `test_pipeline_manifest` 130 · ยังไม่ได้ทดสอบบน Colab L4 / n8n จริง
+`test_pipeline_webhook` 27 checks (n8n จำลอง, + X-RMB-Token จาก Secret ชนะ manifest): local_auto / enabled false ไม่ยิง, เส้นทาง 4 ชนิดเรียงลำดับถูก, JSON + headers + ไม่ส่ง prompt, on_event คืนทันที (< 20 ms) แม้ n8n ช้า, 500→503→200 สำเร็จด้วย idempotency key เดิม, 429 ลองซ้ำ, 400 ไม่ลองซ้ำ, 5xx × 3 / timeout × 3 / ต่อไม่ได้ = log เตือนไม่ raise, HMAC ตรงกับแบบ n8n, รวมกับ PipelineRunner: n8n ล่มทุกขั้น pipeline ยังจบ done + on_pipeline_done ได้ final_path, server ผูกให้เอง · `test_build_line_message.js` 33 · `test_pipeline_runner` 59 · `test_pipeline_ui` 31 · `test_server` 221 · `test_pipeline_manifest` 130 · ยังไม่ได้ทดสอบบน Colab L4 / n8n / LINE จริง
 
 ## Automate Flow · PR C (PR #21 · Studio v2.17.0 · หน้าเว็บ ▶ Automate Flow)
 แท็บย่อยที่ 3 ใน ✨ เครื่องมือเสริม (`#toolsSeg` ปุ่ม `data-sub="pf"`) คุยกับ `/api/pipeline/*` เท่านั้น

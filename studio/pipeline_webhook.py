@@ -9,6 +9,7 @@
 - timeout ต่อครั้ง (ค่าเริ่มต้น 10 วิ) + retry 2 ครั้ง (รวม 3 ครั้ง, หน่วง 1 → 2 วิ) เมื่อเครือข่ายล่ม / 408 / 429 / 5xx
 - ล้มครบทุกครั้ง = log เตือน (+ Live Log ถ้าส่ง log_fn) แล้วทิ้ง · 4xx อื่นไม่ลองซ้ำ
 - ส่วนหัว: `headers` ใน manifest + `X-RMB-Event`, `X-RMB-Idempotency-Key` (= event_id, ให้ n8n กันซ้ำตอน retry)
+  + `X-RMB-Token` จาก env RMB_PIPELINE_WEBHOOK_TOKEN (Colab Secret · ชนะค่าใน manifest จึงไม่ต้องเก็บ token ไว้บน Drive)
   และถ้าตั้ง env RMB_PIPELINE_WEBHOOK_SECRET: `X-RMB-Timestamp` + `X-RMB-Signature` = hex HMAC-SHA256(secret, ts + "." + body)
   แบบเดียวกับ verifyNuc() ใน docs/autoflow/n8n/src/02_clients.js
 """
@@ -55,9 +56,11 @@ class PipelineWebhook:
     """ใช้เป็น on_event ของ PipelineRunner:  runner = PipelineRunner(..., on_event=PipelineWebhook().on_event)"""
 
     def __init__(self, timeout_s: float = 10.0, retries: int = 2, backoff_s: float = 1.0,
-                 secret: str | None = None, log_fn=None, session: ClientSession | None = None):
+                 secret: str | None = None, token: str | None = None, log_fn=None,
+                 session: ClientSession | None = None):
         self.timeout_s, self.retries, self.backoff_s = timeout_s, retries, backoff_s
         self.secret = os.environ.get("RMB_PIPELINE_WEBHOOK_SECRET", "") if secret is None else secret
+        self.token = os.environ.get("RMB_PIPELINE_WEBHOOK_TOKEN", "").strip() if token is None else token
         self.log_fn = log_fn
         self._session, self._own = session, session is None
         self._queue: asyncio.Queue | None = None
@@ -119,6 +122,9 @@ class PipelineWebhook:
                 await asyncio.sleep(self.backoff_s * (2 ** (attempt - 1)))
             h = {**headers, "Content-Type": "application/json", "X-RMB-Event": str(body.get("event")),
                  "X-RMB-Idempotency-Key": str(body.get("event_id"))}
+            if self.token:
+                h = {k: v for k, v in h.items() if k.lower() != "x-rmb-token"}
+                h["X-RMB-Token"] = self.token
             if self.secret:
                 ts = str(int(time.time()))
                 h["X-RMB-Timestamp"] = ts
