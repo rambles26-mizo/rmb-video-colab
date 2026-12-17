@@ -211,7 +211,7 @@
     });
   }
 
-  function render() { if (!$("#shots")) return; decorate(); timeline(); syncTakes(); RMB.storyTabsPaint?.(); }
+  function render() { if (!$("#shots")) return; decorate(); timeline(); syncTakes(); RMB.storyTabsPaint?.(); RMB.shotEditorPaint?.(); }
   // v2.12: ให้แท็บย่อย (storytabs.js) อ่านฉาก / สถานะ / Take ปัจจุบันได้โดยไม่ต้องคำนวณซ้ำ
   RMB.storyInfo = { scenes, status, cur, url: ourl };
 

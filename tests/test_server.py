@@ -261,6 +261,9 @@ async def main():
                                        'id="queueBtn"', 'id="spMissing"', 'id="spMerge"', 'id="sbRenderHome"', 'id="sbChipsHome"'))
                and html.count('data-k="') >= 6,
                "index.html: แท็บย่อย Drama (บท / ตัวละคร / ฉาก / Storyboard & VDO / Timeline / ทั้งหมด) และ id การ์ดเดิมครบ")
+            ok(all(k in html for k in ("static/shoteditor.js", 'id="seViewSeg"', 'id="camModal"', 'id="camQ"', 'id="camList"',
+                                       'id="tplShot"', 'class="x one"', 'class="prompt"', 'class="ff"')),
+               "index.html: Shot Editor (มุมมอง + 🎥 Camera Templates) และแม่แบบการ์ดช็อตเดิมครบ")
 
             # ---------------- logs
             await asyncio.sleep(1.2)

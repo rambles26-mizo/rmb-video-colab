@@ -581,6 +581,13 @@
             </div>
           </div>
         </details>
+        <div class="row se-bar" data-st="shots">
+          <div class="seg mini" id="seViewSeg" role="radiogroup" aria-label="มุมมองการ์ดช็อต">
+            <button data-v="editor" title="Shot Editor: การ์ดละแถว Preview วิดีโอด้านขวา + ภาพตัวละคร/ฉาก + 🎥 ท่ากล้อง">🎞 Shot Editor</button>
+            <button data-v="grid" title="การ์ดช็อตแบบตารางหลายคอลัมน์ (เหมือน v2.12)">☰ ตาราง (เดิม)</button>
+          </div>
+          <span class="tiny muted">คลิก 🎥 ท่ากล้อง ในการ์ดเพื่อค้นหาท่ากล้อง / มุมภาพ / แสง แล้วใส่ในช็อตนั้น</span>
+        </div>
         <div id="shots" data-st="shots"></div>
         <div class="row" data-st="shots"><button id="addShot" class="sm">+ เพิ่มช็อต</button><span class="sp"></span>
           <span class="small muted" id="queueInfo"></span>
@@ -779,6 +786,16 @@
 </div>
 
 <!-- ======================= ⇆ Before / After (v2.10.1 · อ่านอย่างเดียว) ======================= -->
+<div class="modal" id="camModal" hidden>
+  <div class="modal-box card cam-box">
+    <div class="card-h">🎥 Camera Templates <small class="muted" id="camFor"></small><span class="sp"></span><span class="badge mono" id="camN"></span><button class="sq" data-close>✕</button></div>
+    <input id="camQ" placeholder="ค้นหา เช่น zoom, orbit, close-up, golden, ไฟนีออน…" autocomplete="off">
+    <div class="seg mini" id="camGroups"><button data-g="all">ทั้งหมด</button><button data-g="move">เคลื่อนกล้อง</button><button data-g="frame">มุมภาพ</button><button data-g="light">แสง</button><button data-g="sound">เสียง / บทพูด</button><button data-g="etc">อื่น ๆ</button></div>
+    <div class="cam-list" id="camList"></div>
+    <div class="tiny muted">คลิกเพื่อใส่ท้าย Prompt ของช็อตนี้ (กดได้หลายท่า) · ชุดเดียวกับคีย์ลัด Prompt เพิ่ม/ซ่อนได้ที่ ＋ พรีเซต / ✎ จัดการ · Enter = ใส่รายการแรก</div>
+  </div>
+</div>
+
 <div class="modal" id="cmpModal" hidden>
   <div class="modal-box card cmp-box">
     <div class="card-h">⇆ เทียบ Before / After<span class="sp"></span><span class="tiny muted mono" id="cmpInfo"></span><button class="sq" data-close>✕</button></div>
@@ -896,6 +913,7 @@
 <script src="static/storypro.js"></script>
 <script src="static/storymode.js"></script>
 <script src="static/storytabs.js"></script>
+<script src="static/shoteditor.js"></script>
 <script src="static/mention.js"></script>
 <script src="static/shell.js"></script>
 <script src="static/compare.js"></script>

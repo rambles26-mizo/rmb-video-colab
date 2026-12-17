@@ -998,3 +998,40 @@ body.side-mini .sn-group + .sn-group { border-top: 1px solid var(--line); paddin
 .st-dot[data-s="approved"]::before { background: var(--ok); } .st-dot[data-s="draft"]::before { background: var(--warn); }
 .st-prev video { width: 100%; max-height: 52vh; border-radius: 10px; background: #000; }
 #spTimeline .tl-clip.sel { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* ============ v2.13 · Phase 2c Shot Editor (shoteditor.js) ============
+   #shots.se-on = การ์ดละแถว ซ้าย Prompt / Take เดิม · ขวา Preview + ปุ่มเรนเดอร์ · ปุ่ม ☰ ตาราง (เดิม) = แบบ v2.12 */
+.se-bar { gap: 10px; flex-wrap: wrap; }
+.se-bar .seg { flex: none; }
+#storyView #shots.se-on { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+#shots:not(.se-on) .se-side, #shots:not(.se-on) .se-refs { display: none; }
+#shots.se-on .shot { display: grid; grid-template-columns: minmax(0, 1fr) minmax(230px, 36%); column-gap: 14px; align-items: start; }
+#shots.se-on .shot > :not(.se-side) { grid-column: 1; }
+#shots.se-on .shot > .se-side { grid-column: 2; grid-row: 1 / span 8; }
+#shots.se-on .sp-thumb { display: none; }
+#shots.se-on .shot textarea.prompt { min-height: 118px; }
+.se-side { display: flex; flex-direction: column; gap: 7px; position: sticky; top: 56px; }
+.se-scr { aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden; background: var(--stage); border: 1px solid var(--line); }
+.se-scr video { width: 100%; height: 100%; object-fit: contain; background: #000; display: block; }
+.se-empty { position: relative; width: 100%; height: 100%; display: grid; place-items: center; color: var(--muted); font-size: 12px; text-align: center; }
+.se-empty img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .28; }
+.se-empty span { position: relative; padding: 4px 10px; border-radius: 8px; background: rgba(0,0,0,.35); color: #e8eaf2; }
+.se-cap { color: var(--muted); }
+.se-acts { display: flex; gap: 6px; flex-wrap: wrap; }
+.se-acts .se-go { flex: 1 1 140px; justify-content: center; padding: 8px 12px; font-size: 13px; }
+.se-refs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
+.se-ref { display: inline-flex; align-items: center; gap: 5px; padding: 2px 7px 2px 2px; border: 1px solid var(--line); border-radius: 8px; background: rgba(127,127,160,.06); max-width: 160px; }
+.se-ref img { width: 26px; height: 34px; object-fit: cover; border-radius: 5px; flex: none; }
+.se-ref.ff img { width: 44px; height: 26px; }
+.se-ref small { font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 860px) {
+  #shots.se-on .shot { grid-template-columns: minmax(0, 1fr); }
+  #shots.se-on .shot > .se-side { grid-column: 1; grid-row: auto; position: static; margin-top: 8px; }
+}
+.cam-box { width: min(760px, 100%); display: flex; flex-direction: column; gap: 9px; }
+.cam-box #camGroups { flex-wrap: wrap; }
+.cam-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 7px; max-height: 52vh; overflow: auto; padding: 2px; }
+.cam-item { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 8px 10px; position: relative; white-space: normal; }
+.cam-item small { color: var(--muted); font-size: 11px; line-height: 1.35; }
+.cam-item i { position: absolute; top: 6px; right: 8px; font-style: normal; }
+.cam-item.used { border-color: var(--ok); }
