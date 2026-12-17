@@ -1,6 +1,6 @@
 # BUILD_STATUS
 
-**สถานะ: 🟡 IN_REVIEW · Automate Flow PR B = `studio/pipeline_runner.py` + `/api/pipeline/*` (ตัวคุมลำดับ Import Ref → Render Draft → Batch Upscale → Concat MP4 ผ่าน API เดิม, `auto_approve`, Resume จาก checkpoint) (branch `claude/project-thread-hojtsf` · ไม่แตะ Broker / worker / jobs / Manual) · PR A (#19) merge แล้ว · PR C–D ตามมาทีละ PR · Studio v2.16.0 · Broker v1.4.0 · ยังไม่ได้ทดสอบบน Colab L4 จริง**
+**สถานะ: 🟡 IN_REVIEW · Studio v2.17.0 = Automate Flow PR C: แท็บ ▶ Automate Flow ใน ✨ เครื่องมือเสริม (`studio/static/pipeline.js`): เลือก manifest, สลับ `local_auto`/`cross_colab`, สวิตช์ `auto_approve`, ▶ Run Full Pipeline, แถบความคืบหน้ารายช็อต + ✅/🔄 อนุมัติรายช็อต (branch `claude/project-thread-hojtsf` · คง id เดิมทั้งหมด · ไม่แตะ Broker / worker / jobs / Manual) · PR A (#19), PR B (#20) merge แล้ว · PR D ตามมา · Broker v1.4.0 · ยังไม่ได้ทดสอบบน Colab L4 จริง**
 
 งาน: RMB AutoFlow ระบบผลิตวิดีโอ AI 2–5 นาทีอัตโนมัติ คู่ขนานกับโหมด Manual เดิม · เฟส 1 = Schema ไฟล์กลาง + State Broker + Claude Desktop · เฟส 2 = สคริปต์ฝั่ง Intel NUC · เฟส 3 = n8n workflows 3 ตัว + Skill `rmb-autoflow-director`
 
@@ -42,9 +42,28 @@ Branch: `feat/rmb-autoflow` · merge `main` (Studio v2.5 Live Log/ลบกา�
 | 31 | **Unified Shell เฟส 3a · Mini-Timeline (Studio v2.15.0)**: แท็บ ⏱ Timeline มี 4 แทร็ก 🎞 Video (Take ปัจจุบัน = ชุดเดียวกับรวม MP4) / 🎙 Voice / 🎵 BGM (`<Audio N>` ที่ Prompt อ้างถึง, `from_music/` = BGM) / 💬 Subtitle (บทพูดในเครื่องหมายคำพูด) แบบอ่านอย่างเดียว · ลากคลิปหรือ ‹ › เพื่อเรียงลำดับ (= ย้ายช็อตใน Storyboard) · Trim In/Out ต่อคลิป เก็บใน Take (`take.trim`) แล้วส่ง `trims` ไปกับ `/api/story/concat` เดิม · ไม่มี Trim = คำขอและผลเหมือนเดิม | `studio/server.py` (`concat_trims`, `/api/story/concat` รับ `trims` ไม่บังคับ, UI_VERSION), `studio/static/minitimeline.js` (ใหม่), `storypro.js` (ส่ง trims), `storytabs.js`, `icons.js` (💬), `index.html` (`#mtl`), `style.css`, `README.md`, `tests/test_server.py` | ✅ merge แล้ว (PR #17) |
 | 32 | **Unified Shell เฟส 3b · ลิงก์ Colab ผ่าน Drive (Studio v2.16.0)**: สตูดิโอภายนอก (เช่น 🎵 Music) อ่านไฟล์แจ้งลิงก์ `/RMB_AutoFlow/_System/studios/<id>.json` `{id, url, state, updated_at, ttl_s}` ที่ Colab ของสตูดิโอนั้นเขียนเอง → ลิงก์ขึ้นเองในเมนูซ้าย/การ์ด Home พร้อมไฟ 🟢 เปิดอยู่ / 🟡 เงียบ (เกิน TTL) / ⚪ ปิด · ลำดับ `url_env` (Secret) > ไฟล์แจ้งลิงก์ที่ยังสด > `url` · หน้าเว็บโหลดสถานะใหม่ทุก 60 วิ | `studio/studios.py` (`read_beacons`, `validate`/`load`), `studio/static/shell.js`, `style.css`, `config/studios.yaml` (ฟิลด์ `beacon`), `studio/server.py` (UI_VERSION), `README.md`, `tests/test_studios.py`, `tests/test_server.py` | 🟡 IN_REVIEW (PR) |
 | 33 | **Automate Flow PR A · `job_manifest.json` (ไฟล์ใหม่)**: schema 1.0 (mode `local_auto` / `cross_colab`, options, assets `refmods/from_image/` / `from_music/`, shots, webhooks, output, checkpoints) + ตรวจ + บันทึก atomic ใต้ไฟล์ล็อก + สถานะรายช็อต + Resume | `studio/pipeline_manifest.py`, `tests/test_pipeline_manifest.py` | ✅ เสร็จ (PR #19) |
-| 34 | **Automate Flow PR B · ตัวคุมลำดับ + `/api/pipeline/*`**: Import Ref → Render Draft (1 ช็อต/งาน, Draft Mode) → อนุมัติ (`auto_approve`) → Batch Upscale → Concat MP4 (+ ผสมเพลง) ผ่าน API เดิมทาง HTTP, Resume / ลองใหม่เฉพาะช็อตที่ล้ม / ยกเลิก | `studio/pipeline_runner.py`, `studio/server.py` (`/api/pipeline/*`), `tests/test_pipeline_runner.py` | 🟡 รอรีวิว |
+| 34 | **Automate Flow PR B · ตัวคุมลำดับ + `/api/pipeline/*`**: Import Ref → Render Draft (1 ช็อต/งาน, Draft Mode) → อนุมัติ (`auto_approve`) → Batch Upscale → Concat MP4 (+ ผสมเพลง) ผ่าน API เดิมทาง HTTP, Resume / ลองใหม่เฉพาะช็อตที่ล้ม / ยกเลิก | `studio/pipeline_runner.py`, `studio/server.py` (`/api/pipeline/*`), `tests/test_pipeline_runner.py` | ✅ เสร็จ (PR #20) |
+| 35 | **Automate Flow PR C · หน้าเว็บ (Studio v2.17.0)**: แท็บ ▶ Automate Flow ใน ✨ เครื่องมือเสริม: รายการ pipeline บน Drive, เลือกไฟล์ manifest, สลับโหมด, `auto_approve`, ▶ Run Full Pipeline, แถบความคืบหน้ารายช็อต, ✅/🔄 รายช็อต + อนุมัติทั้งหมด, ⏹ หยุด, เปิด Final MP4 | `studio/static/pipeline.js`, `index.html`, `tabs.js`, `style.css`, `server.py` (`/options`), `tests/test_pipeline_ui.py` + `pipeline_ui.spec.js` | 🟡 รอรีวิว |
 
-## Automate Flow · PR B (รอบนี้ · `pipeline_runner.py` + `/api/pipeline/*`)
+## Automate Flow · PR C (รอบนี้ · Studio v2.17.0 · หน้าเว็บ ▶ Automate Flow)
+แท็บย่อยที่ 3 ใน ✨ เครื่องมือเสริม (`#toolsSeg` ปุ่ม `data-sub="pf"`) คุยกับ `/api/pipeline/*` เท่านั้น
+
+| ส่วน | ทำอย่างไร |
+|---|---|
+| รายการ | `GET /api/pipeline` ทุก pipeline ใน `_System/pipelines/` พร้อมสถานะ (● = กำลังรัน) และ x/n ช็อตที่เสร็จ · โหลดใหม่ทุก 2 วิตอนมีงานรัน / 10 วิตอนว่าง เฉพาะตอนแท็บนี้เปิดอยู่ |
+| เลือก manifest | 📄 เลือกไฟล์ `.json` ในเครื่อง → แสดงตัวอย่าง (ยังไม่บันทึก) · JSON เสีย / ไม่มี `pipeline_id` หรือ `shots[]` = เตือน · `pipeline_id` ซ้ำกับบน Drive = เปิดตัวเดิม ไม่สร้างทับ |
+| โหมด + auto_approve | สลับ 🖥 `local_auto` / 🔗 `cross_colab` + สวิตช์ ✅ `auto_approve` · ไฟล์ในเครื่อง = แก้ก่อนบันทึก · pipeline บน Drive = `POST /api/pipeline/{id}/options` (ใหม่, ปิดตอนกำลังรัน 409) |
+| ▶ Run Full Pipeline | ไฟล์ในเครื่อง → `POST /api/pipeline?run=1` (บันทึกลง Drive + เริ่มรัน) · บน Drive → `POST /run` (ทำต่อจาก checkpoint) · ข้อผิดพลาด schema แสดงในกล่องเตือน |
+| ความคืบหน้า | แถบสีรายช็อต (กว้างตาม `duration_sec`) + แถวช็อต: สถานะ, prompt, error, ▶ เปิดตัวร่าง/ไฟล์อัพสเกล · สี: รอ / วาดร่าง (กะพริบ) / รออนุมัติ / อนุมัติ / อัพสเกล (กะพริบ) / เสร็จ / ล้ม |
+| อนุมัติ | ✅ / 🔄 รายช็อต (ไม่รันต่อเอง) · ✅ อนุมัติทั้งหมด (รันต่อทันที → อัพสเกลรวด + รวม MP4) · ⏹ หยุด · 🎬 เปิด Final MP4 |
+
+- id ใหม่ขึ้นต้นด้วย `pf` ทั้งหมด · id เดิมคงไว้ครบ · `tabs.js` แก้แค่ให้รู้จัก sub `pf` (ไม่มี `#toolsPipe` = ทำงานเหมือนเดิม) · ไม่แตะ Broker / worker / jobs / notebook / โหมด Manual
+- ถอดกลับ: ลบ `<section id="toolsPipe">`, ปุ่ม `data-sub="pf"` และ `<script src="static/pipeline.js">` ใน `index.html`
+
+### ผลทดสอบรอบนี้
+`test_pipeline_ui` 31 checks (Playwright 1440×900 + 820 กับ Studio จริง + ComfyUI จำลอง): id เดิมครบ, ไม่มี id ซ้ำเพิ่ม (`upWarn` ซ้ำมาตั้งแต่เดิม), JSON เสียถูกเตือน, เลือก manifest → สลับโหมด → ▶ Run บันทึกลง Drive → รออนุมัติ → 🔄 S02 + ✅ S01 → ▶ วาด S02 ใหม่อย่างเดียว → อนุมัติทั้งหมด → แถบเขียวครบ + Final MP4 เปิดได้, สวิตช์บน pipeline เดิมบันทึกลง manifest, id ซ้ำเปิดตัวเดิม, จอแคบไม่ล้น, กลับแท็บ Upscale ได้, ไม่มี JS error · `test_pipeline_runner` 59 · `test_server` 221 · `test_studios` 30 · `node --check` · ยังไม่ได้ทดสอบบน Colab L4 จริง
+
+## Automate Flow · PR B (PR #20 · `pipeline_runner.py` + `/api/pipeline/*`)
 ตัวคุมลำดับเรียก API เดิมของ Studio ทาง HTTP loopback เท่านั้น (ไม่ import jobs / worker / Broker) งานตัวร่างจึงเข้าคิว GPU เดียวกับโหมด Manual
 
 | ขั้น | ทำอย่างไร |

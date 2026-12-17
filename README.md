@@ -478,4 +478,5 @@ python tests/test_music_bridge.py                                # ย้าย�
 python tests/test_studios.py                                     # Studio Registry ของเมนูซ้าย (config/studios.yaml + local + env URL)
 python tests/test_pipeline_manifest.py                           # Automate Flow: job_manifest.json (schema + Checkpoint + ล็อก)
 python tests/test_pipeline_runner.py                             # Automate Flow: ตัวคุมลำดับ + /api/pipeline/* (mock worker + Studio จริง)
+python tests/test_pipeline_ui.py                                 # Automate Flow: หน้าเว็บ ▶ Automate Flow (Playwright · ไม่มี node/playwright = SKIP)
 ```

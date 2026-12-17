@@ -662,7 +662,7 @@
 <!-- ======================= ✨ เครื่องมือเสริม (Tools & 3D) ======================= -->
 <main id="toolsView" class="vw tools" hidden>
   <div class="tools-bar">
-    <div class="seg" id="toolsSeg"><button data-sub="up">✨ Upscale Video / Image</button><button data-sub="c3" class="c3-tab">🧊 C++ 3D Scene</button></div>
+    <div class="seg" id="toolsSeg"><button data-sub="up">✨ Upscale Video / Image</button><button data-sub="c3" class="c3-tab">🧊 C++ 3D Scene</button><button data-sub="pf" class="pf-tab">▶ Automate Flow</button></div>
     <span class="tiny muted" id="toolsNote"></span>
   </div>
   <section class="card tools-up" id="toolsUp">
@@ -687,6 +687,45 @@
         <div class="guard ok up-warn" id="upWarn" hidden></div>
         <div class="row"><span class="small muted" id="upEta"></span><span class="sp"></span>
           <button class="primary-sm" id="upGo" disabled>✨ เริ่มอัพสเกล</button></div>
+      </div>
+    </div>
+  </section>
+  <!-- ▶ Automate Flow (One-Click Pipeline) · pipeline.js · job_manifest.json ใน _System/pipelines/<id>/ -->
+  <section class="card tools-pf" id="toolsPipe" hidden>
+    <div class="card-h"><span class="dot"></span>▶ Automate Flow <small class="muted">(One-Click Pipeline · ตัวร่าง → อนุมัติ → อัพสเกลรวด → รวม MP4)</small>
+      <span class="sp"></span><button class="sm" id="pfRefresh" title="โหลดรายการใหม่">⟳</button></div>
+    <div class="pf-grid">
+      <div class="pf-side">
+        <div class="sub-h">Pipeline บน Drive <span class="badge" id="pfCount">0</span></div>
+        <div class="pf-list" id="pfList"><div class="muted small">กำลังโหลด...</div></div>
+        <label class="up-drop pf-drop" id="pfDrop">
+          <input type="file" id="pfFile" accept="application/json,.json" hidden>
+          <b>📄 เลือกไฟล์ manifest (.json)</b>
+          <small class="muted">job_manifest.json ตาม schema 1.0 · สร้างลง <code>_System/pipelines/&lt;pipeline_id&gt;/</code></small>
+        </label>
+        <div class="tiny muted" id="pfRoot"></div>
+      </div>
+      <div class="pf-main">
+        <div class="pf-head"><b id="pfTitle">ยังไม่ได้เลือก pipeline</b><span class="pf-st" id="pfStatus" data-st="">-</span></div>
+        <div class="small muted" id="pfMeta"></div>
+        <div class="pf-opts">
+          <div><div class="sub-h">โหมด</div>
+            <div class="seg mini" id="pfMode" role="radiogroup" aria-label="โหมด pipeline">
+              <button data-m="local_auto" role="radio" title="จบใน rmb-video-colab ไม่ยิง webhook">🖥 local_auto</button>
+              <button data-m="cross_colab" role="radio" title="ตรวจไฟล์จาก Colab อื่นใน refmods/ + แจ้ง n8n / LINE OA">🔗 cross_colab</button></div></div>
+          <label class="check pf-auto"><input type="checkbox" id="pfAuto"> ✅ auto_approve <small class="muted">รันยาวถึง Final MP4 (ปิด = หยุดรออนุมัติหลังตัวร่างครบ)</small></label>
+        </div>
+        <div class="pf-bar" id="pfBar" title="ความคืบหน้ารายช็อต"></div>
+        <div class="pf-legend tiny muted"><i data-st="pending"></i>รอ <i data-st="draft_running"></i>วาดร่าง <i data-st="draft_done"></i>รออนุมัติ <i data-st="approved"></i>อนุมัติ <i data-st="upscaling"></i>อัพสเกล <i data-st="upscaled"></i>เสร็จ <i data-st="failed"></i>ล้ม</div>
+        <div class="pf-shots" id="pfShots"></div>
+        <div class="guard ok" id="pfMsg" hidden></div>
+        <div class="row pf-actions">
+          <a class="btnlike sm" id="pfFinal" target="_blank" rel="noopener" hidden>🎬 เปิด Final MP4</a>
+          <span class="sp"></span>
+          <button class="sm" id="pfCancel" hidden>⏹ หยุด</button>
+          <button class="sm" id="pfApproveAll" hidden>✅ อนุมัติทั้งหมด</button>
+          <button class="primary-sm" id="pfRun" disabled>▶ Run Full Pipeline</button>
+        </div>
       </div>
     </div>
   </section>
@@ -955,6 +994,7 @@
 <script src="static/mention.js"></script>
 <script src="static/shell.js"></script>
 <script src="static/compare.js"></script>
+<script src="static/pipeline.js"></script>  <!-- ▶ Automate Flow (One-Click Pipeline) -->
 <script src="static/icons.js"></script>  <!-- v2.11 ไอคอนเส้นบางแทน emoji (ลบบรรทัดนี้ = กลับเป็น emoji) -->
 </body>
 </html>

@@ -50,7 +50,7 @@ STATIC = os.path.join(HERE, "static")
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".webp")
 VIDEO_EXT = (".mp4", ".mov", ".webm", ".mkv")
 AUDIO_EXT = (".wav", ".mp3", ".flac", ".m4a", ".ogg", ".aac")
-UI_VERSION = "2.16.0"
+UI_VERSION = "2.17.0"
 DEFAULT_WORK_DIR = "/content/drive/MyDrive/ComfyUI/RMB_Video_Source"
 
 
@@ -2070,6 +2070,36 @@ async def api_pipeline_approve(request):
 async def api_pipeline_reject(request):
     """🔄 ส่งช็อตกลับไปเรนเดอร์ตัวร่างใหม่ {"shots": [...], "continue": true}"""
     return await _pipe_review(request, False)
+
+
+@routes.post("/api/pipeline/{pid}/options")
+async def api_pipeline_options(request):
+    """สลับโหมด / auto_approve ของ pipeline ที่ไม่ได้รันอยู่ {"mode"?: "local_auto"|"cross_colab", "auto_approve"?: bool}"""
+    mgr = _pipelines(request.app)
+    pid = request.match_info["pid"]
+    if not pm.valid_pipeline_id(pid):
+        return J({"error": "pipeline_id ไม่ถูกต้อง"}, 400)
+    try:
+        b = await request.json()
+    except ValueError:
+        b = None
+    if not isinstance(b, dict) or not ({"mode", "auto_approve"} & set(b)):
+        return J({"error": "ส่ง mode และ/หรือ auto_approve"}, 400)
+    if mgr.running(pid):
+        return J({"error": "pipeline กำลังรันอยู่ เปลี่ยนค่าไม่ได้ (กด ⏹ หยุดก่อน)"}, 409)
+
+    def fn(m):
+        if "mode" in b:
+            m["mode"] = b["mode"]
+        if "auto_approve" in b:
+            m["options"]["auto_approve"] = b["auto_approve"]
+    try:
+        m, _ = await asyncio.to_thread(mgr.runner.store.update, pid, fn)
+    except FileNotFoundError:
+        return J({"error": f"ไม่พบ pipeline {pid}"}, 404)
+    except pm.ManifestError as e:
+        return J({"error": str(e), "errors": e.errors}, 400)
+    return J({"ok": True, "manifest": m})
 
 
 @routes.post("/api/pipeline/{pid}/cancel")
