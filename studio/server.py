@@ -30,7 +30,7 @@ import notify  # noqa: E402
 from autoflow import AutoFlow  # noqa: E402
 from comfy_client import ComfyClient  # noqa: E402
 from gemini import Gemini, GeminiUnavailable  # noqa: E402
-from jobs import JobManager  # noqa: E402
+from jobs import JobManager, is_image, image_capable  # noqa: E402
 from monitor import Monitor  # noqa: E402
 from stats import Stats  # noqa: E402
 from cu_ledger import CULedger  # noqa: E402
@@ -43,7 +43,7 @@ STATIC = os.path.join(HERE, "static")
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".webp")
 VIDEO_EXT = (".mp4", ".mov", ".webm", ".mkv")
 AUDIO_EXT = (".wav", ".mp3", ".flac", ".m4a", ".ogg", ".aac")
-UI_VERSION = "2.7.0"
+UI_VERSION = "2.8.0"
 DEFAULT_WORK_DIR = "/content/drive/MyDrive/ComfyUI/RMB_Video_Source"
 
 
@@ -271,12 +271,14 @@ def upscaler_info(reg: dict, key: str) -> dict:
     ups = reg.get("upscalers", {})
     up = ups.get(key) or {}
     steps = up.get("chain") or ([{"use": key}] if up.get("workflow") else [])
-    factor, tools = 1.0, []
+    factor, img_factor, tools = 1.0, 1.0, []
     for st in steps:
         base = ups.get(st["use"]) or {}
         factor *= float(st.get("scale", base.get("scale", 2.0)))
+        img_factor *= float(base.get("image_scale", st.get("scale", base.get("scale", 2.0))))
         tools.append(str(base.get("tag") or st["use"]))
-    return {"factor": factor, "tools": tools, "fixed_level": "4x" if tools == ["UltraSharp"] else None}
+    return {"factor": factor, "image_factor": img_factor, "tools": tools, "image": image_capable(reg, key),
+            "fixed_level": "4x" if tools == ["UltraSharp"] else None}
 
 
 def ui_state(ctx: Ctx) -> dict:
@@ -412,6 +414,35 @@ async def api_refmods(request):
 async def api_refmod_file(request):
     p = _safe(request.app["ctx"].input_dir, request.match_info["path"])
     return web.FileResponse(p) if p else J({"error": "not found"}, 404)
+
+
+@routes.post("/api/delete_refmod")
+async def api_delete_refmod(request):
+    """🗑 ลบไฟล์ใน WORK_DIR/refmods/ บน Drive (ถาวร) {"file": "char/alice.png"}
+    จำกัดให้อยู่ใต้ refmods/ เท่านั้น และเป็นไฟล์สื่อ (ภาพ/วิดีโอ/เสียง) ไม่ลบโฟลเดอร์"""
+    ctx = request.app["ctx"]
+    try:
+        b = await request.json()
+    except ValueError:
+        return J({"error": "ข้อมูลไม่ถูกต้อง"}, 400)
+    rel = str(b.get("file") or "").strip()
+    root = os.path.realpath(ctx.input_dir)
+    p = os.path.realpath(os.path.join(root, rel))
+    if not rel or not p.startswith(root + os.sep):
+        ctx.slog.add(f"🗑 ปฏิเสธการลบนอก refmods/: {rel}", "warn")
+        return J({"error": "อนุญาตเฉพาะไฟล์ในโฟลเดอร์ refmods/ ของโปรเจกต์"}, 400)
+    if not os.path.isfile(p):
+        return J({"error": "ไม่พบไฟล์"}, 404)
+    if not p.lower().endswith(IMAGE_EXT + VIDEO_EXT + AUDIO_EXT):
+        return J({"error": "ลบได้เฉพาะไฟล์ภาพ/วิดีโอ/เสียง"}, 400)
+    try:
+        await asyncio.to_thread(os.remove, p)
+    except FileNotFoundError:
+        return J({"error": "ไม่พบไฟล์"}, 404)
+    except OSError as e:
+        return J({"error": f"ลบไม่สำเร็จ: {e.strerror}"}, 500)
+    ctx.slog.add(f"🗑 ลบ refmods/{rel} ออกจาก Drive แล้ว")
+    return J({"ok": True, "deleted": rel, "media": ctx.ref_media()})
 
 
 @routes.post("/api/refmods/upload")
@@ -1103,6 +1134,74 @@ def _copy_part(src, dst):
 
 # ----------------------------------------------------------------------- ✨ Upscale Video Only
 UPLOAD_SUB = "uploads"
+STORY_SUB = "story"
+
+
+@routes.post("/api/story/concat")
+async def api_story_concat(request):
+    """🎬 รวมทุกช็อตของสตอรี่บอร์ดเป็น 1 MP4 {"files": ["a.mp4", ...], "name": "..."}
+    ปรับทุกคลิปเป็นขนาด/fps ของคลิปแรก (ครอปไม่บิดสัดส่วน) และเติมเสียงเงียบให้คลิปที่ไม่มีเสียง แล้วต่อด้วย ffmpeg
+    เขียนลงดิสก์ Colab ก่อนแล้วค่อยย้ายเข้า outputs/story/ บน Drive"""
+    import tempfile
+    import shutil
+    ctx = request.app["ctx"]
+    try:
+        b = await request.json()
+    except ValueError:
+        return J({"error": "ข้อมูลไม่ถูกต้อง"}, 400)
+    files = [str(f) for f in (b.get("files") or [])][:60]
+    paths = []
+    for f in files:
+        p = _safe(ctx.output_dir, f)
+        if not p or not p.lower().endswith((".mp4", ".mov", ".webm", ".mkv")):
+            return J({"error": f"ไม่พบวิดีโอ outputs/{f}"}, 404)
+        paths.append(p)
+    if len(paths) < 2:
+        return J({"error": "ต้องมีอย่างน้อย 2 ช็อตที่มีวิดีโอแล้ว"}, 400)
+    size = await asyncio.to_thread(naming.probe, paths[0])
+    if not size:
+        return J({"error": "อ่านขนาดวิดีโอช็อตแรกไม่ได้"}, 400)
+    w, h = size
+    fps = 24
+
+    def has_audio(p):
+        r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "stream=index",
+                            "-of", "csv=p=0", p], capture_output=True, text=True, timeout=30)
+        return bool(r.stdout.strip())
+    audio = [await asyncio.to_thread(has_audio, p) for p in paths]
+    args, filt = ["ffmpeg", "-y", "-loglevel", "error"], []
+    for p in paths:
+        args += ["-i", p]
+    n = len(paths)
+    for i, p in enumerate(paths):
+        filt.append(f"[{i}:v]scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},setsar=1,fps={fps},format=yuv420p[v{i}]")
+        if audio[i]:
+            filt.append(f"[{i}:a]aresample=48000,aformat=channel_layouts=stereo[a{i}]")
+        else:
+            filt.append(f"anullsrc=r=48000:cl=stereo,atrim=0:{_media_duration(p) or 5}[a{i}]")
+    filt.append("".join(f"[v{i}][a{i}]" for i in range(n)) + f"concat=n={n}:v=1:a=1[v][a]")
+    name = re.sub(r"[^\w\-]+", "_", str(b.get("name") or "story")).strip("_") or "story"
+    stamp = time.strftime("%Y%m%d_%H%M%S")
+    tmpdir = os.path.join(tempfile.gettempdir(), "rmb_concat")
+    os.makedirs(tmpdir, exist_ok=True)
+    part = os.path.join(tmpdir, f"story_{stamp}_{os.getpid()}.mp4")
+    args += ["-filter_complex", ";".join(filt), "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-crf", "18",
+             "-preset", "medium", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", part]
+    try:
+        proc = await asyncio.create_subprocess_exec(*args, stderr=asyncio.subprocess.PIPE)
+        _, err = await proc.communicate()
+        if proc.returncode != 0 or not os.path.exists(part):
+            return J({"error": "รวมไฟล์ไม่สำเร็จ: " + err.decode()[-300:]}, 500)
+        d = os.path.join(ctx.output_dir, STORY_SUB)
+        os.makedirs(d, exist_ok=True)
+        dst = await asyncio.to_thread(naming.unique, os.path.join(d, f"{name}_{stamp}_FULL_{w}x{h}.mp4"))
+        await asyncio.to_thread(shutil.move, part, dst)
+    finally:
+        if os.path.exists(part):
+            os.remove(part)
+    rel = os.path.relpath(dst, ctx.output_dir).replace(os.sep, "/")
+    ctx.slog.add(f"🎬 รวม {n} ช็อตเป็น outputs/{rel}")
+    return J({"ok": True, "file": rel, "size": [w, h], "shots": n, "seconds": _media_duration(dst)})
 
 
 @routes.post("/api/upscale")
@@ -1116,15 +1215,16 @@ async def api_upscale(request):
 
 @routes.get("/api/upscale/sources")
 async def api_upscale_sources(request):
-    """วิดีโอใน outputs/ (ใหม่สุดก่อน) ให้เลือกมาอัพสเกล"""
+    """วิดีโอใน outputs/ (ใหม่สุดก่อน) ให้เลือกมาอัพสเกล · ?kind=image = ภาพนิ่ง .png/.jpg/.webp"""
     ctx = request.app["ctx"]
+    exts = IMAGE_EXT if request.query.get("kind") == "image" else (".mp4", ".mov", ".webm", ".mkv")
 
     def scan():
         out = []
         for root, dirs, files in os.walk(ctx.output_dir):
             dirs[:] = [d for d in dirs if not d.startswith((".", "_"))]
             for f in files:
-                if f.lower().endswith((".mp4", ".mov", ".webm", ".mkv")) and not f.startswith("."):
+                if f.lower().endswith(exts) and not f.startswith("."):
                     p = os.path.join(root, f)
                     if ctx.hidden.file_hidden(os.path.relpath(p, ctx.output_dir).replace(os.sep, "/")):
                         continue
@@ -1143,17 +1243,21 @@ async def api_upscale_probe(request):
         return J({"error": "ไม่พบไฟล์"}, 404)
     size = await asyncio.to_thread(naming.probe, p)
     if not size:
-        return J({"error": "อ่านขนาดวิดีโอไม่ได้ (ไฟล์เสีย?)"}, 400)
+        return J({"error": "อ่านขนาดไฟล์ไม่ได้ (ไฟล์เสีย?)"}, 400)
     reg = ctx.registry()
     targets = {}
     for k in reg.get("upscalers", {}):
         info = upscaler_info(reg, k)
-        if not info["tools"]:
+        img = is_image(p)
+        if not info["tools"] or (img and not info["image"]):
             continue
-        w, h = (int(round(size[0] * info["factor"] / 2) * 2), int(round(size[1] * info["factor"] / 2) * 2))
+        f = info["image_factor"] if img else info["factor"]
+        w, h = (int(round(size[0] * f / 2) * 2), int(round(size[1] * f / 2) * 2))
+        ext = os.path.splitext(p)[1].lower() if img else ".mp4"
         targets[k] = {"size": [w, h], "level": info["fixed_level"] or naming.level(w, h),
-                      "name": naming.upscaled_name(os.path.basename(p), (w, h), info["tools"], ".mp4", info["fixed_level"])}
-    return J({"file": request.query.get("file"), "size": list(size), "seconds": _media_duration(p),
+                      "name": naming.upscaled_name(os.path.basename(p), (w, h), info["tools"], ext, info["fixed_level"])}
+    return J({"file": request.query.get("file"), "size": list(size), "image": is_image(p),
+              "seconds": None if is_image(p) else _media_duration(p),
               "level": naming.level(*size), "targets": targets})
 
 
@@ -1168,8 +1272,8 @@ async def api_upscale_upload(request):
     if part is None or not part.filename:
         return J({"error": "ไม่พบไฟล์"}, 400)
     name = _clean_name(urllib.parse.unquote(part.filename))
-    if os.path.splitext(name)[1] not in (".mp4", ".mov", ".webm", ".mkv"):
-        return J({"error": "รองรับเฉพาะวิดีโอ .mp4 .mov .webm .mkv"}, 400)
+    if os.path.splitext(name)[1].lower() not in (".mp4", ".mov", ".webm", ".mkv") + IMAGE_EXT:
+        return J({"error": "รองรับวิดีโอ .mp4 .mov .webm .mkv หรือภาพ .png .jpg .webp"}, 400)
     d = os.path.join(ctx.output_dir, UPLOAD_SUB)
     os.makedirs(d, exist_ok=True)
     dst = naming.unique(os.path.join(d, name))
@@ -1185,7 +1289,7 @@ async def api_upscale_upload(request):
     size = await asyncio.to_thread(naming.probe, dst)
     if not size:
         os.remove(dst)
-        return J({"error": "ไฟล์นี้ไม่ใช่วิดีโอที่อ่านได้"}, 400)
+        return J({"error": "ไฟล์นี้ไม่ใช่วิดีโอ/ภาพที่อ่านได้"}, 400)
     return J({"file": f"{UPLOAD_SUB}/{os.path.basename(dst)}", "size": list(size)})
 
 
@@ -1280,13 +1384,30 @@ async def _plain_translate(text: str) -> str:
     masked = re.sub(r"@[\w\-ก-๙]+|<(?:Picture|Video|Audio) \d+>|\[\d+s-\d+s\]|\|\|", protect, text)
 
     def run():
-        from deep_translator import GoogleTranslator
-        return GoogleTranslator(source="auto", target="en").translate(masked)
+        try:   # ทางหลัก: deep-translator
+            from deep_translator import GoogleTranslator
+            return GoogleTranslator(source="auto", target="en").translate(masked)
+        except Exception as e:
+            first = e
+        try:   # ทางสำรอง: endpoint สาธารณะของ Google Translate โดยตรง (กรณีไม่ได้ติดตั้ง deep-translator / ไลบรารีพัง)
+            return _gtx_translate(masked)
+        except Exception:
+            raise first
 
-    out = await asyncio.to_thread(run)
+    out = await asyncio.wait_for(asyncio.to_thread(run), 25)
     for k, v in keep.items():
         out = re.sub(r"\s*".join(re.escape(ch) for ch in k), v, out, flags=re.I)
     return re.sub(r"\s+", " ", out).strip()
+
+
+def _gtx_translate(text: str, timeout: float = 15) -> str:
+    import urllib.request
+    q = urllib.parse.urlencode({"client": "gtx", "sl": "auto", "tl": "en", "dt": "t", "q": text})
+    with urllib.request.urlopen(urllib.request.Request(
+            "https://translate.googleapis.com/translate_a/single?" + q, headers={"User-Agent": "Mozilla/5.0"}),
+            timeout=timeout) as r:
+        data = json.loads(r.read().decode("utf-8"))
+    return "".join(seg[0] for seg in data[0] if seg and seg[0])
 
 
 def _preset_style(ctx, key):
@@ -1305,14 +1426,19 @@ async def api_translate(request):
         try:
             out = await asyncio.to_thread(ctx.gemini.smart_prompt, text, style=style, mode=mode,
                                           characters=b.get("characters", []), seconds=b.get("seconds"))
-            return J({"prompt": out, "engine": "gemini"})
+            return J({"prompt": out, "engine": "gemini", "model": ctx.gemini.model})
         except Exception as e:
-            note = f"Gemini ใช้ไม่ได้ ({_gemini_error(e)}) จึงแปลแบบธรรมดาแทน"
+            note = f"Gemini ใช้ไม่ได้ ({_gemini_error(e)}) จึงแปลด้วย Google Translate แทน"
+            ctx.slog.add(f"✨ แปลง Prompt: {note}", "warn")
+    else:
+        note = "ไม่มี GEMINI_API_KEY จึงแปลด้วย Google Translate (ใส่คีย์ใน Colab Secrets เพื่อให้เรียบเรียงตามโมเดล)"
+    if not text.strip():
+        return J({"error": "ยังไม่มีข้อความให้แปล"}, 400)
     try:
         return J({"prompt": await _plain_translate(text), "engine": "google-translate", "note": note})
     except Exception as e:
-        why = ("เชื่อมต่อบริการแปลไม่ได้" if any(k in type(e).__name__ for k in ("Connection", "Proxy", "Timeout"))
-               else str(e)[:160])
+        why = ("เชื่อมต่อบริการแปลไม่ได้" if any(k in type(e).__name__ for k in ("Connection", "Proxy", "Timeout", "URLError"))
+               or isinstance(e, asyncio.TimeoutError) else str(e)[:160])
         return J({"error": (note + " · " if note else "") + f"แปลไม่สำเร็จ ({type(e).__name__}: {why})"}, 502)
 
 
@@ -1323,7 +1449,9 @@ def _gemini_error(e: Exception) -> str:
     if "RESOURCE_EXHAUSTED" in msg or " 429" in msg:
         return "Gemini ใช้เกินโควตาชั่วคราว รอสักครู่แล้วลองใหม่"
     if "NOT_FOUND" in msg and "model" in msg.lower():
-        return "ไม่พบรุ่น Gemini ที่ตั้งไว้ เปลี่ยน GEMINI_MODEL ในขั้นที่ 5 เป็นรุ่น Flash ที่ใช้ได้"
+        return "ไม่พบรุ่น Gemini ที่ตั้งไว้และรุ่นสำรอง เปลี่ยน GEMINI_MODEL ในขั้นที่ 5 เป็นรุ่น Flash ที่ใช้ได้"
+    if "timed out" in msg.lower() or "Timeout" in type(e).__name__:
+        return "Gemini ไม่ตอบภายใน 60 วินาที ลองใหม่อีกครั้ง"
     return f"Gemini ตอบผิดพลาด: {type(e).__name__}: {msg[:400]}"
 
 
@@ -1367,6 +1495,20 @@ async def api_ai_split(request):
                                         characters=b.get("characters", []), shots=b.get("shots"), durations=durations,
                                         lock=lock)
         return {"shots": shots, "lock": lock}
+    return await _ai(request, fn)
+
+
+@routes.post("/api/ai/fix-shot")
+async def api_ai_fix_shot(request):
+    """🪄 AI Fix Shot {prompt, instruction, preset, seconds} → {prompt}"""
+    async def fn(ctx, b):
+        prompt, ins = str(b.get("prompt") or "").strip(), str(b.get("instruction") or "").strip()
+        if not prompt or not ins:
+            raise ValueError("ต้องมีทั้ง Prompt เดิมและคำสั่งแก้")
+        style, mode = _preset_style(ctx, b.get("preset"))
+        out = await asyncio.to_thread(ctx.gemini.fix_prompt, prompt, ins[:600], style=style, mode=mode,
+                                      seconds=b.get("seconds"))
+        return {"prompt": out, "model": ctx.gemini.model}
     return await _ai(request, fn)
 
 

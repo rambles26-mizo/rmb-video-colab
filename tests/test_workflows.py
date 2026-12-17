@@ -196,6 +196,47 @@ def main():
     g.split_script("x", style="H3", mode="ref2va", characters=[], shots=None, durations=[5])
     assert "LOCKED LOOK" not in sent[1]
 
+    # Gemini: รุ่นที่ตั้งไว้ใช้ไม่ได้ (404) → ลองรุ่นสำรองอัตโนมัติ แล้วจำรุ่นที่ใช้ได้ (ไม่เรียก API จริง)
+    import os as _os
+    import types as _types
+    import gemini as gm
+    _os.environ["GEMINI_API_KEY"] = "test-key"
+    calls = []
+
+    class _Models:
+        def get(self, model):
+            calls.append(("get", model))
+            if model != "gemini-3.6-flash":
+                raise RuntimeError("404 NOT_FOUND. models/" + model + " is not found for API version v1beta")
+
+        def generate_content(self, model, contents, config):
+            calls.append(("gen", model))
+            if model == "gemini-old-1":
+                raise RuntimeError("404 NOT_FOUND. models/gemini-old-1 is not found")
+            if model == "gemini-3.8-flash":
+                raise RuntimeError("404 NOT_FOUND model not supported for generateContent")
+            return _types.SimpleNamespace(text=" fixed prompt ")
+    g2 = gm.Gemini({"model": "gemini-old-1"})
+    g2._client = _types.SimpleNamespace(models=_Models())
+    assert g2._generate("x") == "fixed prompt" and g2.model == "gemini-3.6-flash" and g2.configured_model == "gemini-old-1"
+    assert [c for c in calls if c[0] == "gen"] == [("gen", "gemini-old-1"), ("gen", "gemini-3.8-flash"), ("gen", "gemini-3.6-flash")]
+    h = g2.health(0)
+    assert h["state"] == "ok" and "gemini-3.6-flash" in h["text"] and "gemini-old-1" in h["text"], h
+
+    class _Bad:
+        def get(self, model):
+            raise RuntimeError("400 INVALID_ARGUMENT API key not valid. Please pass a valid API key. API_KEY_INVALID")
+    g3 = gm.Gemini({"model": "gemini-3.8-flash"})
+    g3._client = _types.SimpleNamespace(models=_Bad())
+    h = g3.health(0)
+    assert h["state"] == "bad" and "GEMINI_API_KEY ไม่ถูกต้อง" in h["text"], h
+    assert gm.Gemini({}).fix_prompt.__doc__ and not gm.model_missing(RuntimeError("429 RESOURCE_EXHAUSTED"))
+    g4, sent4 = gm.Gemini.__new__(gm.Gemini), []
+    g4._generate = lambda instr, **kw: (sent4.append(instr), '"a cat in heavy rain"')[1]
+    assert g4.fix_prompt("a cat", "ให้ฝนตก", style="H3", mode="ref2va", seconds=5) == "a cat in heavy rain"
+    assert "ให้ฝนตก" in sent4[0] and "a cat" in sent4[0]
+    _os.environ.pop("GEMINI_API_KEY")
+
     assert [wb.frames_for_seconds(s) for s in (3, 4, 5, 8, 10)] == [73, 107, 124, 192, 243]
     assert [wb.frames_for(s, {"fps": 16, "rule": "wan"}) for s in (3, 5, 10)] == [49, 81, 161]
     assert [wb.frames_for(s, {"fps": 24, "rule": "4k1"}) for s in (3, 5, 10)] == [73, 121, 241]

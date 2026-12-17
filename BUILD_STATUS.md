@@ -2,23 +2,23 @@
 
 **สถานะ: 🟢 COMPLETED**
 
-งาน: จัด UI/UX ใหม่เป็นแท็บงาน + 6 โหมดเริ่มต้น + V2V (Wan 2.1 VACE) + แถบ Pipeline + ไฟ AutoFlow · Studio v2.7.0
+งาน: Studio v2.8.0 · Gemini สำรองรุ่น + แปลสำรอง, จุดสีหัวการ์ด, ลบไฟล์ outputs/refmods 2 สเตป, Upscale Image, Pro Storyboard (Take / Approve / Timeline / รวม MP4 / AI Fix), RAM/VRAM HUD
 
-ต่อจาก: PR #3 (`claude/cpp3d-scene`, v2.6.0)
+ต่อจาก: PR #4 (`claude/ui-tabs-restructure`, v2.7.0)
 
 | # | ส่วน | ไฟล์หลัก | สถานะ |
 |---|---|---|---|
-| 1 | แท็บ 🎬 สร้างงาน / 🎞 สตอรี่บอร์ด / ✨ เครื่องมือเสริม (อัพสเกล + C++ 3D) / 📁 คลังผลงาน + Dashboard + 📜 Live Log | `index.html`, `tabs.js`, `gallery.js`, `style.css` | ✅ เสร็จ |
-| 2 | 6 โหมดเริ่มต้น P2I / T2V / I2V / I2S / V2I·V2V / FL2V | `flow.js`, `app.js` | ✅ เสร็จ |
-| 3 | V2V: workflow `wan_vace_v2v.json` (Canny / raw + ภาพอ้างอิง), เตรียมคลิป 16 fps อัตโนมัติ, Preset `wan21_vace_1_3b_v2v` / `14b` | `workflows/`, `workflow_builder.py`, `jobs.py`, registry, notebook ขั้นที่ 3 | ✅ เสร็จ |
-| 4 | V2I: ดึงคีย์เฟรม + Gemini อ่านสไตล์วิดีโอ · I2S: ภาพล็อกลุคให้ Gemini แตกช็อต | `server.py`, `gemini.py` | ✅ เสร็จ |
-| 5 | แถบ Pipeline 5 ขั้น (phase / skip / ETA) ทุกแท็บ | `jobs.py`, `cpp3d_job.py`, `tabs.js` | ✅ เสร็จ |
-| 6 | ไฟ AutoFlow: `RMB_BROKER_URL/TOKEN/SECRET`, `RMB_WEBHOOK_URL` เทา / เขียว / ส้ม / แดง + คลิกตรวจใหม่ | `autoflow.py`, `notify.py`, `server.py`, notebook ขั้นที่ 5 | ✅ เสร็จ |
+| 1 | Gemini fallback รุ่น + timeout + แปลสำรอง + ไฟสถานะ (เทาเมื่อไม่มีคีย์) | `gemini.py`, `server.py`, `dashboard.js`, `app.js` | ✅ |
+| 2 | คีย์ลัด Prompt (มีใน v2.5) + Camera Shake / Handheld Shake | `models_registry.yaml` | ✅ |
+| 3 | จุดสีหัวการ์ดตามสถานะจริง | `cardots.js`, `style.css` | ✅ |
+| 4 | ลบไฟล์ใน outputs/ และ refmods/ 2 สเตป (`/api/delete_refmod`) | `manage.js`, `app.js`, `dashboard.js`, `server.py` | ✅ |
+| 5 | Upscale Image (.png/.jpg/.webp) | `workflows/upscale_image.json`, `jobs.py`, `workflow_builder.py`, `upscale.js` | ✅ |
+| 6 | Pro Storyboard + Timeline + Play All + รวม 1 MP4 + AI Fix Shot + RAM/VRAM/🧹 | `storypro.js`, `cardots.js`, `server.py`, `gemini.py` | ✅ |
 
 ## ผลทดสอบ
-- `test_server` ALL OK (158) · `test_autoflow` ALL OK (24) · `test_workflows` ALL OK (รวม V2V) · `test_cpp3d` 45 · `test_naming` 16 · `test_cu_ledger` 14
-- Playwright 1600×960 + มือถือ 390: ไม่มี JS error, 6 โหมดเลือก Preset ถูก, คำขอ V2V มี `control`, ดึงคีย์เฟรม 6 ภาพ, แถบ Pipeline ตามงาน C++ 3D จริงจนจบ, ไฟ AutoFlow เทา/เขียว/แดง กับ Broker จำลอง
-- ยังไม่ได้ทดสอบ: Wan VACE บน GPU จริง และ Apps Script Broker จริง
+- `test_server` ALL OK (174) · `test_workflows` ALL OK (รวม Gemini สำรองรุ่น / คีย์ผิด / AI Fix) · `test_autoflow` 24
+- Playwright 1600×960: ไม่มี JS error, จุดสีการ์ด, แปลไทยไม่มีคีย์ → Google Translate, Timeline/Take/Approve, รวม 3 ช็อตเป็น MP4 จริง, Play All, กล่องลบ 2 สเตป, Upscale Image
+- ยังไม่ได้ทดสอบ: Gemini API จริง, 4x-UltraSharp / SeedVR2 กับภาพนิ่งบน ComfyUI จริง (ทดสอบกับ ComfyUI จำลอง)
 
 ## วิธีอัปเดตใน Colab
-หลัง merge: รันขั้นที่ 2 → ขั้นที่ 3 (ติ๊ก `wan21_vace_1_3b` ถ้าจะใช้ V2V) → ขั้นที่ 5 (ใส่ Secrets `RMB_BROKER_*` ถ้าจะใช้ AutoFlow) แล้วกด ⚠ รีสตาร์ท Studio
+หลัง merge: รันขั้นที่ 2 แล้วกด ⚠ รีสตาร์ท Studio

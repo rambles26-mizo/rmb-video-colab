@@ -444,8 +444,12 @@ def build_upscale(wf: dict, upscaler: dict, *, video_file: str, seed: int, filen
         if "/" in t and not t.startswith(branch + "/"):
             del wf[nid]
     if not find(wf, "RMB:save", False):
-        raise KeyError(f"upscale_video.json ไม่มีทางเลือก {branch} (อัปเดตไฟล์ workflow บน Drive ด้วยปุ่ม Sync หรือลบไฟล์เดิมทิ้ง)")
-    wf[find(wf, "RMB:video_in")]["inputs"]["file"] = video_file
+        raise KeyError(f"workflow อัพสเกลไม่มีทางเลือก {branch} (อัปเดตไฟล์ workflow บน Drive ด้วยปุ่ม Sync หรือลบไฟล์เดิมทิ้ง)")
+    img_in = find(wf, "RMB:image_in", False)
+    if img_in:                                   # upscale_image.json: ภาพนิ่ง (.png/.jpg/.webp)
+        wf[img_in]["inputs"]["image"] = video_file
+    else:
+        wf[find(wf, "RMB:video_in")]["inputs"]["file"] = video_file
     apply_models(wf, upscaler.get("models", {}))
     scale = float(upscaler.get("scale", 2.0))
     native = {"ultrasharp": 4.0, "flashvsr": 2.0}.get(branch, 1.0)

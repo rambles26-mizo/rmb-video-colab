@@ -27,6 +27,23 @@ from comfy_client import ComfyError
 PHASES = ("prepare", "shots", "render", "upscale", "save")
 
 
+VIDEO_EXT = (".mp4", ".mov", ".webm", ".mkv")
+IMAGE_EXT = (".png", ".jpg", ".jpeg", ".webp")
+IMAGE_UPSCALE_WF = "upscale_image.json"
+
+
+def is_image(path: str) -> bool:
+    return str(path).lower().endswith(IMAGE_EXT)
+
+
+def image_capable(reg: dict, key: str) -> bool:
+    """สูตรอัพสเกลที่ใช้กับภาพนิ่งได้ (ทุกตัวใน chain ต้องตั้ง image: true)"""
+    ups = reg.get("upscalers", {})
+    up = ups.get(key) or {}
+    steps = [x["use"] for x in up.get("chain") or []] or ([key] if up.get("workflow") else [])
+    return bool(steps) and all((ups.get(k) or {}).get("image") for k in steps)
+
+
 def phase_skip(mode: str, has_upscale: bool) -> list[str]:
     """ขั้นที่งานชนิดนี้ไม่มี (หน้าเว็บแสดงเป็นขั้นที่ข้าม)"""
     skip = []
@@ -192,11 +209,13 @@ class JobManager:
         root = os.path.realpath(self.ctx.output_dir)
         for f in request.get("files") or []:
             p = os.path.realpath(os.path.join(root, str(f)))
-            if not p.startswith(root + os.sep) or not os.path.isfile(p) or not p.lower().endswith((".mp4", ".mov", ".webm", ".mkv")):
-                raise ValueError(f"ไม่พบไฟล์วิดีโอ outputs/{f}")
+            if not p.startswith(root + os.sep) or not os.path.isfile(p) or not p.lower().endswith(VIDEO_EXT + IMAGE_EXT):
+                raise ValueError(f"ไม่พบไฟล์วิดีโอ/ภาพ outputs/{f}")
             files.append(os.path.relpath(p, root).replace(os.sep, "/"))
         if not files:
-            raise ValueError("ยังไม่ได้เลือกไฟล์วิดีโอ")
+            raise ValueError("ยังไม่ได้เลือกไฟล์วิดีโอหรือภาพ")
+        if any(is_image(f) for f in files) and not image_capable(reg, key):
+            raise ValueError("สูตรนี้อัพสเกลภาพนิ่งไม่ได้ เลือก 4x-UltraSharp หรือ SeedVR2 สำหรับไฟล์ภาพ (.png / .jpg / .webp)")
         files = list(dict.fromkeys(files))[:50]
         jid = uuid.uuid4().hex[:8]
         name = re.sub(r"[^\w\-]+", "_", request.get("name") or "upscale").strip("_") or "upscale"
@@ -576,10 +595,13 @@ class JobManager:
 
     async def _run_upscale_only(self, job: dict):
         req = job["request"]
-        stages = self._upscale_stages(self.ctx.registry(), req["upscale"])
+        reg = self.ctx.registry()
         files = req["files"]
+        has_vid, has_img = any(not is_image(f) for f in files), any(is_image(f) for f in files)
+        stages = self._upscale_stages(reg, req["upscale"]) if has_vid else []
+        img_stages = self._upscale_stages(reg, req["upscale"], image=True) if has_img else []
         job["shot_states"] = ["upscale"] * len(files)
-        results = []
+        results, img_results = [], []
         for i, rel in enumerate(files):
             sub, fn = os.path.split(rel)
             item = {"filename": fn, "subfolder": sub, "type": "output"}
@@ -587,10 +609,15 @@ class JobManager:
             result = {"shot": i + 1, "file": item, "upscaled": None, "last_frame": None, "seed": int(req["seed"]),
                       "source_size": list(size) if size else None}
             job["results"].append(result)
-            results.append((result, f"ไฟล์ {i + 1}/{len(files)} ({fn})", "", int(req["seed"])))
-            self._log(job, f"ไฟล์ {i + 1}: outputs/{rel}" + (f" · {size[0]}×{size[1]}" if size else ""))
-        total = len(files) * len(stages)
-        await self._upscale(job, stages, results, 0, total)
+            (img_results if is_image(rel) else results).append((result, f"ไฟล์ {i + 1}/{len(files)} ({fn})", "", int(req["seed"])))
+            self._log(job, f"ไฟล์ {i + 1}: outputs/{rel}" + (f" · {size[0]}×{size[1]}" if size else "")
+                      + (" · ภาพนิ่ง" if is_image(rel) else ""))
+        total = len(results) * len(stages) + len(img_results) * len(img_stages)
+        if results:
+            await self._upscale(job, stages, results, 0, total)
+        if img_results:
+            await self._upscale(job, img_stages, img_results, len(results) * len(stages), total)
+        results = results + img_results
         ok = [r for r, *_ in results if r["upscaled"]]
         if not ok:
             raise ComfyError("อัพสเกลไม่สำเร็จสักไฟล์ ดูสาเหตุใน log")
@@ -632,11 +659,13 @@ class JobManager:
         """ไฟล์อัพสเกล: {ชื่อไฟล์ต้นฉบับ}_UP-{ระดับจริง}_{เครื่องมือ[-เครื่องมือ]}.mp4 ไม่เขียนทับไฟล์เดิม"""
         tools = [self._stage_tag(st) for st in stages_so_far]
         size = await asyncio.to_thread(naming.probe, self._path(item))
-        name = naming.upscaled_name(source["filename"], size, tools, ".mp4", self._fixed_level(tools))
+        ext = os.path.splitext(item["filename"])[1].lower() or ".mp4"
+        name = naming.upscaled_name(source["filename"], size, tools, ext, self._fixed_level(tools))
         return await asyncio.to_thread(naming.rename_output, self.ctx.output_dir, item, name)
 
-    def _upscale_stages(self, reg: dict, key: str) -> list[dict]:
-        """แปลงตัวเลือก Post-Upscale เป็นรายการรอบ [{key, cfg, wf}] (ตัวเดียว = 1 รอบ, chain = หลายรอบ)"""
+    def _upscale_stages(self, reg: dict, key: str, image: bool = False) -> list[dict]:
+        """แปลงตัวเลือก Post-Upscale เป็นรายการรอบ [{key, cfg, wf}] (ตัวเดียว = 1 รอบ, chain = หลายรอบ)
+        image=True ใช้ workflow ภาพนิ่ง (upscale_image.json: LoadImage → ... → SaveImage)"""
         ups = reg.get("upscalers", {})
         up = ups.get(key) or {}
         steps = up.get("chain") or ([{"use": key}] if up.get("workflow") else [])
@@ -646,6 +675,10 @@ class JobManager:
             if not base or not base.get("workflow"):
                 raise ComfyError(f"registry: chain ของ {key} อ้างถึงตัวอัพสเกล {st['use']} ที่ไม่มี")
             cfg = {**base, **{k: v for k, v in st.items() if k != "use"}}
+            if image:
+                cfg["workflow"] = IMAGE_UPSCALE_WF
+                if "image_scale" in cfg:
+                    cfg["scale"] = cfg["image_scale"]
             out.append({"key": st["use"], "cfg": cfg, "wf": self._upscale_workflow(cfg)})
         return out
 

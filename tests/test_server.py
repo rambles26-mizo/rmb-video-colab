@@ -738,6 +738,66 @@ async def main():
             async with s.post(f"{base}/api/ai/split", json={"script": "x", "lock_image": tr["name"]}) as r:
                 ok(r.status == 400, "แตก Storyboard แบบล็อกภาพ: ไม่มีคีย์ Gemini → 400 ไม่ล่ม")
 
+            # ---------------- v2.8 · Upscale Image + ลบไฟล์ refmods + รวมสตอรี่บอร์ดเป็น 1 MP4 + AI Fix Shot
+            img_rel = "still_test.png"
+            subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=200x120", "-frames:v", "1",
+                            os.path.join(out, img_rel)], check=True)
+            async with s.get(f"{base}/api/upscale/sources", params={"kind": "image"}) as r:
+                srcs = [x["file"] for x in (await r.json())["files"]]
+            ok(img_rel in srcs and not any(x.endswith(".mp4") for x in srcs), "Upscale Image: รายการเฉพาะภาพนิ่งใน outputs/")
+            async with s.get(f"{base}/api/upscale/probe", params={"file": img_rel}) as r:
+                pr = await r.json()
+            ok(pr["image"] and set(pr["targets"]) == {"seedvr2", "ultrasharp"} and pr["targets"]["ultrasharp"]["size"] == [800, 480]
+               and pr["targets"]["ultrasharp"]["name"].endswith(".png"),
+               "probe ภาพนิ่ง: เฉพาะสูตรที่รองรับภาพ, UltraSharp ×4, นามสกุล .png")
+            async with s.post(f"{base}/api/upscale", json={"files": [img_rel], "upscale": "flashvsr"}) as r:
+                ok(r.status == 400 and "ภาพนิ่ง" in (await r.json())["error"], "Upscale Image: สูตรที่ไม่รองรับภาพ → 400")
+            n0 = len(fake.prompts)
+            async with s.post(f"{base}/api/upscale", json={"files": [img_rel], "upscale": "ultrasharp", "name": "upscale_img"}) as r:
+                ij = await wait_job(s, base, (await r.json())["id"])
+            iwf = list(fake.prompts.values())[n0]
+            cts = sorted(n["class_type"] for n in iwf.values())
+            ok(ij["status"] == "done" and "LoadImage" in cts and "SaveImage" in cts and "LoadVideo" not in cts
+               and any(n["class_type"] == "LoadImage" and n["inputs"]["image"] == img_rel + " [output]" for n in iwf.values()),
+               f"Upscale Image ส่ง workflow ภาพนิ่ง LoadImage → UltraSharp → SaveImage ({ij.get('error')})")
+            upn = ij["results"][0]["upscaled"]["filename"]
+            ok(upn.startswith("still_test_UP-4x_UltraSharp") and upn.endswith(".png") and os.path.exists(os.path.join(out, upn)),
+               f"Upscale Image บันทึกใน outputs/ ชื่อ {{ภาพเดิม}}_UP-4x_UltraSharp.png ({upn})")
+            async with s.post(f"{base}/api/upscale", json={"files": [img_rel], "upscale": "seedvr2"}) as r:
+                ij2 = await wait_job(s, base, (await r.json())["id"])
+            ok(ij2["status"] == "done" and ij2["results"][0]["upscaled"]["filename"].endswith(".png"), "Upscale Image ด้วย SeedVR2 ได้")
+            # 🗑 ลบไฟล์ใน refmods/
+            open(os.path.join(refd, "to_delete.png"), "wb").write(PNG)
+            async with s.post(f"{base}/api/delete_refmod", json={"file": "../outputs/" + img_rel}) as r:
+                ok(r.status == 400 and os.path.exists(os.path.join(out, img_rel)), "delete_refmod กันลบนอก refmods/")
+            async with s.post(f"{base}/api/delete_refmod", json={"file": "to_delete.png"}) as r:
+                dj = await r.json()
+            ok(r.status == 200 and not os.path.exists(os.path.join(refd, "to_delete.png")) and "to_delete.png" not in dj["media"]["images"],
+               "delete_refmod ลบไฟล์ใน refmods/ แล้วคืนรายการใหม่")
+            async with s.post(f"{base}/api/delete_refmod", json={"file": "to_delete.png"}) as r:
+                ok(r.status == 404, "delete_refmod ไฟล์ที่ไม่มี → 404")
+            # 🗑 ลบไฟล์ใน outputs/ (จากหน้าต่างโฟลเดอร์ → ลบถาวร)
+            async with s.post(f"{base}/api/history/delete", json={"file": upn, "mode": "both"}) as r:
+                ok(r.status == 200 and not os.path.exists(os.path.join(out, upn)), "ลบไฟล์ใน outputs/ ถาวร")
+            # 🎬 รวมสตอรี่บอร์ดเป็น 1 MP4 (คลิปขนาดต่างกัน + บางคลิปไม่มีเสียง)
+            subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=320x180:rate=24", "-t", "1",
+                            "-pix_fmt", "yuv420p", os.path.join(out, "sb_b.mp4")], check=True)
+            async with s.post(f"{base}/api/story/concat", json={"files": [src_rel, "sb_b.mp4"], "name": "my story"}) as r:
+                cj = await r.json()
+            ok(r.status == 200 and cj["file"].startswith("story/my_story_") and cj["file"].endswith("_FULL_160x96.mp4")
+               and os.path.exists(os.path.join(out, cj["file"])) and cj["shots"] == 2,
+               f"รวมสตอรี่บอร์ดเป็น 1 MP4 ใน outputs/story/ ({cj.get('error') or cj.get('file')})")
+            ok(abs((cj.get("seconds") or 0) - (server._media_duration(os.path.join(out, src_rel)) + 1)) < 0.5,
+               f"ความยาวไฟล์รวม = ผลรวมทุกช็อต ({cj.get('seconds')})")
+            async with s.post(f"{base}/api/story/concat", json={"files": [src_rel]}) as r:
+                ok(r.status == 400, "รวม MP4 ต้องมีอย่างน้อย 2 ช็อต")
+            async with s.post(f"{base}/api/story/concat", json={"files": [src_rel, "../x.mp4"]}) as r:
+                ok(r.status == 404, "รวม MP4 กัน path traversal")
+            async with s.post(f"{base}/api/ai/fix-shot", json={"prompt": "a cat", "instruction": "ให้ฝนตก"}) as r:
+                ok(r.status == 400, "AI Fix Shot ไม่มีคีย์ → 400 พร้อมคำแนะนำ")
+            async with s.post(f"{base}/api/translate", json={"text": ""}) as r:
+                ok(r.status == 400, "แปลข้อความว่าง → 400 (ไม่เงียบ)")
+
             # ---------------- ล้างไฟล์ชั่วคราว
             tdir = os.path.join(tmp, "temp")
             os.makedirs(tdir, exist_ok=True)

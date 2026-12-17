@@ -1,0 +1,248 @@
+{
+  "1": {
+    "class_type": "LoadImage",
+    "_meta": {
+      "title": "RMB:image_in"
+    },
+    "inputs": {
+      "image": "RMB_image_00001_.png [output]"
+    }
+  },
+  "10": {
+    "class_type": "UNETLoader",
+    "inputs": {
+      "unet_name": "seedvr2_3b_int8_convrot.safetensors",
+      "weight_dtype": "default"
+    },
+    "_meta": {
+      "title": "seedvr2/RMB:unet"
+    }
+  },
+  "11": {
+    "class_type": "VAELoader",
+    "inputs": {
+      "vae_name": "seedvr2_ema_vae_fp16.safetensors"
+    },
+    "_meta": {
+      "title": "seedvr2/RMB:vae"
+    }
+  },
+  "12": {
+    "class_type": "ResizeImageMaskNode",
+    "inputs": {
+      "input": [
+        "1",
+        0
+      ],
+      "resize_type": "scale by multiplier",
+      "resize_type.multiplier": 2.0,
+      "scale_method": "lanczos"
+    },
+    "_meta": {
+      "title": "seedvr2/RMB:scale"
+    }
+  },
+  "13": {
+    "class_type": "SeedVR2Preprocess",
+    "inputs": {
+      "resized_images": [
+        "12",
+        0
+      ]
+    },
+    "_meta": {
+      "title": "seedvr2/preprocess"
+    }
+  },
+  "14": {
+    "class_type": "VAEEncode",
+    "inputs": {
+      "pixels": [
+        "13",
+        0
+      ],
+      "vae": [
+        "11",
+        0
+      ]
+    },
+    "_meta": {
+      "title": "seedvr2/encode"
+    }
+  },
+  "15": {
+    "class_type": "SeedVR2TemporalChunk",
+    "inputs": {
+      "latent": [
+        "14",
+        0
+      ],
+      "temporal_overlap": 0,
+      "chunking_mode": "auto"
+    },
+    "_meta": {
+      "title": "seedvr2/chunk"
+    }
+  },
+  "16": {
+    "class_type": "SeedVR2Conditioning",
+    "inputs": {
+      "model": [
+        "10",
+        0
+      ],
+      "vae_conditioning": [
+        "15",
+        0
+      ]
+    },
+    "_meta": {
+      "title": "seedvr2/cond"
+    }
+  },
+  "17": {
+    "class_type": "KSampler",
+    "inputs": {
+      "model": [
+        "10",
+        0
+      ],
+      "positive": [
+        "16",
+        0
+      ],
+      "negative": [
+        "16",
+        1
+      ],
+      "latent_image": [
+        "15",
+        0
+      ],
+      "seed": 42,
+      "steps": 1,
+      "cfg": 1.0,
+      "sampler_name": "euler",
+      "scheduler": "simple",
+      "denoise": 1.0
+    },
+    "_meta": {
+      "title": "seedvr2/RMB:seed"
+    }
+  },
+  "18": {
+    "class_type": "SeedVR2TemporalMerge",
+    "inputs": {
+      "latents": [
+        "17",
+        0
+      ],
+      "temporal_overlap": [
+        "15",
+        1
+      ]
+    },
+    "_meta": {
+      "title": "seedvr2/merge"
+    }
+  },
+  "19": {
+    "class_type": "VAEDecode",
+    "inputs": {
+      "samples": [
+        "18",
+        0
+      ],
+      "vae": [
+        "11",
+        0
+      ]
+    },
+    "_meta": {
+      "title": "seedvr2/decode"
+    }
+  },
+  "20": {
+    "class_type": "SeedVR2PostProcessing",
+    "inputs": {
+      "images": [
+        "19",
+        0
+      ],
+      "original_resized_images": [
+        "12",
+        0
+      ],
+      "color_correction_method": "lab"
+    },
+    "_meta": {
+      "title": "seedvr2/post"
+    }
+  },
+  "22": {
+    "class_type": "SaveImage",
+    "_meta": {
+      "title": "seedvr2/RMB:save"
+    },
+    "inputs": {
+      "images": [
+        "20",
+        0
+      ],
+      "filename_prefix": "RMB_upscaled_img_seedvr2"
+    }
+  },
+  "30": {
+    "class_type": "UpscaleModelLoader",
+    "inputs": {
+      "model_name": "4x-UltraSharp.safetensors"
+    },
+    "_meta": {
+      "title": "ultrasharp/RMB:upscale_model"
+    }
+  },
+  "31": {
+    "class_type": "ImageUpscaleWithModel",
+    "inputs": {
+      "upscale_model": [
+        "30",
+        0
+      ],
+      "image": [
+        "1",
+        0
+      ]
+    },
+    "_meta": {
+      "title": "ultrasharp/upscale"
+    }
+  },
+  "32": {
+    "class_type": "ResizeImageMaskNode",
+    "inputs": {
+      "input": [
+        "31",
+        0
+      ],
+      "resize_type": "scale by multiplier",
+      "resize_type.multiplier": 0.5,
+      "scale_method": "area"
+    },
+    "_meta": {
+      "title": "ultrasharp/RMB:scale"
+    }
+  },
+  "34": {
+    "class_type": "SaveImage",
+    "_meta": {
+      "title": "ultrasharp/RMB:save"
+    },
+    "inputs": {
+      "images": [
+        "32",
+        0
+      ],
+      "filename_prefix": "RMB_upscaled_img_ultrasharp"
+    }
+  }
+}
