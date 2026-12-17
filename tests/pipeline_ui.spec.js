@@ -42,6 +42,46 @@ function ok(cond, msg) {
     await page.waitForFunction(() => document.querySelector("#pfList").textContent.includes("ยังไม่มี pipeline"));
     ok(true, "รายการว่าง แสดงคำแนะนำ");
 
+    // การ์ดอัปโหลด manifest (v2.17.1): ข้อความสั้น · ไอคอน SVG เส้นบาง · แถวท้ายพาธ + คัดลอก + ทูลทิป
+    const dz = await page.evaluate(() => {
+      const d = document.querySelector("#pfDrop");
+      return { text: d.innerText.replace(/\s+/g, " ").trim(), svg: !!d.querySelector(".pf-drop-ico svg.ico"),
+        emoji: /[\u{1F300}-\u{1FAFF}]/u.test(d.textContent), input: !!d.querySelector("#pfFile"),
+        root: document.querySelector("#pfRoot").textContent, rootTitle: document.querySelector("#pfRoot").title,
+        tip: document.querySelector(".pf-up .pf-info").dataset.tip };
+    });
+    ok(dz.text === "อัปโหลด Manifest (.json) ลากไฟล์มาวาง หรือคลิกเพื่อเลือกไฟล์", "ป้ายการ์ด: " + dz.text);
+    ok(dz.svg && !dz.emoji && dz.input, "ไอคอน SVG ในป้ายเรือง ไม่มี emoji · #pfFile อยู่ในการ์ดเดิม");
+    const rootTxt = dz.root.replace(/\u200E/g, "");
+    ok(rootTxt.startsWith("/") && rootTxt.endsWith("/_System/pipelines/")
+      && dz.rootTitle === rootTxt + "<pipeline_id>/job_manifest.json", "แถวท้าย: พาธเต็ม " + rootTxt + " (ตัดซ้ายเมื่อล้น) + title");
+    ok(dz.tip.includes("schema 1.0") && dz.tip.includes(dz.rootTitle.replace("job_manifest.json", "")), "ทูลทิป ⓘ มี schema 1.0 + พาธเต็ม");
+    await page.evaluate(() => { window.__copied = null; RMB.copyText = async (t) => { window.__copied = t; }; });
+    await page.click("#pfCopyRoot");
+    ok(await page.evaluate(() => window.__copied) === dz.rootTitle.replace("job_manifest.json", ""), "ปุ่มคัดลอกพาธเต็ม");
+    await page.hover("#pfDrop");
+    const hov = await page.evaluate(() => getComputedStyle(document.querySelector("#pfDrop")).borderTopStyle);
+    ok(hov === "solid", "hover = ขอบไล่สีทึบ (จากเส้นประ)");
+    if (SHOTS) await page.locator(".pf-side").screenshot({ path: path.join(SHOTS, "pf_0_drop_hover.png") });
+    // ลากไฟล์มาวาง: dragenter → .drag · drop ไฟล์ JSON เสีย → เตือน
+    const dt = await page.evaluateHandle(() => {
+      const t = new DataTransfer();
+      t.items.add(new File(["{ not json"], "dropped.json", { type: "application/json" }));
+      return t;
+    });
+    await page.dispatchEvent("#pfDrop", "dragenter", { dataTransfer: dt });
+    ok(await page.evaluate(() => document.querySelector("#pfDrop").classList.contains("drag"))
+      && (await page.textContent("#pfUpHint")) === "ปล่อยเพื่อโหลดไฟล์", "ลากไฟล์เข้า → สถานะ drag-active + ข้อความ ปล่อยเพื่อโหลดไฟล์");
+    if (SHOTS) await page.locator(".pf-side").screenshot({ path: path.join(SHOTS, "pf_0_drop_drag.png") });
+    await page.dispatchEvent("#pfDrop", "drop", { dataTransfer: dt });
+    await page.waitForSelector("#pfMsg.warn:not([hidden])");
+    ok(!(await page.evaluate(() => document.querySelector("#pfDrop").classList.contains("drag")))
+      && (await page.textContent("#pfUpHint")) === "ลากไฟล์มาวาง หรือคลิกเพื่อเลือกไฟล์"
+      && (await page.textContent("#pfMsg")).includes("dropped.json"), "วางไฟล์ → อ่านไฟล์ที่วาง + ขอบกลับปกติ");
+    await page.focus("#pfDrop");
+    const [chooser] = await Promise.all([page.waitForEvent("filechooser", { timeout: 3000 }), page.keyboard.press("Enter")]);
+    ok(!!chooser, "คีย์บอร์ด Enter บนการ์ด → เปิดตัวเลือกไฟล์");
+
     // ไฟล์ JSON เสีย
     await page.setInputFiles("#pfFile", path.join(DIR, "broken.json"));
     await page.waitForSelector("#pfMsg.warn:not([hidden])");
@@ -111,6 +151,24 @@ function ok(cond, msg) {
     await page.waitForTimeout(200);
     ok(await page.evaluate(() => document.querySelector(".pf-grid").getBoundingClientRect().width <= window.innerWidth), "จอแคบ 820px ไม่ล้นจอ");
     if (SHOTS) await page.screenshot({ path: path.join(SHOTS, "pf_4_narrow.png"), fullPage: true });
+
+    // มือถือ 390px: การ์ดอัปโหลดไม่ล้น · ธีมสว่างยังอ่านได้
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(200);
+    const mob = await page.evaluate(() => {
+      const r = document.querySelector("#pfDrop").getBoundingClientRect(), m = document.querySelector(".pf-upmeta").getBoundingClientRect();
+      return { fit: r.right <= window.innerWidth && m.right <= window.innerWidth, h: r.height };
+    });
+    ok(mob.fit && mob.h < 90, `จอมือถือ 390px: การ์ดอัปโหลดไม่ล้น สูง ${Math.round(mob.h)}px`);
+    if (SHOTS) {
+      await page.locator(".pf-up").scrollIntoViewIfNeeded();
+      await page.mouse.move(0, 0); await page.waitForTimeout(300);
+      await page.locator(".pf-up").screenshot({ path: path.join(SHOTS, "pf_5_mobile_drop.png") });
+      await page.evaluate(() => document.documentElement.setAttribute("data-theme", "light"));
+      await page.mouse.move(0, 0); await page.waitForTimeout(300);
+      await page.locator(".pf-up").screenshot({ path: path.join(SHOTS, "pf_6_light_drop.png") });
+      await page.evaluate(() => document.documentElement.setAttribute("data-theme", "dark"));
+    }
 
     // แท็บเดิมยังทำงาน
     await page.setViewportSize({ width: 1440, height: 900 });

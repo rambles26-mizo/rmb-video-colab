@@ -1,6 +1,6 @@
 # BUILD_STATUS
 
-**สถานะ: 🟡 IN_REVIEW · Automate Flow PR D = `studio/pipeline_webhook.py` แจ้งสถานะ pipeline ไป n8n / LINE OA (เฉพาะ `cross_colab` + `webhooks.enabled`, non-blocking + timeout 10 วิ + retry 2 ครั้ง, ล้ม = log เตือนแล้วทำต่อ) (branch `claude/project-thread-hojtsf` · ไม่แตะ Broker / worker / jobs / Manual) · PR A (#19), B (#20), C (#21, Studio v2.17.0) merge แล้ว · Broker v1.4.0 · ยังไม่ได้ทดสอบบน Colab L4 จริง**
+**สถานะ: 🟡 IN_REVIEW · Studio v2.17.1 = ออกแบบการ์ด "อัปโหลด Manifest (.json)" ในแท็บ ▶ Automate Flow ใหม่ (Darkroom Glass มินิมอล, ไอคอน SVG เส้นบาง, ลากไฟล์มาวาง, แถวท้ายพาธ + คัดลอก + ทูลทิป) (branch `claude/project-thread-hojtsf` · หน้าเว็บอย่างเดียว · ไม่แตะ Broker / worker / jobs / Manual) · Automate Flow PR A (#19), B (#20), C (#21), D (#22) merge แล้ว · Broker v1.4.0 · ยังไม่ได้ทดสอบบน Colab L4 จริง**
 
 งาน: RMB AutoFlow ระบบผลิตวิดีโอ AI 2–5 นาทีอัตโนมัติ คู่ขนานกับโหมด Manual เดิม · เฟส 1 = Schema ไฟล์กลาง + State Broker + Claude Desktop · เฟส 2 = สคริปต์ฝั่ง Intel NUC · เฟส 3 = n8n workflows 3 ตัว + Skill `rmb-autoflow-director`
 
@@ -44,9 +44,18 @@ Branch: `feat/rmb-autoflow` · merge `main` (Studio v2.5 Live Log/ลบกา�
 | 33 | **Automate Flow PR A · `job_manifest.json` (ไฟล์ใหม่)**: schema 1.0 (mode `local_auto` / `cross_colab`, options, assets `refmods/from_image/` / `from_music/`, shots, webhooks, output, checkpoints) + ตรวจ + บันทึก atomic ใต้ไฟล์ล็อก + สถานะรายช็อต + Resume | `studio/pipeline_manifest.py`, `tests/test_pipeline_manifest.py` | ✅ เสร็จ (PR #19) |
 | 34 | **Automate Flow PR B · ตัวคุมลำดับ + `/api/pipeline/*`**: Import Ref → Render Draft (1 ช็อต/งาน, Draft Mode) → อนุมัติ (`auto_approve`) → Batch Upscale → Concat MP4 (+ ผสมเพลง) ผ่าน API เดิมทาง HTTP, Resume / ลองใหม่เฉพาะช็อตที่ล้ม / ยกเลิก | `studio/pipeline_runner.py`, `studio/server.py` (`/api/pipeline/*`), `tests/test_pipeline_runner.py` | ✅ เสร็จ (PR #20) |
 | 35 | **Automate Flow PR C · หน้าเว็บ (Studio v2.17.0)**: แท็บ ▶ Automate Flow ใน ✨ เครื่องมือเสริม: รายการ pipeline บน Drive, เลือกไฟล์ manifest, สลับโหมด, `auto_approve`, ▶ Run Full Pipeline, แถบความคืบหน้ารายช็อต, ✅/🔄 รายช็อต + อนุมัติทั้งหมด, ⏹ หยุด, เปิด Final MP4 | `studio/static/pipeline.js`, `index.html`, `tabs.js`, `style.css`, `server.py` (`/options`), `tests/test_pipeline_ui.py` + `pipeline_ui.spec.js` | ✅ เสร็จ (PR #21) |
-| 36 | **Automate Flow PR D · webhook n8n / LINE OA**: `on_event` → JSON ไป `on_step_done` / `on_pipeline_done` / `on_error` เฉพาะ cross_colab, non-blocking (คิวเดียวเรียงลำดับ), timeout + retry 2 ครั้ง, idempotency key, HMAC ไม่บังคับ, ล้ม = log เตือน ไม่หยุด pipeline | `studio/pipeline_webhook.py`, `studio/server.py` (ผูก webhook), `rmb_video_studio.ipynb` (ส่ง Secret 2 ตัว), `tests/test_pipeline_webhook.py`, `docs/autoflow/n8n_pipeline/` | 🟡 รอรีวิว |
+| 36 | **Automate Flow PR D · webhook n8n / LINE OA**: `on_event` → JSON ไป `on_step_done` / `on_pipeline_done` / `on_error` เฉพาะ cross_colab, non-blocking (คิวเดียวเรียงลำดับ), timeout + retry 2 ครั้ง, idempotency key, HMAC ไม่บังคับ, ล้ม = log เตือน ไม่หยุด pipeline | `studio/pipeline_webhook.py`, `studio/server.py` (ผูก webhook), `rmb_video_studio.ipynb` (ส่ง Secret 2 ตัว), `tests/test_pipeline_webhook.py`, `docs/autoflow/n8n_pipeline/` | ✅ เสร็จ (PR #22) |
+| 37 | **Automate Flow · การ์ดอัปโหลด Manifest (Studio v2.17.1)**: ไอคอน SVG เส้นบางในป้ายเรืองจาง, ป้าย "อัปโหลด Manifest (.json)" + "ลากไฟล์มาวาง หรือคลิกเพื่อเลือกไฟล์", hover / ลากไฟล์ = ขอบไล่สีม่วง→น้ำเงิน, ลากไฟล์มาวางได้, Enter / Space เปิดตัวเลือกไฟล์, แถวท้าย: schema 1.0 + พาธเต็ม (ตัดซ้ายเมื่อล้น) + ปุ่มคัดลอก + ทูลทิป ⓘ | `studio/static/index.html`, `pipeline.js`, `style.css`, `studio/server.py` (`UI_VERSION`), `tests/pipeline_ui.spec.js` | 🟡 รอรีวิว |
 
-## Automate Flow · PR D (รอบนี้ · `pipeline_webhook.py` · แจ้ง n8n / LINE OA)
+## Automate Flow · การ์ดอัปโหลด Manifest (รอบนี้ · Studio v2.17.1 · หน้าเว็บอย่างเดียว)
+- id เดิมอยู่ครบ (`pfDrop`, `pfFile`, `pfRoot`) · พฤติกรรมเลือกไฟล์เดิมไม่เปลี่ยน (ย้ายโค้ดอ่านไฟล์ไปเป็น `loadFile()` ให้ทั้งตัวเลือกไฟล์และการลากวางใช้ร่วมกัน)
+- id ใหม่: `pfUpHint` (ข้อความรอง เปลี่ยนเป็น "ปล่อยเพื่อโหลดไฟล์" ตอนลากไฟล์เข้า), `pfCopyRoot` (คัดลอก `<root>/_System/pipelines/<pipeline_id>/`)
+- `#pfRoot` แสดงพาธเต็มแบบตัดด้านซ้ายเมื่อล้น (เห็น `_System/pipelines/` เสมอ) · พาธเต็ม + `job_manifest.json` อยู่ใน title · ทูลทิป ⓘ ใช้ `[data-tip]` เดิม (+ เปิดด้วยคีย์บอร์ดได้)
+- สีใช้ token เดิม (`--accent`, `--field`, `--line2`, `--muted`) + ฟ้า `#2fb8ff` แบบเดียวกับปุ่ม `.seg`/`.modes` · ไม่มี emoji ในการ์ด (icons.js ไม่ต้องแปลง) · ใช้ได้ทั้งธีมมืด/สว่าง · `prefers-reduced-motion` ปิด transition
+- จอแคบ: `.pf-grid` ใช้ `minmax(0, 1fr)` + `.pf-side { min-width: 0 }` ให้แถวพาธไม่ดันการ์ดล้นจอ 390px
+- ทดสอบ: `test_pipeline_ui` 41 checks (+10: ป้าย/ไอคอน/ไม่มี emoji, พาธเต็ม + title + ทูลทิป, ปุ่มคัดลอก, hover ขอบทึบ, dragenter → `.drag`, drop ไฟล์ → อ่านไฟล์ที่วาง, Enter เปิดตัวเลือกไฟล์, จอ 390px ไม่ล้น) · `test_server` 221
+
+## Automate Flow · PR D (PR #22 · `pipeline_webhook.py` · แจ้ง n8n / LINE OA)
 `server._pipelines()` ผูก `PipelineWebhook.on_event` เข้ากับ PipelineRunner ให้เอง (ยังลง 📜 Live Log เหมือนเดิม)
 
 | ส่วน | ทำอย่างไร |

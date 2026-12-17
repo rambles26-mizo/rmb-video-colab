@@ -25,9 +25,21 @@
     try {
       const d = await api("api/pipeline");
       P.list = d.pipelines || [];
-      setText("#pfRoot", d.root ? `ที่เก็บ: ${d.root}/_System/pipelines/` : "");
-    } catch (e) { P.list = []; setText("#pfRoot", "โหลดรายการไม่ได้: " + e.message); }
+      paintRoot(d.root ? `${d.root}/_System/pipelines/` : "");
+    } catch (e) { P.list = []; paintRoot("", "โหลดรายการไม่ได้: " + e.message); }
     paintList();
+  }
+  // แถวท้ายการ์ดอัปโหลด: พาธเต็มอยู่ใน title / ปุ่มคัดลอก · ข้อความบนจอย่อเหลือส่วนท้าย
+  const REL = "_System/pipelines/<pipeline_id>/";
+  function paintRoot(full, err) {
+    P.root = full;
+    const el = $("#pfRoot");
+    el.classList.toggle("err", !!err);
+    // พาธเต็มบนจอ: ล้นแล้วตัดด้านซ้าย (.pf-path = rtl + LRM) ส่วนท้าย _System/pipelines/ จึงเห็นเสมอ · เต็มอยู่ใน title + ทูลทิป ⓘ
+    el.textContent = err || `\u200E${full || REL}\u200E`;
+    el.title = err || (full ? `${full}<pipeline_id>/job_manifest.json` : `${REL}job_manifest.json`);
+    $("#pfDrop").closest(".pf-up").querySelector(".pf-info").dataset.tip = "ไฟล์ job_manifest.json ตาม schema 1.0\n"
+      + `บันทึกลง ${full || "_System/pipelines/"}<pipeline_id>/\nกด ▶ Run Full Pipeline เพื่อบันทึกลง Drive`;
   }
   function paintList() {
     setText("#pfCount", String(P.list.length));
@@ -139,9 +151,7 @@
   }
 
   // ------------------------------------------------------------------ เลือกไฟล์ manifest ในเครื่อง
-  $("#pfFile").onchange = async (e) => {
-    const f = e.target.files[0];
-    e.target.value = "";
+  async function loadFile(f) {
     if (!f) return;
     let m;
     try { m = JSON.parse(await f.text()); }
@@ -158,6 +168,36 @@
     P.local = m; P.sel = null; P.data = null;
     msg(`โหลด <b>${esc(f.name)}</b> แล้ว · ตั้งโหมด / auto_approve แล้วกด ▶ Run Full Pipeline เพื่อบันทึกลง Drive และเริ่มรัน`, "ok");
     paintList(); paint();
+  }
+  $("#pfFile").onchange = (e) => {
+    const f = e.target.files[0];
+    e.target.value = "";
+    loadFile(f);
+  };
+  // ลากไฟล์มาวาง (.drag = ขอบเรืองม่วง/น้ำเงิน) · Enter / Space บนการ์ด = เปิดตัวเลือกไฟล์
+  const drop = $("#pfDrop");
+  const HINT = $("#pfUpHint").textContent;
+  function dragOn(on) {
+    drop.classList.toggle("drag", on);
+    $("#pfUpHint").textContent = on ? "ปล่อยเพื่อโหลดไฟล์" : HINT;
+  }
+  const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes("Files");
+  ["dragenter", "dragover"].forEach((t) => drop.addEventListener(t, (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault(); e.dataTransfer.dropEffect = "copy"; dragOn(true);
+  }));
+  drop.addEventListener("dragleave", (e) => { if (!drop.contains(e.relatedTarget)) dragOn(false); });
+  drop.addEventListener("drop", (e) => {
+    e.preventDefault(); dragOn(false);
+    const files = [...(e.dataTransfer?.files || [])];
+    loadFile(files[0]);
+  });
+  drop.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("#pfFile").click(); }
+  });
+  $("#pfCopyRoot").onclick = () => {
+    const p = P.root ? `${P.root}<pipeline_id>/` : REL;
+    RMB.copyText(p).then(() => toast("คัดลอกพาธที่เก็บแล้ว"));
   };
 
   // ------------------------------------------------------------------ โหมด / auto_approve
