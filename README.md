@@ -92,7 +92,7 @@
 | 🟠 ส้ม | กำลังตรวจครั้งแรก, Apps Script ขอให้ล็อกอิน (ตั้ง Deploy → Who has access = Anyone), หรือ Broker ผ่านแต่ Webhook ล่าสุดล้มเหลว |
 | 🔴 แดง | Broker ตอบ HTTP ≥ 400 / `{"ok": false}` / `{"error": ...}`, ต่อไม่ได้, timeout 8 วิ หรือส่ง Webhook ล่าสุดล้มเหลว |
 
-- Studio ตรวจ Broker ตอนเปิดและทุก 5 นาที (หรือทันทีเมื่อค่าเปลี่ยน) ด้วย `POST RMB_BROKER_URL` body `{"action":"ping","source":"rmb-studio","ts":…,"token":RMB_BROKER_TOKEN}` + header `Authorization: Bearer <token>` + `X-RMB-Signature` = HMAC-SHA256(body, `RMB_BROKER_SECRET`) ไม่ใส่ token ใน URL (Apps Script `doPost(e)` อ่าน token จาก `e.postData.contents` ได้ ตอบ JSON อะไรก็ได้ที่ไม่มี `ok:false`)
+- Studio ตรวจ Broker ตอนเปิดและทุก 5 นาที (หรือทันทีเมื่อค่าเปลี่ยน) ด้วย `POST RMB_BROKER_URL` body `{"token":RMB_BROKER_TOKEN,"action":"health","args":{},"key":null,"ts":…,"sig":…}` รูปแบบและลายเซ็นเดียวกับ AutoFlow worker (`sig` = HMAC-SHA256(`RMB_BROKER_SECRET`, `ts.action.key`) ตามที่ `state_broker.gs` ตรวจ) ไม่ใส่ token ใน URL หรือ header (Apps Script `doPost(e)` อ่าน token จาก body) ไฟเขียวแสดงเวอร์ชัน Broker ที่ตอบกลับ ต้องตั้ง `RMB_BROKER_TOKEN` ด้วย ถ้าตั้งแค่ URL ไฟจะเป็นสีส้ม
 - มีแค่ Webhook: ไม่ยิงเช็กเอง (กัน workflow ของ n8n ทำงานโดยไม่ตั้งใจ) ใช้ผลการส่งแจ้งเตือนครั้งล่าสุดแทน คลิกที่ไฟเพื่อส่งข้อความทดสอบ 1 ครั้ง
 - คลิกที่ไฟ = ตรวจใหม่ทันที (`POST /api/autoflow/check`) · สถานะอยู่ใน `GET /api/system-status` → `autoflow` และการ์ด Service Health ใน Dashboard
 - ข้อความสถานะแสดงเฉพาะโดเมน ไม่แสดง path, token หรือ secret

@@ -1,7 +1,7 @@
 """AutoFlow · ไคลเอนต์ State Broker (Google Apps Script) และการเขียนไฟล์ลง Drive แบบปลอดภัย
 
 - ทุกคำขอเป็น HTTPS POST ไป Web App ของ Broker (ตอบ 302 → GET echo; urllib ตามให้อัตโนมัติ)
-- ลงชื่อ BROKER_SECRET: sig = hex(HMAC-SHA256(secret, ts + "." + action + "." + key)) (Broker v1.2)
+- ลงชื่อ BROKER_SECRET: sig = hex(HMAC-SHA256(secret, ts + "." + action + "." + key)) (Broker v1.2+)
 - คำขอที่เปลี่ยนข้อมูลส่ง idempotency key เสมอ ส่งซ้ำด้วย key เดิม = ได้ผลเดิม ไม่ทำซ้ำ
 - Broker ล่ม: คำขอที่เปลี่ยนข้อมูลถูกเขียนเป็นไฟล์เหตุการณ์ชื่อไม่ซ้ำใน /RMB_AutoFlow/_System/events/ ให้ n8n นำเข้าทีหลัง
 - ไฟล์สื่อเขียนเป็น .part ก่อนแล้วจึงเปลี่ยนชื่อ (Drive for desktop / drive.mount ไม่เห็นไฟล์ครึ่ง ๆ)
@@ -82,6 +82,22 @@ def sha256_file(path: str) -> str:
     return h.hexdigest()
 
 
+def sign(secret: str, ts: int, action: str, key: str | None) -> str:
+    """ลายเซ็นที่ State Broker ตรวจ (handle_ ใน state_broker.gs): hex(HMAC-SHA256(secret, ts + "." + action + "." + key))"""
+    return hmac.new(secret.encode(), f"{ts}.{action}.{key or ''}".encode(), hashlib.sha256).hexdigest()
+
+
+def request_body(token: str, action: str, args: dict | None = None, key: str | None = None, secret: str = "",
+                 ts: int | None = None) -> dict:
+    """body ของทุกคำขอไป Broker (ใช้ร่วมกันทั้ง worker และไฟสถานะ AutoFlow ใน studio/autoflow.py)
+    Apps Script อ่าน header ไม่ได้ token / ts / sig จึงอยู่ใน body"""
+    body = {"token": token, "action": action, "args": args or {}, "key": key}
+    if secret:
+        body["ts"] = int(time.time()) if ts is None else int(ts)
+        body["sig"] = sign(secret, body["ts"], action, key)
+    return body
+
+
 class BrokerClient:
     MUTATING = {"transition", "patch", "job_done", "heartbeat", "register_worker", "unregister_worker"}
     OUTBOX = {"transition", "patch", "job_done"}      # ไม่เขียน heartbeat/ลงทะเบียน ลง outbox (หมดความหมายเมื่อช้า)
@@ -99,11 +115,7 @@ class BrokerClient:
         return bool(self.url and self.token)
 
     def _body(self, action: str, args: dict, key: str | None) -> bytes:
-        body = {"token": self.token, "action": action, "args": args or {}, "key": key}
-        if self.secret:
-            ts = int(time.time())
-            body["ts"] = ts
-            body["sig"] = hmac.new(self.secret.encode(), f"{ts}.{action}.{key or ''}".encode(), hashlib.sha256).hexdigest()
+        body = request_body(self.token, action, args, key, self.secret)
         return json.dumps(body, ensure_ascii=False).encode("utf-8")
 
     def call(self, action: str, args: dict | None = None, key: str | None = None) -> dict:

@@ -1,6 +1,6 @@
 # BUILD_STATUS
 
-**สถานะ: 🟢 IN_REVIEW (รวม PR #1 AutoFlow เฟส 1–4 กับ Studio v2.5–v2.9 แล้ว · PR #1 `feat/rmb-autoflow` → `main`)**
+**สถานะ: 🟡 IN_REVIEW · Stability Hotfix R1–R3 (branch `claude/project-thread-rymyzg` → `main`) · PR #1 AutoFlow เฟส 1–4 + Studio v2.5–v2.9 merge เข้า `main` แล้ว (`93aefa0`) · ยังไม่ได้ทดสอบบน Colab L4 จริง**
 
 งาน: RMB AutoFlow ระบบผลิตวิดีโอ AI 2–5 นาทีอัตโนมัติ คู่ขนานกับโหมด Manual เดิม · เฟส 1 = Schema ไฟล์กลาง + State Broker + Claude Desktop · เฟส 2 = สคริปต์ฝั่ง Intel NUC · เฟส 3 = n8n workflows 3 ตัว + Skill `rmb-autoflow-director`
 
@@ -30,7 +30,22 @@ Branch: `feat/rmb-autoflow` · merge `main` (Studio v2.5 Live Log/ลบกา�
 | 19 | จุดเริ่มงานไม่บังคับ: `entry_type` (song_first / script_first / asset_first), `timing_mode` (beat_grid / speech_driven / free_pacing), `shot_type` (VOCAL_SYNC / NATIVE_DIALOGUE / B_ROLL ผสมได้) ใน schema + validator + SKILL.md/SYSTEM_PROMPT + Broker init_shots + n8n (`timingMode()` แทน `m.mode`, ไม่เจน TTS ให้ NATIVE_DIALOGUE) + Colab (ไม่ส่งเสียงอ้างอิงให้ NATIVE_DIALOGUE) + NUC (`trim_head_s` / `trim_tail_s` / `auto_trim_silence`, ผสมเสียง H3 ของ NATIVE_DIALOGUE ตอนต่อไฟล์) | `schemas/*`, `validate_autoflow.py`, `rmb-autoflow-director/SKILL.md` (+zip), `n8n/src/*`, `studio/autoflow_*.py`, `nuc/*` | ✅ เสร็จ |
 | 20 | หลายเทค `takes[]` + `selected_take_id`: Broker เพิ่มเทคตอนตัวร่างเสร็จ, retry = rejected (ไฟล์ยังอยู่), action `select_take` / `take_qc`, LINE `เทค 4 2`, อัพสเกล/ต่อไฟล์ใช้เทคที่เลือก | `state_broker.gs` (v1.3.0), `manifest.schema.json`, `n8n/src/06_parse.js`, `08_handlers.js`, `nuc_worker.py` | ✅ เสร็จ |
 | 21 | NUC `config.yaml` จุดเดียว (env ทับได้ ความลับอยู่ `.env` เท่านั้น) + Feature Flags ปิดเป็นค่าเริ่มต้น (`enable_auto_silence_trim`, `enable_asr_qc`, `enable_audio_spike_check`) + `nuc/hooks/` (post_render_hooks: `audio_spike_check`, `asr_qc` faster-whisper, ปลั๊กอิน `โมดูล:ฟังก์ชัน`) + งาน `take_qc` | `nuc/config.yaml`, `nuc/hooks/`, `nuc/nuc_worker.py` (2.1.0), `nuc_worker_patch.py` (1.1.0), `requirements.txt` (+pyyaml) | ✅ เสร็จ |
+| 22 | **Stability Hotfix (Audit R1–R3, Studio v2.9.1 / worker 1.0.1)**: R1 Auto-Unassign นับงาน Manual ที่ไม่ใช้ GPU เป็น active (🧊 C++ 3D ในคิว CPU, การพิมพ์/คลิกในหน้า Studio เช่นแก้ Storyboard ผ่าน `POST /api/activity` จาก `activity.js` ไม่เกินนาทีละครั้ง) · R2 `comfy.free()` คืนผลจริง (ไม่กลืน error) + `verify=True` ของ AutoFlow เช็ก `/system_stats` ว่า VRAM ว่าง ≥ 60% (`RMB_VRAM_FREE_MIN_RATIO`) ก่อนส่ง `vram_freed` ให้ Broker ล้างไม่ผ่าน → ช็อตคืน `pending_draft` (OOM) · R3 ไฟ AutoFlow ส่ง `action: health` ด้วย body + ลายเซ็น `ts.action.key` ตัวเดียวกับ worker (`autoflow_broker.request_body`) แสดงเวอร์ชัน Broker · ส่วนเสริม: ลบไฟล์ชั่วคราว `outputs/autoflow/` เมื่ออัพสเกลล้ม, ไม่ล้าง VRAM ซ้ำก่อนรอบอัพสเกลที่ 2, `/api/free` ไม่ล้างระหว่าง AutoFlow ถือ GPU, log Draft Mode บอกผลล้าง VRAM จริง | `studio/autoflow.py`, `autoflow_broker.py`, `autoflow_worker.py`, `comfy_client.py`, `jobs.py`, `server.py`, `static/activity.js`, `static/autoflow.js`, `index.html`, `README.md`, `tests/test_autoflow.py`, `tests/test_autoflow_worker.py` | 🟡 IN_REVIEW (PR) |
 
+
+## Stability Hotfix R1–R3 (รอบนี้)
+กติกาที่ผู้ใช้ยืนยัน: ล้าง VRAM ทุกช็อตใช้กับ **ตัวร่าง (Draft) เท่านั้น** ส่วน Final Upscale จะเปลี่ยนเป็น **Batch Upscale** ในรอบถัดไป (เตรียมโครงไว้แล้ว: `AutoflowWorker._upscale_stages()` แยกเป็นหน่วยย่อยของ 1 ช็อต ใช้ซ้ำในลูปแบบรวมรอบได้)
+
+| ข้อ | ปัญหาเดิม | แก้แล้ว |
+|---|---|---|
+| R1 | Auto-Unassign นับแค่งาน GPU ของ Manual ปิด Colab ได้ระหว่างเรนเดอร์ C++ 3D หรือแก้ Storyboard | `AutoflowWorker.user_activity()` / `idle_start()` นับ `jobs.cpu_current` / `cpu_queue` และ `ctx.activity` (จาก `POST /api/activity`) เวลาว่างเริ่มนับใหม่หลังกิจกรรมล่าสุด · เปิดแท็บทิ้งไว้เฉย ๆ ไม่นับ |
+| R2 | `comfy_client.free()` กลืน exception ทุกชนิด `vram_freed` เป็น true เสมอ | `free()` คืน `{ok, error, verified, free_gb, total_gb}` ไม่โยน error (Manual เรียกได้เหมือนเดิม `verify=False`) · AutoFlow ใช้ `verify=True` รอ ≤ 15 วิ ให้ VRAM ว่างกลับ ≥ 60% · ComfyUI ที่ไม่มี `/system_stats` → เชื่อคำสั่ง `/free` (`verified: false`) |
+| R3 | ไฟ AutoFlow ส่ง `action: ping` (Broker ไม่รู้จัก) และเซ็น HMAC ทั้ง body ใน header (Broker ไม่ตรวจ) → แดงตลอด | `ping_broker()` ส่ง `health` ผ่าน `request_body()` ตัวเดียวกับ `BrokerClient` (token/ts/sig ใน body) ไม่ส่ง token ใน header · ไม่มี token → ส้ม ไม่ยิง · `UNAUTHORIZED` แนะนำให้ตรวจ token/secret |
+
+ข้อสังเกต R5 (ยังไม่แก้ เป็นไฟล์นอก repo): `autoflow/phase3/state_broker.gs` ในโฟลเดอร์กลางของโปรเจกต์เป็น v1.2.0 แต่ใน repo เป็น v1.3.0 (มี `takes[]`, `select_take`) ให้ deploy จาก `docs/autoflow/broker/state_broker.gs` ใน repo เท่านั้น
+
+### ผลทดสอบรอบ Hotfix
+`test_autoflow` 29 · `test_autoflow_worker` 73 · `test_server` 186 · `test_cpp3d` 45 · `test_workflows` 36 · `test_autoflow_schemas` 71 · `test_cu_ledger` 14 · `test_naming` 16 · n8n `test_lib` 62 · Broker sim 95 ผ่านทั้งหมด · `test_nuc_worker` 106 ผ่านบน `main` ก่อนแก้ (ไม่มีไฟล์ `nuc/` เปลี่ยน) · n8n `e2e.js` ต้องมี n8n CLI (ไม่มีในเครื่องทดสอบ ล้มเหมือนกันบน `main`) · ยังไม่ได้ทดสอบบน Colab L4 จริง
 
 ## รวม PR #1 กับ Studio v2.5–v2.9 (แก้ conflict 8 ไฟล์ + 5 ไฟล์รอบ v2.8–v2.9)
 | ไฟล์ | วิธีรวม |

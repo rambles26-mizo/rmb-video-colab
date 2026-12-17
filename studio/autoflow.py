@@ -2,8 +2,8 @@
 
 ค่าทั้งหมดอ่านจาก environment variable ที่ notebook ส่งมาจาก Colab Secrets เท่านั้น (ไม่เขียนลง repo / log):
 - RMB_BROKER_URL     URL ของ Apps Script Web App (…/exec) หรือ endpoint ของ Broker
-- RMB_BROKER_TOKEN   (ไม่บังคับ) ส่งใน body และ header Authorization ไม่ใส่ใน URL
-- RMB_BROKER_SECRET  (ไม่บังคับ) ใช้เซ็น body ด้วย HMAC-SHA256 → header X-RMB-Signature และฟิลด์ sig
+- RMB_BROKER_TOKEN   token ของ Broker (TOKEN_COLAB_VIDEO) ส่งใน body ไม่ใส่ใน URL (Broker ต้องใช้ token ทุก action รวม health)
+- RMB_BROKER_SECRET  (ไม่บังคับ) เซ็นแบบเดียวกับ worker: sig = HMAC-SHA256(secret, ts.action.key) ใน body (autoflow_broker.request_body)
 - RMB_WEBHOOK_URL    Webhook แจ้งเตือน (n8n / Discord / ntfy / Telegram) ดู notify.py
 - RMB_AUTOFLOW       (ไม่บังคับ) 1 = เปิดโหมด AutoFlow แม้ยังไม่มี URL (ไฟเขียวแบบ "เปิดโหมดแล้ว")
 
@@ -12,8 +12,6 @@
 """
 from __future__ import annotations
 
-import hashlib
-import hmac
 import json
 import os
 import time
@@ -22,6 +20,7 @@ import urllib.parse
 import urllib.request
 
 import notify
+from autoflow_broker import request_body
 
 ENV_KEYS = ("RMB_BROKER_URL", "RMB_BROKER_TOKEN", "RMB_BROKER_SECRET", "RMB_WEBHOOK_URL")
 CHECK_EVERY_S = 300
@@ -46,23 +45,16 @@ def mask(url: str) -> str:
         return "?"
 
 
-def _sign(secret: str, body: bytes) -> str:
-    return hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
-
-
 def ping_broker(cfg: dict, timeout: float = TIMEOUT_S) -> dict:
-    """POST {action:"ping"} ไปที่ Broker (Apps Script อ่าน token จาก body ได้ เพราะ doPost อ่าน header ไม่ได้)
+    """POST {action:"health"} ไปที่ Broker ด้วย body และลายเซ็นแบบเดียวกับ AutoFlow worker (BrokerClient)
+    (Apps Script อ่าน token จาก body เพราะ doPost อ่าน header ไม่ได้ · ACTIONS ของ Broker ไม่มี "ping" มีแต่ "health")
     Apps Script ตอบ 302 ไป script.googleusercontent.com แล้ว urllib ตามไปด้วย GET เอง"""
     url = cfg["broker"]
-    payload = {"action": "ping", "source": "rmb-studio", "ts": int(time.time())}
-    if cfg.get("token"):
-        payload["token"] = cfg["token"]
-    body = json.dumps(payload, separators=(",", ":")).encode()
+    if not cfg.get("token"):
+        return {"state": "warn", "text": f"Broker {mask(url)} ตั้ง URL แล้วแต่ยังไม่มี RMB_BROKER_TOKEN ใน Colab Secrets"}
+    body = json.dumps(request_body(cfg["token"], "health", {}, None, cfg.get("secret") or ""),
+                      separators=(",", ":")).encode()
     headers = {"Content-Type": "application/json", "User-Agent": "RMB-Video-Studio"}
-    if cfg.get("token"):
-        headers["Authorization"] = f"Bearer {cfg['token']}"
-    if cfg.get("secret"):
-        headers["X-RMB-Signature"] = _sign(cfg["secret"], body)
     t0 = time.time()
     host = mask(url)
     try:
@@ -87,8 +79,12 @@ def ping_broker(cfg: dict, timeout: float = TIMEOUT_S) -> dict:
         data = None
     if isinstance(data, dict) and (data.get("ok") is False or data.get("error")):
         err = str(data.get("error") or data.get("message") or "ok=false")[:120]
-        return {"state": "bad", "text": f"Broker {host} ตอบ error: {err}", "ms": ms}
-    return {"state": "ok", "text": f"Broker {host} ตอบใน {ms} ms", "ms": ms}
+        code = str(data.get("code") or "")
+        hint = " (ตรวจ RMB_BROKER_TOKEN / RMB_BROKER_SECRET ให้ตรงกับ Script Properties ของ Broker)" if code == "UNAUTHORIZED" else ""
+        return {"state": "bad", "text": f"Broker {host} ตอบ error: {err}{hint}", "ms": ms, "code": code or None}
+    ver = ((data or {}).get("data") or {}).get("version") if isinstance(data, dict) else None
+    return {"state": "ok", "text": f"Broker {host}{f' v{ver}' if ver else ''} ตอบใน {ms} ms", "ms": ms,
+            "version": ver}
 
 
 class AutoFlow:

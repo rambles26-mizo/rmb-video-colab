@@ -355,6 +355,19 @@ class SizedFakeComfy(FakeComfy):
     def __init__(self, out_dir, draft_mp4, up_mp4):
         super().__init__(out_dir, draft_mp4)
         self.draft, self.up = draft_mp4, up_mp4
+        self.vram_free_gb: float | None = 22.0          # /system_stats แบบ L4 หลังล้างโมเดล (None = ComfyUI ไม่มี endpoint)
+
+    def app(self):
+        app = super().app()
+        app.router.add_get("/system_stats", self.system_stats)
+        return app
+
+    async def system_stats(self, request):
+        if self.vram_free_gb is None:
+            return web.json_response({"error": "not found"}, status=404)
+        gb = 1024 ** 3
+        return web.json_response({"devices": [{"name": "cuda:0 NVIDIA L4", "type": "cuda", "vram_total": int(23.6 * gb),
+                                               "vram_free": int(self.vram_free_gb * gb)}]})
 
     async def run(self, pid, prompt):
         up = any("FlashVSR" in n["class_type"] or "SeedVR2" in n["class_type"] for n in prompt.values())
@@ -611,6 +624,55 @@ async def test_worker(tmp):
             fb.jobs.append(job("J8", "upscale", pid, ["S05"], upscale_recipe="seedvr2_flashvsr"))
             await w.tick()
             ok(len(fake.prompts) == n0 and fb.shot("S05")["status"] == "done", "อัพสเกลซ้ำด้วย content_hash เดิม → ข้าม")
+            # อัพสเกลล้มกลางทาง (ไม่มีโหนด FlashVSR) → ไม่ทิ้งตัวร่างที่คัดลอกไว้ใน outputs/autoflow/ ให้โผล่ในแกลเลอรี Manual
+            fb.shot("S03")["status"] = "pending_upscale"
+            fake.missing_nodes.update({"AILab_FlashVSR_Advanced", "AILab_FlashVSR"})
+            fb.jobs.append(job("J8b", "upscale", pid, ["S03"], upscale_recipe="seedvr2_flashvsr"))
+            await w.tick()
+            fake.missing_nodes.difference_update({"AILab_FlashVSR_Advanced", "AILab_FlashVSR"})
+            left = [f for f in glob.glob(os.path.join(out, "autoflow", pid, "**", "*"), recursive=True) if os.path.isfile(f)]
+            ok(fb.shot("S03")["status"] == "pending_upscale" and not left,
+               f"อัพสเกลล้ม → คืน pending_upscale และลบไฟล์ชั่วคราวใน outputs/autoflow/ ({len(left)} ไฟล์ค้าง)")
+
+            # ---------------- vram_freed จริง: ComfyUI ล้างไม่ได้ / VRAM ไม่คืน → ไม่รายงาน vram_freed=true ให้ Broker
+            import comfy_client  # noqa: E402
+            comfy_client.FREE_VERIFY_S, comfy_client.FREE_POLL_S = 0.3, 0.05
+            ok(await w._free_vram() is True and w.last_free["verified"] and w.last_free["free_gb"] == 22.0,
+               "ล้าง VRAM แล้วยืนยันจาก /system_stats (ว่าง 22/23.6 GB) → vram_freed = True")
+            fake.vram_free_gb = None
+            ok(await w._free_vram() is True and w.last_free["verified"] is False,
+               "ComfyUI ไม่มี /system_stats → เชื่อผลคำสั่ง /free (verified = False) งานไม่ล้มทุกช็อต")
+            fake.vram_free_gb = 2.0
+            ok(await w._free_vram() is False and "2.0/23.6" in (w.last_free["error"] or ""),
+               f"VRAM ไม่คืนหลังล้าง → vram_freed = False ({w.last_free['error']})")
+            s1b = fb.shot("S01")
+            s1b.update(status="pending_draft", lease=None)
+            nrev = len([c for c in fb.actions("transition") if c[1]["to"] == "review"])
+            fb.jobs.append(job("J_oom", "render_drafts", pid, ["S01"], new_seed=True))
+            await w.tick()
+            ok(fb.shot("S01")["status"] == "pending_draft" and fb.shot("S01")["error"]["code"] == "OOM"
+               and len([c for c in fb.actions("transition") if c[1]["to"] == "review"]) == nrev,
+               "ล้าง VRAM หลังช็อตไม่ผ่าน → คืนช็อตเป็น pending_draft (OOM) ไม่ส่งผลที่ vram_freed ไม่จริงให้ Broker")
+            fake.vram_free_gb = 22.0
+            orig_post = ctx.comfy.post
+
+            async def dead_post(path, data, timeout=30):
+                raise OSError("ComfyUI down")
+            ctx.comfy.post = dead_post
+            ok(await w._free_vram() is False and "ComfyUI down" in w.last_free["error"],
+               "ComfyUI ไม่รับคำสั่ง /free → ไม่กลืน error (vram_freed = False พร้อมสาเหตุ)")
+            r0 = await ctx.comfy.free()
+            ok(r0["ok"] is False and r0["error"], "comfy.free() คืนผลจริงแทนการ pass เงียบ (Manual เรียกได้ไม่โยน error)")
+            ctx.comfy.post = orig_post
+            async with s.get(f"{base}/api/autoflow") as r:
+                st = await r.json()
+            ok(st["last_free"] and "ok" in st["last_free"], "สถานะ AutoFlow แสดงผลล้าง VRAM ล่าสุด")
+            await ctx.gpu_lock.acquire()
+            try:
+                async with s.post(f"{base}/api/free", json={}) as r:
+                    ok(r.status == 409, "ปุ่ม 🧹 /api/free ไม่ล้างระหว่าง AutoFlow ถือ GPU อยู่")
+            finally:
+                ctx.gpu_lock.release()
 
             # ---------------- Manual ได้ก่อน
             ctx.jobs.current = {"id": "manual"}
@@ -637,6 +699,25 @@ async def test_worker(tmp):
             res = await w.tick()
             ok(res == "idle" and not unassigned, "ยังมีงานในคิว → ไม่ปิดเครื่อง")
             fb.queue_jobs = [{"job_id": "J1", "kind": "render_drafts", "status": "done"}]
+            # Auto-Unassign ต้องนับงาน Manual ที่ไม่ใช้ GPU เป็น active (C++ 3D / แก้ Storyboard)
+            async with s.post(f"{base}/api/activity", json={"source": "storyboard"}) as r:
+                ok(r.status == 200 and ctx.activity["source"] == "storyboard", "POST /api/activity บันทึกกิจกรรมผู้ใช้")
+            await asyncio.sleep(0.02)
+            res = await w.tick()
+            ok(res == "idle" and not unassigned and w.status()["user_activity"]["source"] == "storyboard",
+               "ผู้ใช้เพิ่งแก้ Storyboard → นับเป็น active ไม่ปิดเครื่อง")
+            await asyncio.sleep(0.12)
+            ctx.jobs.cpu_current = "c3d-test"
+            res = await w.tick()
+            ctx.jobs.cpu_current = None
+            ok(res == "idle" and not unassigned, "งาน 🧊 C++ 3D กำลังเรนเดอร์ในคิว CPU → ไม่ปิดเครื่อง")
+            real_q, ctx.jobs.cpu_queue = ctx.jobs.cpu_queue, asyncio.Queue()   # คิวแยก ไม่ให้ cpu_worker จริงดึงไป
+            ctx.jobs.cpu_queue.put_nowait("c3d-wait")
+            await asyncio.sleep(0.12)
+            res = await w.tick()
+            ctx.jobs.cpu_queue = real_q
+            ok(res == "idle" and not unassigned, "งาน C++ 3D รอคิว CPU → ไม่ปิดเครื่อง")
+            await asyncio.sleep(0.12)
             res = await w.tick()
             ok(res == "unassigned" and unassigned == [1] and fb.actions("unregister_worker")
                and fb.actions("heartbeat")[-1][1]["status"] == "stopping" and w.state == "unassigned" and not w.enabled,

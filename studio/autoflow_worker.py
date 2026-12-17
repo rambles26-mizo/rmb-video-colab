@@ -8,6 +8,7 @@
           ล้าง VRAM (/free) → เขียน Drive แบบ .part → transition พร้อม content_hash, probe, model_load_s, render_s, CU
 ข้ามช็อตที่ content_hash ตรงกับผลเดิม, heartbeat ต่ออายุ lease ทุก 60 วินาที, งานโหมด Manual ได้คิวก่อนเสมอ
 คิวว่างเกิน 10 นาทีและทุกโปรเจกต์รอคนอนุมัติ → flush Drive แจ้ง Broker แล้วขอให้ notebook เรียก runtime.unassign()
+  (ไม่นับเป็นว่างถ้ามีงาน Manual: GPU, 🧊 C++ 3D ในคิว CPU หรือผู้ใช้เพิ่งพิมพ์/คลิกในหน้า Studio เช่นแก้ Storyboard)
 
 ตั้งค่าผ่าน environment (ขั้นที่ 5 ของ notebook ส่งจาก Colab Secrets):
   RMB_BROKER_URL, RMB_BROKER_TOKEN (= TOKEN_COLAB_VIDEO), RMB_BROKER_SECRET
@@ -33,7 +34,7 @@ import naming
 import workflow_builder as wb
 from autoflow_broker import BrokerClient, BrokerError, copy_atomic, ikey, now_iso, sha256_file, write_atomic
 
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 HEARTBEAT_S = 60
 POLL_S = 20
 CRF_INTERMEDIATE = 12
@@ -113,15 +114,21 @@ class AutoflowWorker:
         self.stats = {"shots_rendered": 0, "shots_skipped": 0, "shots_upscaled": 0, "shots_failed": 0, "jobs": 0,
                       "unassigned": None}
         self._sha_cache: dict[str, tuple[float, str]] = {}
+        self.last_free: dict | None = None
 
     # ------------------------------------------------------------------ ควบคุมจาก Studio
     def status(self) -> dict:
         return {"version": VERSION, "enabled": self.enabled, "state": self.state, "worker_id": self.worker_id,
                 "configured": self.broker.enabled, "root": self.root, "root_exists": os.path.isdir(self.root),
                 "audio_mode": self.audio_mode, "auto_unassign": self.auto_unassign, "idle_min": self.idle_min,
-                "idle_s": round(time.time() - self.idle_since) if self.idle_since else None,
+                "idle_s": round(time.time() - self.idle_start()) if self.idle_since else None,
+                "user_activity": self._activity_brief(), "last_free": self.last_free,
                 "current": dict(self.current), "stats": dict(self.stats), "outbox": self.broker.outbox_count,
                 "log": self.log[-40:]}
+
+    def _activity_brief(self) -> dict | None:
+        at, src = self.user_activity()
+        return {"source": src, "ago_s": max(0, round(time.time() - at))} if at else None
 
     def configure(self, *, enabled: bool | None = None, auto_unassign: bool | None = None, audio_mode: str | None = None):
         if audio_mode in ("fully_copy", "reference"):
@@ -159,8 +166,27 @@ class AutoflowWorker:
         return await asyncio.to_thread(fn, action, args, key)
 
     def _manual_busy(self) -> bool:
+        """งาน Manual ที่ใช้ GPU (คิว ComfyUI) ทำอยู่/รอคิว → AutoFlow หลีกทางให้"""
         jobs = getattr(self.ctx, "jobs", None)
         return bool(jobs and (jobs.current or not jobs.queue.empty()))
+
+    def user_activity(self) -> tuple[float | None, str | None]:
+        """กิจกรรม Manual ล่าสุดที่ไม่ใช้ GPU แต่ต้องไม่ปิดเครื่องระหว่างทำ: (เวลา, ที่มา)
+        - งาน 🧊 C++ 3D ในคิว CPU ทำอยู่/รอคิว → นับเป็น "ตอนนี้"
+        - ผู้ใช้พิมพ์/คลิกในหน้า Studio (แก้ Storyboard, C++ 3D, Gemini, ElevenLabs ฯลฯ) ผ่าน POST /api/activity"""
+        jobs = getattr(self.ctx, "jobs", None)
+        cpu_q = getattr(jobs, "cpu_queue", None)
+        if jobs and (getattr(jobs, "cpu_current", None) or (cpu_q is not None and not cpu_q.empty())):
+            return time.time(), "cpp3d"
+        act = getattr(self.ctx, "activity", None) or {}
+        return (act.get("at") or None), act.get("source")
+
+    def idle_start(self) -> float | None:
+        """เริ่มนับเวลาว่างของ Auto-Unassign = หลังสุดของ (คิว AutoFlow ว่าง, กิจกรรม Manual ล่าสุด)"""
+        if self.idle_since is None:
+            return None
+        at, _ = self.user_activity()
+        return max(self.idle_since, at or 0.0)
 
     def _cu_rate(self) -> float:
         try:
@@ -350,13 +376,18 @@ class AutoflowWorker:
         return outputs, round(load, 2), round(t1 - t0 - load, 2)
 
     async def _free_vram(self) -> bool:
-        """บังคับล้าง VRAM หลังจบทุกช็อต (กฎ L4 24GB) คืน True เมื่อ ComfyUI รับคำสั่ง"""
+        """บังคับล้าง VRAM (กฎ L4 24GB: ตัวร่างล้างหลังจบทุก 1 ช็อต) คืน True เมื่อ ComfyUI รับคำสั่ง /free
+        และ /system_stats ยืนยันว่า VRAM ว่างกลับมาแล้ว ค่านี้คือ vram_freed ที่ส่งให้ Broker (ไม่ได้ตั้ง True เอง)"""
         try:
-            await self.ctx.comfy.free()
-            return True
-        except Exception as e:  # noqa: BLE001
-            self._log(f"⚠️ ล้าง VRAM ไม่ผ่าน: {e}")
-            return False
+            r = await self.ctx.comfy.free(verify=True)
+        except Exception as e:  # noqa: BLE001 ไคลเอนต์ ComfyUI แบบเก่า/จำลองอาจโยน error
+            r = {"ok": False, "error": f"{type(e).__name__}: {e}", "verified": False}
+        if not isinstance(r, dict):              # ไคลเอนต์ที่ไม่คืนผล: ถือว่าสำเร็จเมื่อไม่โยน error
+            r = {"ok": True, "error": None, "verified": False}
+        self.last_free = {**r, "at": now_iso()}
+        if not r.get("ok"):
+            self._log(f"⚠️ ล้าง VRAM ไม่ผ่าน: {r.get('error') or 'ไม่ทราบสาเหตุ'}")
+        return bool(r.get("ok"))
 
     def _output_path(self, item: dict) -> str:
         return os.path.join(self.ctx.output_dir, item.get("subfolder") or "", item["filename"])
@@ -543,11 +574,13 @@ class AutoflowWorker:
                 if not item:
                     raise ShotError("COMFY_ERROR", "ComfyUI ไม่ได้ส่งไฟล์ผลลัพธ์กลับมา")
                 local = self._output_path(item)
-                await asyncio.to_thread(copy_atomic, local, dst)
                 try:
-                    os.remove(local)
-                except OSError:
-                    pass
+                    await asyncio.to_thread(copy_atomic, local, dst)
+                finally:                                    # ไม่ทิ้งไฟล์ใน outputs/autoflow/ แม้คัดลอกลงโปรเจกต์ไม่สำเร็จ
+                    try:
+                        os.remove(local)
+                    except OSError:
+                        pass
                 write_atomic(cache, json.dumps({"path": rel, "seed": seed, "at": now_iso()}).encode())
                 self.stats["shots_rendered"] += 1
             if not vram_freed:
@@ -556,7 +589,7 @@ class AutoflowWorker:
             if probe["frames"] < int(ms["timing"]["trim_frames"]):
                 raise ShotError("VALIDATION", f"ตัวร่างมี {probe['frames']} เฟรม น้อยกว่า trim_frames {ms['timing']['trim_frames']}")
             patch = {"draft": {"seed": seed, "content_hash": chash, "path": rel, "probe": probe, "finished_at": now_iso(),
-                               "render_s": render_s, "load_s": load_s, "vram_freed": True}}
+                               "render_s": render_s, "load_s": load_s, "vram_freed": vram_freed}}
             await self._b("transition", {"project_id": pid, "shot_id": sid, "from": "rendering_draft", "to": "review",
                                          "worker_id": self.worker_id, "patch": patch, "cu_rate": self._cu_rate()},
                           ikey(job["job_id"], sid, "done", attempt), outbox=True)
@@ -626,6 +659,7 @@ class AutoflowWorker:
             cache = os.path.join(self.pdir(pid), "06_Final", "upscaled_6s", ".cache", f"{uhash}.json")
             hit = await asyncio.to_thread(self._read_json, cache)
             up_s = 0.0
+            freed = True
             if hit and os.path.exists(os.path.join(self.pdir(pid), hit["path"])):
                 rel = hit["path"]
                 self.stats["shots_skipped"] += 1
@@ -633,46 +667,21 @@ class AutoflowWorker:
             else:
                 # วางตัวร่างในโฟลเดอร์ output ของ ComfyUI ให้ LoadVideo อ่าน ("autoflow/<pid>/x.mp4 [output]")
                 cur = os.path.join(self.ctx.output_dir, "autoflow", pid, os.path.basename(src))
-                await asyncio.to_thread(copy_atomic, src, cur)
                 temps = [cur]
-                for si, st in enumerate(stages):
-                    cfg = dict(st["cfg"], crf=CRF_INTERMEDIATE)
-                    if cfg.get("advanced") and await self.ctx.comfy.has_node(cfg.get("advanced_node", "")) is False:
-                        cfg.pop("advanced", None)
-                    if cfg.get("node") and await self.ctx.comfy.has_node(cfg["node"]) is False:
-                        raise ShotError("COMFY_ERROR", f"ComfyUI ยังไม่มีโหนด {cfg['node']} ({st['key']})")
-                    await self._free_vram()                          # ล้าง VRAM ก่อนทุกรอบอัพสเกล
-                    relin = os.path.relpath(cur, self.ctx.output_dir).replace(os.sep, "/")
-                    up = wb.build_upscale(st["wf"], cfg, video_file=f"{relin} [output]", seed=int(ms["draft"].get("seed") or 1),
-                                          filename_prefix=f"autoflow/{pid}/{sid}_up{si + 1}_{st['key']}")
-                    self._log(f"{sid}: อัพสเกลรอบ {si + 1}/{len(stages)} {st['key']}")
-                    try:
-                        outputs, load_s, run_s = await self._comfy_run(up)
-                    finally:
-                        freed = await self._free_vram()
-                    up_s += load_s + run_s
-                    item = ((outputs.get(wb.find(up, "RMB:save")) or {}).get("images") or [None])[0]
-                    if not item:
-                        raise ShotError("COMFY_ERROR", f"อัพสเกล {st['key']} ไม่ได้ไฟล์ผลลัพธ์")
-                    cur = self._output_path(item)
-                    temps.append(cur)
-                    if not freed:
-                        raise ShotError("OOM", "ล้าง VRAM หลังอัพสเกลไม่สำเร็จ")
-                size = await asyncio.to_thread(naming.probe, cur)
-                name = naming.upscaled_name(os.path.basename(src), size, tools, ".mp4")
-                rel = f"06_Final/upscaled_6s/{name}"
-                await asyncio.to_thread(copy_atomic, cur, os.path.join(self.pdir(pid), rel))
-                for f in temps:
-                    try:
-                        os.remove(f)
-                    except OSError:
-                        pass
+                try:
+                    rel, up_s = await self._upscale_stages(pid, sid, ms, src, cur, stages, tools, temps)
+                finally:
+                    for f in temps:                                  # ล้างไฟล์ชั่วคราวใน outputs/autoflow/ ทั้งสำเร็จและล้ม
+                        try:                                         # (ไม่ให้ค้างบน Drive และโผล่ในแกลเลอรี Manual)
+                            os.remove(f)
+                        except OSError:
+                            pass
                 write_atomic(cache, json.dumps({"path": rel, "recipe": key, "at": now_iso()}).encode())
                 self.stats["shots_upscaled"] += 1
             dst = os.path.join(self.pdir(pid), rel)
             probe = await asyncio.to_thread(probe_full, dst)
             patch = {"upscale": {"path": rel, "content_hash": uhash, "probe": probe, "finished_at": now_iso(),
-                                 "upscale_s": round(up_s, 2), "vram_freed": True}}
+                                 "upscale_s": round(up_s, 2), "vram_freed": freed}}
             await self._b("transition", {"project_id": pid, "shot_id": sid, "from": "upscaling", "to": "done",
                                          "worker_id": self.worker_id, "patch": patch, "cu_rate": self._cu_rate()},
                           ikey(job["job_id"], sid, "updone"), outbox=True)
@@ -695,6 +704,44 @@ class AutoflowWorker:
                 self._log(f"{sid}: ⚠️ แจ้งผลล้มไม่ผ่าน {be}")
             return {"ok": False, "cu": (time.time() - t_start) / 3600 * self._cu_rate()}
 
+    async def _upscale_stages(self, pid, sid, ms, src, cur, stages, tools, temps) -> tuple[str, float]:
+        """อัพสเกล 1 ช็อตทีละรอบ (stage) คืน (path สัมพัทธ์ในโปรเจกต์, วินาทีที่ใช้กับ GPU) ไฟล์ชั่วคราวทุกไฟล์ถูกเพิ่มใน temps ให้ผู้เรียกลบ
+        ตอนนี้ยังล้าง VRAM ทุกรอบของทุกช็อต รอบถัดไปจะเปลี่ยนเป็น Batch Upscale (โหลดโมเดลครั้งเดียวต่อรอบหลายช็อต)
+        แบบ JobManager._upscale ของโหมด Manual โดยใช้ฟังก์ชันนี้เป็นหน่วยย่อย"""
+        up_s = 0.0
+        await asyncio.to_thread(copy_atomic, src, cur)
+        for si, st in enumerate(stages):
+            cfg = dict(st["cfg"], crf=CRF_INTERMEDIATE)
+            if cfg.get("advanced") and await self.ctx.comfy.has_node(cfg.get("advanced_node", "")) is False:
+                cfg.pop("advanced", None)
+            if cfg.get("node") and await self.ctx.comfy.has_node(cfg["node"]) is False:
+                raise ShotError("COMFY_ERROR", f"ComfyUI ยังไม่มีโหนด {cfg['node']} ({st['key']})")
+            # ล้าง VRAM ก่อนรอบแรก (โมเดลตัวร่าง/งานก่อนหน้าอาจค้าง) รอบถัดไปไม่ต้องล้างซ้ำ เพราะหลังจบทุกรอบ
+            # ล้างและยืนยันด้วย /system_stats แล้ว (ประหยัดเวลา/CU รอบละหลายวินาที)
+            if si == 0 and not await self._free_vram():
+                raise ShotError("OOM", "ล้าง VRAM ก่อนอัพสเกลไม่สำเร็จ")
+            relin = os.path.relpath(cur, self.ctx.output_dir).replace(os.sep, "/")
+            up = wb.build_upscale(st["wf"], cfg, video_file=f"{relin} [output]", seed=int(ms["draft"].get("seed") or 1),
+                                  filename_prefix=f"autoflow/{pid}/{sid}_up{si + 1}_{st['key']}")
+            self._log(f"{sid}: อัพสเกลรอบ {si + 1}/{len(stages)} {st['key']}")
+            try:
+                outputs, load_s, run_s = await self._comfy_run(up)
+            finally:
+                freed = await self._free_vram()
+            up_s += load_s + run_s
+            item = ((outputs.get(wb.find(up, "RMB:save")) or {}).get("images") or [None])[0]
+            if not item:
+                raise ShotError("COMFY_ERROR", f"อัพสเกล {st['key']} ไม่ได้ไฟล์ผลลัพธ์")
+            cur = self._output_path(item)
+            temps.append(cur)
+            if not freed:
+                raise ShotError("OOM", "ล้าง VRAM หลังอัพสเกลไม่สำเร็จ")
+        size = await asyncio.to_thread(naming.probe, cur)
+        name = naming.upscaled_name(os.path.basename(src), size, tools, ".mp4")
+        rel = f"06_Final/upscaled_6s/{name}"
+        await asyncio.to_thread(copy_atomic, cur, os.path.join(self.pdir(pid), rel))
+        return rel, up_s
+
     # ------------------------------------------------------------------ Auto-Unassign
     def projects_waiting_for_human(self) -> tuple[bool, list[str]]:
         """True เมื่อทุกโปรเจกต์ที่ยังไม่จบอยู่ใน Gate ที่รอคนอนุมัติ (ไม่มีงานที่จะต้องใช้ GPU ในเร็ว ๆ นี้)"""
@@ -711,7 +758,7 @@ class AutoflowWorker:
     async def _should_unassign(self) -> bool:
         if not self.auto_unassign or self.idle_min <= 0 or self.idle_since is None:
             return False
-        if time.time() - self.idle_since < self.idle_min * 60:
+        if time.time() - self.idle_start() < self.idle_min * 60:     # ผู้ใช้ทำงาน Manual อยู่ (C++ 3D / Storyboard ฯลฯ)
             return False
         q = (await self._b("get_queue", {}))["data"]
         pending = [j for j in q.get("jobs", []) if j.get("kind") in ("render_drafts", "upscale")

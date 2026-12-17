@@ -45,7 +45,7 @@ STATIC = os.path.join(HERE, "static")
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".webp")
 VIDEO_EXT = (".mp4", ".mov", ".webm", ".mkv")
 AUDIO_EXT = (".wav", ".mp3", ".flac", ".m4a", ".ogg", ".aac")
-UI_VERSION = "2.9.0"
+UI_VERSION = "2.9.1"
 DEFAULT_WORK_DIR = "/content/drive/MyDrive/ComfyUI/RMB_Video_Source"
 
 
@@ -131,6 +131,11 @@ class Ctx:
         self.jobs: JobManager | None = None
         self.af_worker: AutoflowWorker | None = None   # 🤖 AutoFlow Background Worker (เฟส 4)
         self.gpu_lock: asyncio.Lock | None = None
+        # กิจกรรมของผู้ใช้ในหน้าเว็บ (POST /api/activity) ใช้กัน Auto-Unassign ปิดเครื่องระหว่างทำงาน Manual ที่ไม่ใช้ GPU
+        self.activity: dict = {"at": 0.0, "source": None}
+
+    def touch(self, source: str | None = None):
+        self.activity = {"at": time.time(), "source": source or "ui"}
 
     # ------------------------------------------------------------ registry + workflows
     def registry(self, force=False) -> dict:
@@ -864,16 +869,33 @@ async def api_cu_update(request):
     return J(res)
 
 
+ACTIVITY_SOURCES = {"ui", "storyboard", "cpp3d", "gemini", "elevenlabs", "upscale", "gallery"}
+
+
+@routes.post("/api/activity")
+async def api_activity(request):
+    """หน้าเว็บแจ้งว่าผู้ใช้ยังทำงานอยู่ (พิมพ์/คลิก แก้ Storyboard ฯลฯ ส่งไม่เกินนาทีละครั้ง) ใช้กับ Auto-Unassign เท่านั้น"""
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    src = str((body or {}).get("source") or "ui")
+    request.app["ctx"].touch(src if src in ACTIVITY_SOURCES else "ui")
+    return J({"ok": True})
+
+
 @routes.post("/api/free")
 async def api_free(request):
     """ล้าง VRAM / RAM ของ ComfyUI (เอาโมเดลออกจากหน่วยความจำ)"""
     ctx = request.app["ctx"]
     if ctx.jobs.current:
         return J({"error": "มีงานกำลังเรนเดอร์อยู่"}, 409)
-    try:
-        await ctx.comfy.post("/free", {"unload_models": True, "free_memory": True})
-    except Exception as e:
-        return J({"error": f"ComfyUI ไม่ตอบ: {e}"}, 502)
+    if ctx.gpu_lock and ctx.gpu_lock.locked():          # AutoFlow worker กำลังใช้ GPU (ถือ gpu_lock ระหว่างช็อต)
+        return J({"error": "AutoFlow กำลังเรนเดอร์อยู่ (ล้าง VRAM ให้เองหลังจบทุกช็อต)"}, 409)
+    r = await ctx.comfy.free()
+    if not r["ok"]:
+        return J({"error": r["error"] or "ComfyUI ไม่ตอบ"}, 502)
+    ctx.touch("ui")
     return J({"ok": True})
 
 
@@ -1848,7 +1870,7 @@ async def api_log_mw(request, handler):
         raise
     ms = (time.monotonic() - t0) * 1000
     st = getattr(resp, "status", 200)
-    if path in ("/api/chips/use", "/api/chips/sync") and st < 400:
+    if path in ("/api/chips/use", "/api/chips/sync", "/api/activity") and st < 400:
         return resp
     if st >= 400 or request.method != "GET" or (ms > 3000 and not path.startswith(QUIET_GET)):
         ctx.slog.add(f"{request.method} {path} → {st} · {ms:.0f} ms",

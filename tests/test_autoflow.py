@@ -42,7 +42,7 @@ class Broker(BaseHTTPRequestHandler):
             self.end_headers()
             return
         code = 500 if self.path.startswith("/fail") else 200
-        out = {"ok": False, "error": "bad token"} if self.path.startswith("/denied") else {"ok": True, "pong": 1}
+        out = {"ok": False, "error": "bad token"} if self.path.startswith("/denied") else broker_reply(body)
         self.send_response(code)
         self.send_header("Content-Type", "application/json")
         self.end_headers()
@@ -53,6 +53,22 @@ class Broker(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json")
         self.end_headers()
         self.wfile.write(b'{"ok":true,"via":"get"}')
+
+
+def broker_reply(raw: bytes) -> dict:
+    """ตรวจแบบ handle_() ของ state_broker.gs: token, action ที่มีใน ACTIONS, ts + sig (ts.action.key)"""
+    try:
+        req = json.loads(raw)
+    except ValueError:
+        return {"ok": False, "code": "BAD_REQUEST", "error": "body ไม่ใช่ JSON"}
+    if req.get("token") != "tok-123":
+        return {"ok": False, "code": "UNAUTHORIZED", "error": "token ไม่ถูกต้อง"}
+    if req.get("action") != "health":
+        return {"ok": False, "code": "BAD_REQUEST", "error": "ไม่รู้จัก action " + str(req.get("action"))}
+    exp = hmac.new(b"sec-xyz", f"{req.get('ts')}.{req['action']}.{req.get('key') or ''}".encode(), hashlib.sha256).hexdigest()
+    if not req.get("ts") or abs(time.time() - req["ts"]) > 300 or req.get("sig") != exp:
+        return {"ok": False, "code": "UNAUTHORIZED", "error": "sig ไม่ถูกต้อง (BROKER_SECRET)"}
+    return {"ok": True, "data": {"service": "rmb-autoflow-broker", "version": "1.3.0"}}
 
 
 srv = ThreadingHTTPServer(("127.0.0.1", 0), Broker)
@@ -74,12 +90,28 @@ ok(b["state"] == "ok" and b["configured"], f"Broker ตอบ 200 ok → เข�
 req = SEEN[-1]
 payload = json.loads(req["body"])
 ok(req["path"] == "/exec" and "tok-123" not in req["path"], "token ไม่อยู่ใน URL")
-ok(payload["action"] == "ping" and payload["token"] == "tok-123", "ส่ง action=ping + token ใน body")
-ok(req["headers"].get("authorization") == "Bearer tok-123", "ส่ง token ใน header Authorization ด้วย")
-sig = hmac.new(b"sec-xyz", req["body"], hashlib.sha256).hexdigest()
-ok(req["headers"].get("x-rmb-signature") == sig, "เซ็น body ด้วย HMAC-SHA256 ของ RMB_BROKER_SECRET")
+ok(payload["action"] == "health" and payload["token"] == "tok-123", "ส่ง action=health (Broker ไม่มี ping) + token ใน body")
+sig = hmac.new(b"sec-xyz", f"{payload['ts']}.health.".encode(), hashlib.sha256).hexdigest()
+ok(payload.get("sig") == sig and isinstance(payload["ts"], int), "เซ็น ts.action.key ด้วย HMAC-SHA256 แบบเดียวกับ worker (sig ใน body)")
+from autoflow_broker import request_body  # noqa: E402
+ok(set(payload) == set(request_body("t", "health", {}, None, "s")), "body รูปแบบเดียวกับ BrokerClient ของ worker")
+ok("authorization" not in req["headers"] and "x-rmb-signature" not in req["headers"],
+   "ไม่ส่ง token ใน header (Apps Script ไม่อ่าน และไม่ให้ token ตามไปกับ 302)")
+ok("v1.3.0" in b["text"], f"ไฟเขียวแสดงเวอร์ชัน Broker ({b['text']})")
 ok("tok-123" not in b["text"] and "/exec" not in b["text"], "ข้อความสถานะไม่มี token หรือ path ของ URL")
 ok(not af.due(), "ตรวจแล้ว → ไม่ยิงซ้ำจนครบรอบ")
+
+# 2b) secret / token ผิด → แดง พร้อมคำแนะนำ, ไม่มี token → ส้ม ไม่ยิง
+os.environ["RMB_BROKER_SECRET"] = "wrong"
+b = af.check()
+ok(b["state"] == "bad" and "sig" in b["text"] and "RMB_BROKER_SECRET" in b["text"], f"secret ผิด → แดง ({b['text']})")
+os.environ["RMB_BROKER_SECRET"] = "sec-xyz"
+os.environ["RMB_BROKER_TOKEN"] = ""
+n = len(SEEN)
+b = af.check()
+ok(b["state"] == "warn" and len(SEEN) == n, "ตั้ง URL แต่ไม่มี token → ส้ม ไม่ยิงคำขอ")
+os.environ["RMB_BROKER_TOKEN"] = "tok-123"
+ok(af.check()["state"] == "ok", "ใส่ token กลับ → เขียว")
 
 # 3) 302 แบบ Apps Script
 os.environ["RMB_BROKER_URL"] = base + "/redirect"
