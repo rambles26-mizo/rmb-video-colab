@@ -253,7 +253,7 @@ async def main():
             async with s.get(f"{base}/") as r:
                 html = await r.text()
             ok(all(k in html for k in ('id="sideNav"', 'id="homeView"', 'data-view="studio"', 'id="viewTabs"', "static/shell.js",
-                                       'id="upGo"', 'id="spUpAppr"', 'id="afPill"', 'id="pillAuto"')),
+                                       'id="upGo"', 'id="spUpAppr"', 'id="afPill"', 'id="pillAuto"', 'id="cmpModal"', "static/compare.js")),
                "index.html: มีเมนูซ้าย + Home และยังมีแท็บเดิม / Upscale / Upscale Approved / ปุ่ม AutoFlow ครบ")
 
             # ---------------- logs
@@ -570,6 +570,27 @@ async def main():
                 uj3 = await wait_job(s, base, (await r.json())["id"])
             ok(uj3["results"][0]["upscaled"]["filename"] == "my_clip_UP-480p_SeedVR2-FlashVSR1.1_UP-4x_UltraSharp.mp4",
                "อัพสเกลต่อจากไฟล์ที่มี tag แล้ว: ต่อ tag ใหม่ท้ายชื่อ")
+            # ---------------- ⇆ Before / After (v2.10.1)
+            async def cmp(f):
+                async with s.get(f"{base}/api/compare", params={"file": f}) as r:
+                    return r.status, await r.json()
+            cs, c = await cmp(names[0])
+            ok(cs == 200 and c["before"] == src_rel and c["after"] == names[0] and c["kind"] == "video" and c["how"] == "history"
+               and c["before_size"] and c["after_size"], "⇆ /api/compare: ไฟล์อัพสเกล → ต้นฉบับจากประวัติงาน + ขนาดทั้งสองไฟล์")
+            cs, c = await cmp(names[1])
+            ok(cs == 200 and c["before"] == "uploads/my_clip.mp4", "⇆ ไฟล์อัปโหลดที่ผลอัพสเกลไปอยู่ราก outputs/ ยังหาต้นฉบับเจอ")
+            cs, c = await cmp(uj3["results"][0]["upscaled"]["filename"])
+            ok(cs == 200 and c["before"] == names[1], "⇆ อัพสเกลต่อ 2 รอบ: Before = ไฟล์ก่อนหน้า (ไม่ใช่ต้นฉบับแรก)")
+            os.makedirs(os.path.join(out, "manual"), exist_ok=True)
+            shutil.copy(os.path.join(out, src_rel), os.path.join(out, "manual", "cmp_only.mp4"))
+            shutil.copy(os.path.join(out, src_rel), os.path.join(out, "manual", "cmp_only_UP-1080p_SeedVR2.mp4"))
+            cs, c = await cmp("manual/cmp_only_UP-1080p_SeedVR2.mp4")
+            ok(cs == 200 and c["before"] == "manual/cmp_only.mp4" and c["how"] == "name", "⇆ ไม่มีในประวัติ → หาจากชื่อไฟล์ (ตัด _UP-...)")
+            cs1, _ = await cmp(src_rel)
+            cs2, _ = await cmp("../../etc/passwd_UP-1080p_X.mp4")
+            cs3, _ = await cmp("manual/missing_UP-1080p_X.mp4")
+            ok(cs1 == 404 and cs2 == 404 and cs3 == 404, "⇆ ไฟล์ที่ไม่ใช่ผลอัพสเกล / path นอก outputs / ไม่มีไฟล์ → 404")
+            ok(os.path.exists(os.path.join(out, src_rel)) and os.path.exists(os.path.join(out, names[0])), "⇆ เทียบแล้วไฟล์ทั้งสองยังอยู่ (อ่านอย่างเดียว)")
             async with s.get(f"{base}/api/state") as r:
                 us = {u["key"]: u for u in (await r.json())["upscalers"]}
             ok(us["seedvr2_flashvsr"]["factor"] == 3.0 and us["seedvr2_flashvsr"]["tools"] == ["SeedVR2", "FlashVSR1.1"],

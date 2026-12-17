@@ -63,6 +63,17 @@ def clean_stem(name: str) -> str:
     return COMFY_SUFFIX.sub("", stem)
 
 
+UP_SPLIT = re.compile(r"_UP[-_]")
+
+
+def source_stems(name: str) -> list[str]:
+    """ชื่อไฟล์ต้นฉบับที่เป็นไปได้ (ไม่มีนามสกุล) ของไฟล์อัพสเกล ใกล้สุดก่อน: ตัดที่ _UP- / _UP_ ตัวท้ายสุดก่อน
+    ..._864x480_UP-1080p_SeedVR2_v2.mp4 → [..._864x480] · a_UP-480p_X_UP-4x_Y.mp4 → [a_UP-480p_X, a]
+    ไฟล์ที่ไม่ใช่ผลอัพสเกล → [] · ใช้หาไฟล์ Before ให้ตัวเทียบ Before/After"""
+    stem = os.path.splitext(os.path.basename(name))[0]
+    return [stem[:m.start()] for m in reversed(list(UP_SPLIT.finditer(stem))) if m.start() > 0]
+
+
 def render_name(job_name: str, shot: int, n_shots: int, size: tuple[int, int] | None, ext: str) -> str:
     s = job_name + (f"_s{shot:02d}" if n_shots > 1 else "")
     return f"{s}_{size[0]}x{size[1]}{ext}" if size else f"{s}{ext}"
