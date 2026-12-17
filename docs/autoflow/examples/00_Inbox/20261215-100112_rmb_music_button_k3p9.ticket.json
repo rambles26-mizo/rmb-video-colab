@@ -1,0 +1,52 @@
+{
+  "schema": "rmb-autoflow/inbox_ticket@1",
+  "ticket_id": "20261215-100112_rmb_music_button_k3p9",
+  "action": "new_project",
+  "channel": "rmb_music_button",
+  "created_at": "2026-12-15T10:01:12+07:00",
+  "created_by": "colab_music",
+  "project_id": null,
+  "request": {
+    "mode": "mv",
+    "entry_type": "song_first",
+    "timing_mode": "beat_grid",
+    "title": "ฝนตกที่บางกอก",
+    "project_name": "RainyBangkok",
+    "brief_th": "MV เพลงเหงาแต่มีความหวัง ผู้หญิงเสื้อกันฝนเหลืองกับร่มแดง จบบนดาดฟ้า",
+    "aspect": "16:9",
+    "upscale_recipe": "flashvsr",
+    "target_duration_s": null,
+    "storyboard_by": "claude_desktop",
+    "storyboard_rev": null,
+    "music": {
+      "song_title": "ฝนตกที่บางกอก",
+      "artist": "RMB",
+      "bpm": 92,
+      "key": "F#m",
+      "lyrics_text": "ฝนโปรยลงมาที่บางกอกคืนนี้\nไฟนีออนพร่าเลือนเหมือนวันที่เธอไป\nร่มคันแดงยังรออยู่ตรงนั้น\nในซอยเดิมที่เราเคยหลบฝนด้วยกัน\nหากฉันเดินกลับไปอีกครั้ง\nจะเจอเธอไหม\nให้ฝนพาฉันไปหาเธอ\nทุกหยดคือคำที่ยังไม่เคยพูด\nฝนตกที่บางกอก\nหัวใจฉันยังเปียกปอนเพราะเธอ",
+      "source_take": "outputs/ฝนตกที่บางกอก_20261214_2211.wav"
+    }
+  },
+  "files": [
+    {
+      "role": "master_audio",
+      "name": "20261215-100112_rmb_music_button_k3p9_master.wav",
+      "mime": "audio/wav",
+      "bytes": 23347244
+    },
+    {
+      "role": "lyrics",
+      "name": "20261215-100112_rmb_music_button_k3p9_lyrics.txt",
+      "mime": "text/plain",
+      "bytes": 1342
+    },
+    {
+      "role": "ref_character",
+      "name": "20261215-100112_rmb_music_button_k3p9_char_mali.png",
+      "mime": "image/png",
+      "bytes": 1893220
+    }
+  ],
+  "line": null,
+  "status": "new"
+}

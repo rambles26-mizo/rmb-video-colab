@@ -53,6 +53,12 @@
         <div class="tiny muted mono" id="cpPath"></div>
       </div>
     </div>
+    <button class="pill btn" id="afPill" title="AutoFlow: รับงานจาก State Broker อัตโนมัติ (คลิกเพื่อเปิด/ปิด) งาน Manual ได้คิวก่อนเสมอ"><span class="led" id="afLed"></span>🤖 <span id="afText">AutoFlow ปิด</span></button>
+    <div class="memhud" id="memHud" data-tip="หน่วยความจำ: System RAM / GPU VRAM (สด)">
+      <span class="mh"><small>RAM</small><b class="mono" id="mhRam">–</b><i class="mbar"><i id="mhRamBar"></i></i></span>
+      <span class="mh"><small>VRAM</small><b class="mono" id="mhVram">–</b><i class="mbar"><i id="mhVramBar"></i></i></span>
+      <button class="mh-free" id="mhFree" title="🧹 เคลียร์ VRAM: เอาโมเดลออกจากหน่วยความจำ ComfyUI (เรียก /free)">🧹</button>
+    </div>
     <button class="pill btn" id="gitPull" title="ดึงโค้ดล่าสุดจาก GitHub แล้วโหลด registry / workflow ใหม่">⟳ Sync</button>
     <label class="pill btn icon" title="โหลดค่าที่ตั้งไว้จากไฟล์ .json (Export ได้จากเมนูตั้งค่า)">📂<input type="file" id="importFile" accept=".json,application/json" hidden></label>
     <button class="pill btn icon" id="themeBtn" title="สลับธีม สว่าง / มืด">🌙</button>
@@ -528,6 +534,14 @@
 <main id="storyView" class="vw story" hidden>
   <section class="story-main" id="storyMain">
       <div id="storyBox">
+        <div class="card sp-mode" id="spModeBox">
+          <div class="seg" id="spModeSeg" role="radiogroup" aria-label="โหมดเรนเดอร์ของ Storyboard">
+            <button data-m="normal" title="ใช้ความละเอียด / Turbo / Upscale ตามที่ตั้งในหน้าสร้างงาน (เหมือนเดิม)">⚙ ตามค่าที่ตั้ง</button>
+            <button data-m="draft" title="ความละเอียดต่ำสุดของสัดส่วนภาพ (864×480) + เปิด Turbo + ปิด Upscale + ล้าง VRAM หลังทุกช็อต">⚡ Draft Mode (Fast &amp; Low CU)</button>
+            <button data-m="final" title="ไม่อัพสเกลตอนเรนเดอร์ อัพสเกลเฉพาะ Take ที่ ✅ Approve แล้ว ด้วยปุ่ม ✨ Upscale Approved">💎 Final Upscale (Approved Only)</button>
+          </div>
+          <div class="tiny muted" id="spModeNote"></div>
+        </div>
         <details class="card ai-box sb-head" id="splitBox" open>
           <summary class="card-h"><span class="dot"></span>✨ แตกสคริปต์เป็นหลายช็อต <span class="ai-tag">Gemini</span><span class="sp"></span><span class="chev">▾</span></summary>
           <div class="sb-grid">
@@ -548,6 +562,17 @@
           <span class="small muted" id="queueInfo"></span>
           <button id="queueBtn" class="sm primary-sm" title="เรนเดอร์ไล่ช็อต 1 ถึงช็อตสุดท้ายอัตโนมัติ">▶ เรนเดอร์ทั้งคิว</button></div>
       </div>
+      <div class="card sp-tl" id="spTl">
+        <div class="card-h"><span class="dot"></span>🎞 Timeline <small class="muted mono" id="spCounts"></small><span class="sp"></span>
+          <button class="sm" id="spMissing" title="เรนเดอร์เฉพาะช็อตที่ยังไม่มีวิดีโอ (Empty) ไม่เสีย CU กับช็อตที่มีแล้ว">⚡ Render Missing</button>
+          <select id="spUpKey" class="sm" title="สูตรอัพสเกลสำหรับช็อตที่ Approve แล้ว"></select>
+          <button class="sm" id="spUpAppr" title="อัพสเกลเฉพาะ Take ที่ Approve แล้ว">✨ Upscale Approved</button>
+          <button class="sm" id="spPlay" title="เล่นทุกช็อตต่อกัน (Take ปัจจุบัน)">▶ Play All</button>
+          <button class="sm primary-sm" id="spMerge" title="รวม Take ปัจจุบันของทุกช็อตเป็นไฟล์เดียวด้วย FFmpeg บันทึกลง outputs/story/ บน Drive">🎬 รวมเป็น 1 MP4</button>
+        </div>
+        <div class="tl-strip" id="spTimeline"></div>
+        <div class="tiny muted">คลิก 🔗 / ✂ ระหว่างช็อตเพื่อสลับ ต่อเฟรม ↔ ตัดคัตใหม่ (ฉากใหม่) · คลิกคลิปเพื่อไปที่การ์ดช็อต</div>
+      </div>
   </section>
   <aside class="story-side" id="storySide">
     <div class="card sb-sum">
@@ -567,16 +592,17 @@
 <!-- ======================= ✨ เครื่องมือเสริม (Tools & 3D) ======================= -->
 <main id="toolsView" class="vw tools" hidden>
   <div class="tools-bar">
-    <div class="seg" id="toolsSeg"><button data-sub="up">✨ Upscale Video Only</button><button data-sub="c3" class="c3-tab">🧊 C++ 3D Scene</button></div>
+    <div class="seg" id="toolsSeg"><button data-sub="up">✨ Upscale Video / Image</button><button data-sub="c3" class="c3-tab">🧊 C++ 3D Scene</button></div>
     <span class="tiny muted" id="toolsNote"></span>
   </div>
   <section class="card tools-up" id="toolsUp">
     <div class="card-h"><span class="dot"></span>✨ อัพสเกลไฟล์วิดีโอที่มีอยู่ <small class="muted">(Upscale Video Only · ไม่เจนใหม่)</small></div>
     <div class="up-grid">
       <div class="up-src">
+        <div class="seg mini up-kind" id="upKind"><button data-k="video" class="on">🎬 Upscale Video</button><button data-k="image">🖼 Upscale Image</button></div>
         <label class="up-drop" id="upDrop">
           <input type="file" id="upFile" accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm,.mkv" multiple hidden>
-          <b>⬆ ลากไฟล์ .mp4 มาวาง หรือคลิกเลือกจากเครื่อง</b>
+          <b id="upDropT">⬆ ลากไฟล์ .mp4 มาวาง หรือคลิกเลือกจากเครื่อง</b>
           <small class="muted">อัปโหลดลง <code>outputs/uploads/</code> บน Drive (ไม่แปลงไฟล์ ไม่ตัดความยาว)</small>
           <div class="up-prog" id="upProg" hidden><i></i></div>
         </label>
@@ -755,11 +781,21 @@
 <!-- ======================= 🗑 ลบการ์ดประวัติ ======================= -->
 <div class="modal" id="delModal" hidden>
   <div class="modal-box card del-box">
-    <div class="card-h">🗑 ลบการ์ดประวัติ<span class="sp"></span><button class="sq" data-close>✕</button></div>
+    <div class="card-h" id="delTitle">🗑 ลบการ์ดประวัติ<span class="sp"></span><button class="sq" data-close>✕</button></div>
     <div class="del-head"><div class="del-thumb" id="delThumb"></div><div><b id="delName" class="wrap-any">–</b><div class="tiny muted wrap-any" id="delFiles"></div></div></div>
     <button class="del-opt" id="delUi"><b>🙈 ลบเฉพาะจากหน้าเว็บ (เก็บไฟล์ใน Drive)</b><small>ซ่อนการ์ดนี้จาก Studio ทันที จำไว้ใน hidden_history.json แม้รีเฟรชก็ไม่กลับมา ไฟล์ต้นฉบับใน Google Drive ไม่ถูกแตะ</small></button>
-    <button class="del-opt danger" id="delBoth"><b>🔥 ลบออกทั้งสองที่ (ลบถาวรจาก Drive)</b><small>ลบไฟล์วิดีโอ .mp4, ภาพปก .png/.jpg และไฟล์เมตา .json ของงานนี้ออกจาก outputs/ ทันที กู้คืนจาก Studio ไม่ได้</small></button>
+    <div class="del-warn" id="delWarn" hidden></div>
+    <button class="del-opt danger" id="delBoth"><b>🔥 ลบออกทั้งสองที่ (ลบถาวรจาก Drive)</b><small id="delBothS">ลบไฟล์วิดีโอ .mp4, ภาพปก .png/.jpg และไฟล์เมตา .json ของงานนี้ออกจาก outputs/ ทันที กู้คืนจาก Studio ไม่ได้</small></button>
     <div class="row"><span class="tiny muted" id="delNote"></span><span class="sp"></span><button class="sm" data-close>ยกเลิก</button></div>
+  </div>
+</div>
+
+<!-- ======================= ▶ Play All ======================= -->
+<div class="modal" id="spPlayer" hidden>
+  <div class="modal-box card wide sp-player">
+    <div class="card-h">▶ Play All <small class="muted mono" id="spPLabel"></small><span class="sp"></span><button class="sq" data-close>✕</button></div>
+    <video id="spPV" controls playsinline></video>
+    <div class="row wrap gap" id="spPList"></div>
   </div>
 </div>
 
@@ -783,5 +819,10 @@
 <script src="static/tabs.js"></script>
 <script src="static/flow.js"></script>
 <script src="static/gallery.js"></script>
+<script src="static/autoflow.js"></script>
+<script src="static/cardots.js"></script>
+<script src="static/storypro.js"></script>
+<script src="static/storymode.js"></script>
+<script src="static/mention.js"></script>
 </body>
 </html>

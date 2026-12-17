@@ -1,0 +1,2593 @@
+{
+  "schema": "rmb-autoflow/manifest@1",
+  "project_id": "20261215_RainyBangkok",
+  "title": "ฝนตกที่บางกอก (MV)",
+  "mode": "mv",
+  "trigger": {
+    "channel": "rmb_music_button",
+    "received_at": "2026-12-15T10:01:12+07:00",
+    "ticket_path": "01_Input/ticket.json",
+    "command_text": null
+  },
+  "created_at": "2026-12-15T10:01:40+07:00",
+  "updated_at": "2026-12-15T13:12:15+07:00",
+  "updated_by": "colab_video",
+  "rev": 57,
+  "applied_keys": [
+    "line:01JFQAH6T8V0C2D4F6G8H0J2K4",
+    "line:01JFQFZ0A2C4E6G8J0L2N4Q6S8",
+    "line:01JFQHM4B6D8F0H2K4M6P8R0T2",
+    "line:01JFQHM4B6D8F0H2K4M6P8R0T2:S04",
+    "line:01JFQHM4B6D8F0H2K4M6P8R0T2:S12",
+    "J20261215-0007:S04:claim:2",
+    "nuc:grid:20261215_RainyBangkok:r1"
+  ],
+  "stage": "gate3_drafts",
+  "stage_history": [
+    {
+      "stage": "intake",
+      "at": "2026-12-15T10:01:40+07:00",
+      "by": "n8n",
+      "note": "สร้างโปรเจกต์จากใบงานของ RMB Music"
+    },
+    {
+      "stage": "audio_analysis",
+      "at": "2026-12-15T10:02:10+07:00",
+      "by": "n8n"
+    },
+    {
+      "stage": "audio_slicing",
+      "at": "2026-12-15T10:18:10+07:00",
+      "by": "n8n"
+    },
+    {
+      "stage": "storyboard_writing",
+      "at": "2026-12-15T10:21:45+07:00",
+      "by": "n8n",
+      "note": "รอ Claude Desktop บน NUC เขียนบท"
+    },
+    {
+      "stage": "gate1_storyboard",
+      "at": "2026-12-15T10:34:02+07:00",
+      "by": "n8n"
+    },
+    {
+      "stage": "references",
+      "at": "2026-12-15T11:20:30+07:00",
+      "by": "n8n"
+    },
+    {
+      "stage": "gate2_references",
+      "at": "2026-12-15T12:06:20+07:00",
+      "by": "n8n"
+    },
+    {
+      "stage": "drafting",
+      "at": "2026-12-15T12:39:10+07:00",
+      "by": "n8n"
+    },
+    {
+      "stage": "gate3_drafts",
+      "at": "2026-12-15T13:03:02+07:00",
+      "by": "n8n"
+    }
+  ],
+  "settings": {
+    "aspect": "16:9",
+    "audio_source": "master_song",
+    "entry_type": "song_first",
+    "timing_mode": "beat_grid",
+    "auto_trim_silence": false,
+    "draft": {
+      "preset": "h3_ref2va_singularity_turbo",
+      "width": 864,
+      "height": 480,
+      "target_seconds": 6,
+      "fps": 24,
+      "frame_rule": "17k+5",
+      "render_frames_allowed": [
+        124,
+        141,
+        158,
+        175
+      ],
+      "trim_frames_range": [
+        120,
+        175
+      ],
+      "seed_base": 118220430,
+      "chain_max": 4,
+      "steps": 4,
+      "upscale_in_draft": false,
+      "free_vram_after_each_shot": true
+    },
+    "upscale": {
+      "recipe": "flashvsr",
+      "target_label": "1080p",
+      "target_width": 1728,
+      "target_height": 960,
+      "tool_tag": "FlashVSR1.1"
+    },
+    "voice": null,
+    "timezone": "Asia/Bangkok",
+    "cu_budget": 12.0
+  },
+  "inputs": {
+    "master_audio": {
+      "path": "01_Input/RainyBangkok_master.wav",
+      "sha256": "f2839157065af127d6b983f030f69fce507b59160cc0af471e06778c7d91d7ad",
+      "duration_s": 121.625,
+      "codec": "pcm_s16le",
+      "sample_rate": 48000,
+      "channels": 2,
+      "bytes": 23347244
+    },
+    "lyrics_path": "01_Input/lyrics.txt",
+    "plot_path": null,
+    "source_images": []
+  },
+  "files": {
+    "storyboard": {
+      "path": "02_Storyboard/storyboard.json",
+      "rev": 2,
+      "sha256": "d0c42c4c2445e1b2a075bdeb472c9fc295509a7fb776c52d80cd46db5008e383",
+      "approved_rev": 2,
+      "approved_sha256": "d0c42c4c2445e1b2a075bdeb472c9fc295509a7fb776c52d80cd46db5008e383",
+      "updated_at": "2026-12-15T11:05:44+07:00"
+    },
+    "audio_map": {
+      "path": "02_Storyboard/audio_map.json",
+      "rev": 2,
+      "sha256": "1d4e360cf5ba61f7f6b21c8587032ad85ca92690ad156de8cc37790d9898f7fa",
+      "approved_rev": 2,
+      "approved_sha256": "1d4e360cf5ba61f7f6b21c8587032ad85ca92690ad156de8cc37790d9898f7fa",
+      "updated_at": "2026-12-15T10:21:40+07:00"
+    }
+  },
+  "line": {
+    "to": "U33111f699c53b54a349f6689386310a5",
+    "to_type": "user",
+    "last_push_at": "2026-12-15T13:10:44+07:00",
+    "last_reply_token_used": null,
+    "processed_event_ids": [
+      "01JFQ8R2M3W7ZK5Y0A1B2C3D4E",
+      "01JFQAH6T8V0C2D4F6G8H0J2K4",
+      "01JFQEB1N3P5R7T9V1X3Z5B7D9",
+      "01JFQFZ0A2C4E6G8J0L2N4Q6S8",
+      "01JFQHM4B6D8F0H2K4M6P8R0T2"
+    ]
+  },
+  "gates": {
+    "gate1_storyboard": {
+      "status": "approved",
+      "round": 2,
+      "sent_at": "2026-12-15T11:06:30+07:00",
+      "decided_at": "2026-12-15T11:20:28+07:00",
+      "decided_by": "user_line",
+      "card_rev": 14,
+      "previews": [
+        "05_LINE_Previews/sb_summary_r2.jpg"
+      ],
+      "commands": [
+        {
+          "at": "2026-12-15T10:51:17+07:00",
+          "by": "user_line",
+          "raw": "edit_sb ช็อต 13 ให้ฝนหยุดก่อนขึ้นดาดฟ้า และช็อต 18 อย่าให้มีผู้ชายในภาพ",
+          "command": "edit_sb",
+          "args": {
+            "text": "ช็อต 13 ให้ฝนหยุดก่อนขึ้นดาดฟ้า และช็อต 18 อย่าให้มีผู้ชายในภาพ"
+          },
+          "webhook_event_id": "01JFQ8R2M3W7ZK5Y0A1B2C3D4E",
+          "card_rev": null,
+          "idempotency_key": "line:01JFQ8R2M3W7ZK5Y0A1B2C3D4E",
+          "result": "accepted"
+        },
+        {
+          "at": "2026-12-15T11:20:28+07:00",
+          "by": "user_line",
+          "raw": "[postback] gate=1 action=ok_sb rev=14",
+          "command": "ok_sb",
+          "args": {},
+          "webhook_event_id": "01JFQAH6T8V0C2D4F6G8H0J2K4",
+          "card_rev": 14,
+          "idempotency_key": "line:01JFQAH6T8V0C2D4F6G8H0J2K4",
+          "result": "accepted"
+        }
+      ]
+    },
+    "gate2_references": {
+      "status": "approved",
+      "round": 2,
+      "sent_at": "2026-12-15T12:24:40+07:00",
+      "decided_at": "2026-12-15T12:39:05+07:00",
+      "decided_by": "user_line",
+      "card_rev": 29,
+      "previews": [
+        "05_LINE_Previews/ref_char_mali.jpg",
+        "05_LINE_Previews/ref_char_tan.jpg",
+        "05_LINE_Previews/ref_obj_red_umbrella.jpg",
+        "05_LINE_Previews/ref_loc_soi_night.jpg",
+        "05_LINE_Previews/ref_loc_rooftop.jpg"
+      ],
+      "commands": [
+        {
+          "at": "2026-12-15T12:15:02+07:00",
+          "by": "user_line",
+          "raw": "regen loc ขอดาดฟ้าที่มีไฟประดับด้วย",
+          "command": "regen",
+          "args": {
+            "box": "loc",
+            "ref_ids": [
+              "loc_rooftop"
+            ],
+            "text": "ขอดาดฟ้าที่มีไฟประดับด้วย"
+          },
+          "webhook_event_id": "01JFQEB1N3P5R7T9V1X3Z5B7D9",
+          "card_rev": null,
+          "idempotency_key": "line:01JFQEB1N3P5R7T9V1X3Z5B7D9",
+          "result": "accepted"
+        },
+        {
+          "at": "2026-12-15T12:39:05+07:00",
+          "by": "user_line",
+          "raw": "[postback] gate=2 action=ok_ref rev=29",
+          "command": "ok_ref",
+          "args": {},
+          "webhook_event_id": "01JFQFZ0A2C4E6G8J0L2N4Q6S8",
+          "card_rev": 29,
+          "idempotency_key": "line:01JFQFZ0A2C4E6G8J0L2N4Q6S8",
+          "result": "accepted"
+        }
+      ]
+    },
+    "gate3_drafts": {
+      "status": "changes_requested",
+      "round": 1,
+      "sent_at": "2026-12-15T13:03:02+07:00",
+      "decided_at": "2026-12-15T13:10:42+07:00",
+      "decided_by": "user_line",
+      "card_rev": 52,
+      "previews": [
+        "05_LINE_Previews/grid_r1_p1.jpg",
+        "05_LINE_Previews/grid_r1_p2.jpg",
+        "05_LINE_Previews/grid_r1_p3.jpg"
+      ],
+      "commands": [
+        {
+          "at": "2026-12-15T13:10:42+07:00",
+          "by": "user_line",
+          "raw": "retry 4, 12",
+          "command": "retry",
+          "args": {
+            "shot_ids": [
+              "S04",
+              "S12"
+            ]
+          },
+          "webhook_event_id": "01JFQHM4B6D8F0H2K4M6P8R0T2",
+          "card_rev": null,
+          "idempotency_key": "line:01JFQHM4B6D8F0H2K4M6P8R0T2",
+          "result": "accepted"
+        }
+      ]
+    },
+    "gate4_final": {
+      "status": "not_started",
+      "round": 0,
+      "sent_at": null,
+      "decided_at": null,
+      "decided_by": null,
+      "card_rev": null,
+      "previews": [],
+      "commands": []
+    }
+  },
+  "references": [
+    {
+      "ref_id": "char_mali",
+      "box": "Character",
+      "tag": "<Picture 1>",
+      "path": "03_References/Character/char_mali.png",
+      "source": "user",
+      "status": "ready",
+      "attempts": 0,
+      "ideogram": null,
+      "updated_at": "2026-12-15T10:02:00+07:00"
+    },
+    {
+      "ref_id": "char_tan",
+      "box": "Character",
+      "tag": "<Picture 1>",
+      "path": "03_References/Character/char_tan.png",
+      "source": "ideogram_4.6",
+      "status": "ready",
+      "attempts": 1,
+      "ideogram": {
+        "prompt_en": "Character turnaround sheet of a 26-year-old Thai man, short tousled black hair, warm smile, slim build, wearing a faded denim jacket over a grey hoodie, black trousers, canvas shoes. Front view, three-quarter view, side view and back view on a plain white background, even studio light, full body, realistic photographic style.",
+        "seed": 77120,
+        "job_id": "J20261215-0003",
+        "finished_at": "2026-12-15T12:05:51+07:00"
+      },
+      "updated_at": "2026-12-15T12:05:51+07:00"
+    },
+    {
+      "ref_id": "obj_red_umbrella",
+      "box": "Object",
+      "tag": "<Picture 2>",
+      "path": "03_References/Object/obj_red_umbrella.png",
+      "source": "ideogram_4.6",
+      "status": "ready",
+      "attempts": 1,
+      "ideogram": {
+        "prompt_en": "A vintage red canvas umbrella with a curved wooden handle and eight brass-tipped ribs, shown fully open at a three-quarter angle, centered on a plain light grey background, soft product lighting, sharp detail, no text, no people.",
+        "seed": 5521,
+        "job_id": "J20261215-0003",
+        "finished_at": "2026-12-15T12:05:51+07:00"
+      },
+      "updated_at": "2026-12-15T12:05:51+07:00"
+    },
+    {
+      "ref_id": "loc_soi_night",
+      "box": "Location",
+      "tag": "<Picture 3>",
+      "path": "03_References/Location/loc_soi_night.jpg",
+      "source": "user",
+      "status": "ready",
+      "attempts": 0,
+      "ideogram": null,
+      "updated_at": "2026-12-15T10:02:00+07:00"
+    },
+    {
+      "ref_id": "loc_rooftop",
+      "box": "Location",
+      "tag": "<Picture 3>",
+      "path": "03_References/Location/loc_rooftop.jpg",
+      "source": "ideogram_4.6",
+      "status": "ready",
+      "attempts": 2,
+      "ideogram": {
+        "prompt_en": "An empty concrete rooftop of an old Bangkok shophouse at night just after rain, puddles reflecting the city skyline with distant skyscrapers, string lights along a rusty railing, potted plants, water tanks, wide view at eye level, no people, cinematic photographic style.",
+        "seed": 90311,
+        "job_id": "J20261215-0004",
+        "finished_at": "2026-12-15T12:24:10+07:00"
+      },
+      "updated_at": "2026-12-15T12:24:10+07:00"
+    }
+  ],
+  "shots": [
+    {
+      "shot_id": "S01",
+      "index": 1,
+      "label": "B-ROLL",
+      "shot_type": "B_ROLL",
+      "status": "review",
+      "lease": null,
+      "timing": {
+        "start_frame": 0,
+        "trim_frames": 154,
+        "render_frames": 158,
+        "k": 9,
+        "audio_in_s": 0.0,
+        "audio_out_s": 6.417,
+        "audio_path": "04_Chunks/audio_6s/S01.wav",
+        "vocal_path": null,
+        "audio_sha256": "412cb322137d81a561102174568c4f9c84e5db95f51dcc3e298078e0ece8c774"
+      },
+      "draft": {
+        "attempt": 1,
+        "max_attempts": 3,
+        "seed": 118220431,
+        "seed_history": [],
+        "content_hash": "77f5fcaa41acaa556ee16b732647891afef5adc0a1c42527ae3fde8e13cea951",
+        "path": "04_Chunks/drafts_480p/S01_a1_864x480.mp4",
+        "probe": {
+          "width": 864,
+          "height": 480,
+          "fps": 24,
+          "frames": 158,
+          "duration_s": 6.583,
+          "has_audio": true,
+          "bytes": 5413711
+        },
+        "worker_id": "colab_video-L4-3f9a1c22",
+        "started_at": "2026-12-15T12:40:05+07:00",
+        "finished_at": "2026-12-15T12:41:59+07:00",
+        "render_s": 61.2,
+        "load_s": 48.3,
+        "vram_freed": true
+      },
+      "takes": [
+        {
+          "take_id": "S01_a1",
+          "attempt": 1,
+          "file_path": "04_Chunks/drafts_480p/S01_a1_864x480.mp4",
+          "seed": 118220431,
+          "qc_status": "pending",
+          "created_at": "2026-12-15T12:41:59+07:00",
+          "content_hash": "77f5fcaa41acaa556ee16b732647891afef5adc0a1c42527ae3fde8e13cea951",
+          "probe": {
+            "width": 864,
+            "height": 480,
+            "fps": 24,
+            "frames": 158,
+            "duration_s": 6.583,
+            "has_audio": true,
+            "bytes": 5413711
+          },
+          "worker_id": "colab_video-L4-3f9a1c22",
+          "render_s": 61.2,
+          "qc_notes": []
+        }
+      ],
+      "selected_take_id": "S01_a1",
+      "upscale": {
+        "recipe": "flashvsr",
+        "attempt": 0,
+        "content_hash": null,
+        "path": null,
+        "probe": null,
+        "source_draft_attempt": null,
+        "worker_id": null,
+        "started_at": null,
+        "finished_at": null,
+        "upscale_s": null,
+        "vram_freed": false
+      },
+      "review": {
+        "grid_page": 1,
+        "grid_cell": 1,
+        "retry_requests": []
+      },
+      "error": null,
+      "history": [
+        {
+          "from": "pending_draft",
+          "to": "rendering_draft",
+          "by": "colab_video",
+          "at": "2026-12-15T12:40:05+07:00",
+          "key": "J20261215-0005:S01:claim:1",
+          "reason": null
+        },
+        {
+          "from": "rendering_draft",
+          "to": "review",
+          "by": "colab_video",
+          "at": "2026-12-15T12:41:59+07:00",
+          "key": "J20261215-0005:S01:done:1",
+          "reason": null
+        }
+      ],
+      "cu": 0.0548,
+      "updated_at": "2026-12-15T12:41:59+07:00",
+      "updated_by": "colab_video"
+    },
+    {
+      "shot_id": "S02",
+      "index": 2,
+      "label": "B-ROLL",
+      "shot_type": "B_ROLL",
+      "status": "review",
+      "lease": null,
+      "timing": {
+        "start_frame": 154,
+        "trim_frames": 144,
+        "render_frames": 158,
+        "k": 9,
+        "audio_in_s": 6.417,
+        "audio_out_s": 12.417,
+        "audio_path": "04_Chunks/audio_6s/S02.wav",
+        "vocal_path": null,
+        "audio_sha256": "9118bfec488b6ef57e10826a6104b0b9dd8ff7a9b8df6f9028f844f16d432118"
+      },
+      "draft": {
+        "attempt": 1,
+        "max_attempts": 3,
+        "seed": 118220432,
+        "seed_history": [],
+        "content_hash": "633ba893af5de41bf1269b8812861d3fe31aea20943993313e1695805b4a2d00",
+        "path": "04_Chunks/drafts_480p/S02_a1_864x480.mp4",
+        "probe": {
+          "width": 864,
+          "height": 480,
+          "fps": 24,
+          "frames": 158,
+          "duration_s": 6.583,
+          "has_audio": true,
+          "bytes": 5427422
+        },
+        "worker_id": "colab_video-L4-3f9a1c22",
+        "started_at": "2026-12-15T12:41:05+07:00",
+        "finished_at": "2026-12-15T12:42:59+07:00",
+        "render_s": 59.8,
+        "load_s": 41.7,
+        "vram_freed": true
+      },
+      "takes": [
+        {
+          "take_id": "S02_a1",
+          "attempt": 1,
+          "file_path": "04_Chunks/drafts_480p/S02_a1_864x480.mp4",
+          "seed": 118220432,
+          "qc_status": "pending",
+          "created_at": "2026-12-15T12:42:59+07:00",
+          "content_hash": "633ba893af5de41bf1269b8812861d3fe31aea20943993313e1695805b4a2d00",
+          "probe": {
+            "width": 864,
+            "height": 480,
+            "fps": 24,
+            "frames": 158,
+            "duration_s": 6.583,
+            "has_audio": true,
+            "bytes": 5427422
+          },
+          "worker_id": "colab_video-L4-3f9a1c22",
+          "render_s": 59.8,
+          "qc_notes": []
+        }
+      ],
+      "selected_take_id": "S02_a1",
+      "upscale": {
+        "recipe": "flashvsr",
+        "attempt": 0,
+        "content_hash": null,
+        "path": null,
+        "probe": null,
+        "source_draft_attempt": null,
+        "worker_id": null,
+        "started_at": null,
+        "finished_at": null,
+        "upscale_s": null,
+        "vram_freed": false
+      },
+      "review": {
+        "grid_page": 1,
+        "grid_cell": 2,
+        "retry_requests": []
+      },
+      "error": null,
+      "history": [
+        {
+          "from": "pending_draft",
+          "to": "rendering_draft",
+          "by": "colab_video",
+          "at": "2026-12-15T12:41:05+07:00",
+          "key": "J20261215-0005:S02:claim:1",
+          "reason": null
+        },
+        {
+          "from": "rendering_draft",
+          "to": "review",
+          "by": "colab_video",
+          "at": "2026-12-15T12:42:59+07:00",
+          "key": "J20261215-0005:S02:done:1",
+          "reason": null
+        }
+      ],
+      "cu": 0.0508,
+      "updated_at": "2026-12-15T12:42:59+07:00",
+      "updated_by": "colab_video"
+    },
+    {
+      "shot_id": "S03",
+      "index": 3,
+      "label": "VOCAL",
+      "shot_type": "VOCAL_SYNC",
+      "status": "review",
+      "lease": null,
+      "timing": {
+        "start_frame": 298,
+        "trim_frames": 154,
+        "render_frames": 158,
+        "k": 9,
+        "audio_in_s": 12.417,
+        "audio_out_s": 18.833,
+        "audio_path": "04_Chunks/audio_6s/S03.wav",
+        "vocal_path": "04_Chunks/audio_6s/S03_vocal.wav",
+        "audio_sha256": "71a7adca1d7f1f4fd6b721ba5767937ec75ae5255a330c5dbff890f377fcfe52"
+      },
+      "draft": {
+        "attempt": 1,
+        "max_attempts": 3,
+        "seed": 118220433,
+        "seed_history": [],
+        "content_hash": "bbd70a99bd1b566501ecc4df0cf47f9c29eedc0e6a2885db02443ed1139f69be",
+        "path": "04_Chunks/drafts_480p/S03_a1_864x480.mp4",
+        "probe": {
+          "width": 864,
+          "height": 480,
+          "fps": 24,
+          "frames": 158,
+          "duration_s": 6.583,
+          "has_audio": true,
+          "bytes": 5441133
+        },
+        "worker_id": "colab_video-L4-3f9a1c22",
+        "started_at": "2026-12-15T12:42:05+07:00",
+        "finished_at": "2026-12-15T12:43:59+07:00",
+        "render_s": 64.1,
+        "load_s": 42.4,
+        "vram_freed": true
+      },
+      "takes": [
+        {
+          "take_id": "S03_a1",
+          "attempt": 1,
+          "file_path": "04_Chunks/drafts_480p/S03_a1_864x480.mp4",
+          "seed": 118220433,
+          "qc_status": "pending",
+          "created_at": "2026-12-15T12:43:59+07:00",
+          "content_hash": "bbd70a99bd1b566501ecc4df0cf47f9c29eedc0e6a2885db02443ed1139f69be",
+          "probe": {
+            "width": 864,
+            "height": 480,
+            "fps": 24,
+            "frames": 158,
+            "duration_s": 6.583,
+            "has_audio": true,
+            "bytes": 5441133
+          },
+          "worker_id": "colab_video-L4-3f9a1c22",
+          "render_s": 64.1,
+          "qc_notes": []
+        }
+      ],
+      "selected_take_id": "S03_a1",
+      "upscale": {
+        "recipe": "flashvsr",
+        "attempt": 0,
+        "content_hash": null,
+        "path": null,
+        "probe": null,
+        "source_draft_attempt": null,
+        "worker_id": null,
+        "started_at": null,
+        "finished_at": null,
+        "upscale_s": null,
+        "vram_freed": false
+      },
+      "review": {
+        "grid_page": 1,
+        "grid_cell": 3,
+        "retry_requests": []
+      },
+      "error": null,
+      "history": [
+        {
+          "from": "pending_draft",
+          "to": "rendering_draft",
+          "by": "colab_video",
+          "at": "2026-12-15T12:42:05+07:00",
+          "key": "J20261215-0005:S03:claim:1",
+          "reason": null
+        },
+        {
+          "from": "rendering_draft",
+          "to": "review",
+          "by": "colab_video",
+          "at": "2026-12-15T12:43:59+07:00",
+          "key": "J20261215-0005:S03:done:1",
+          "reason": null
+        }
+      ],
+      "cu": 0.0532,
+      "updated_at": "2026-12-15T12:43:59+07:00",
+      "updated_by": "colab_video"
+    },
+    {
+      "shot_id": "S04",
+      "index": 4,
+      "label": "VOCAL",
+      "shot_type": "VOCAL_SYNC",
+      "status": "rendering_draft",
+      "lease": {
+        "owner": "colab_video-L4-3f9a1c22",
+        "job_id": "J20261215-0007",
+        "leased_at": "2026-12-15T13:12:15+07:00",
+        "heartbeat_at": "2026-12-15T13:13:15+07:00",
+        "until": "2026-12-15T13:23:15+07:00"
+      },
+      "timing": {
+        "start_frame": 452,
+        "trim_frames": 139,
+        "render_frames": 141,
+        "k": 8,
+        "audio_in_s": 18.833,
+        "audio_out_s": 24.625,
+        "audio_path": "04_Chunks/audio_6s/S04.wav",
+        "vocal_path": "04_Chunks/audio_6s/S04_vocal.wav",
+        "audio_sha256": "a8da422011656d8a3dc664f7e99eab4697fcfeb03112a8977af0cab41704427f"
+      },
+      "draft": {
+        "attempt": 2,
+        "max_attempts": 3,
+        "seed": 3684021957,
+        "seed_history": [
+          118220434
+        ],
+        "content_hash": "e9f4955f6e3570374971382817a3186f5b7ddada428427afc204facd2a88961e",
+        "path": null,
+        "probe": null,
+        "worker_id": "colab_video-L4-3f9a1c22",
+        "started_at": "2026-12-15T13:12:15+07:00",
+        "finished_at": null,
+        "render_s": null,
+        "load_s": null,
+        "vram_freed": false
+      },
+      "takes": [],
+      "selected_take_id": null,
+      "upscale": {
+        "recipe": "flashvsr",
+        "attempt": 0,
+        "content_hash": null,
+        "path": null,
+        "probe": null,
+        "source_draft_attempt": null,
+        "worker_id": null,
+        "started_at": null,
+        "finished_at": null,
+        "upscale_s": null,
+        "vram_freed": false
+      },
+      "review": {
+        "grid_page": 1,
+        "grid_cell": 4,
+        "retry_requests": [
+          {
+            "at": "2026-12-15T13:10:42+07:00",
+            "by": "user_line",
+            "from_attempt": 1,
+            "note": "หน้าเพี้ยน ตาเบี้ยว"
+          }
+        ]
+      },
+      "error": null,
+      "history": [
+        {
+          "from": "pending_draft",
+          "to": "rendering_draft",
+          "by": "colab_video",
+          "at": "2026-12-15T12:43:05+07:00",
+          "key": "J20261215-0005:S04:claim:1",
+          "reason": null
+        },
+        {
+          "from": "rendering_draft",
+          "to": "review",
+          "by": "colab_video",
+          "at": "2026-12-15T12:44:59+07:00",
+          "key": "J20261215-0005:S04:done:1",
+          "reason": null
+        },
+        {
+          "from": "review",
+          "to": "pending_draft",
+          "by": "n8n",
+          "at": "2026-12-15T13:10:42+07:00",
+          "key": "line:01JFQHM4B6D8F0H2K4M6P8R0T2:S04",
+          "reason": "retry จาก Gate 3: หน้าเพี้ยน ตาเบี้ยว"
+        },
+        {
+          "from": "pending_draft",
+          "to": "rendering_draft",
+          "by": "colab_video",
+          "at": "2026-12-15T13:12:15+07:00",
+          "key": "J20261215-0007:S04:claim:2",
+          "reason": null
+        }
+      ],
+      "cu": 0.0533,
+      "updated_at": "2026-12-15T13:12:15+07:00",
+      "updated_by": "colab_video"
+    },
+    {
+      "shot_id": "S05",
+      "index": 5,
+      "label": "B-ROLL",
+      "shot_type": "B_ROLL",
+      "status": "review",
+      "lease": null,
+      "timing": {
+        "start_frame": 591,
+        "trim_frames": 149,
+        "render_frames": 158,
+        "k": 9,
+        "audio_in_s": 24.625,
+        "audio_out_s": 30.833,
+        "audio_path": "04_Chunks/audio_6s/S05.wav",
+        "vocal_path": "04_Chunks/audio_6s/S05_vocal.wav",
+        "audio_sha256": "aed922abe8a84ab6a5c381129f7979facee3def378cbb5ea49e6adf7fa128bf4"
+      },
+      "draft": {
+        "attempt": 1,
+        "max_attempts": 3,
+        "seed": 118220435,
+        "seed_history": [],
+        "content_hash": "0dd33a188eabfcf9189d4986e0a753520de64cca25fbbbd32d67514a4af56cf3",
+        "path": "04_Chunks/drafts_480p/S05_a1_864x480.mp4",
+        "probe": {
+          "width": 864,
+          "height": 480,
+          "fps": 24,
+          "frames": 158,
+          "duration_s": 6.583,
+          "has_audio": true,
+          "bytes": 5468555
+        },
+        "worker_id": "colab_video-L4-3f9a1c22",
+        "started_at": "2026-12-15T12:44:05+07:00",
+        "finished_at": "2026-12-15T12:45:59+07:00",
+        "render_s": 60.9,
+        "load_s": 43.8,
+        "vram_freed": true
+      },
+      "takes": [
+        {
+          "take_id": "S05_a1",
+          "attempt": 1,
+          "file_path": "04_Chunks/drafts_480p/S05_a1_864x480.mp4",
+          "seed": 118220435,
+          "qc_status": "pending",
+          "created_at": "2026-12-15T12:45:59+07:00",
+          "content_hash": "0dd33a188eabfcf9189d4986e0a753520de64cca25fbbbd32d67514a4af56cf3",
+          "probe": {
+            "width": 864,
+            "height": 480,
+            "fps": 24,
+            "frames": 158,
+            "duration_s": 6.583,
+            "has_audio": true,
+            "bytes": 5468555
+          },
+          "worker_id": "colab_video-L4-3f9a1c22",
+          "render_s": 60.9,
+          "qc_notes": []
+        }
+      ],
+      "selected_take_id": "S05_a1",
+      "upscale": {
+        "recipe": "flashvsr",
+        "attempt": 0,
+        "content_hash": null,
+        "path": null,
+        "probe": null,
+        "source_draft_attempt": null,
+        "worker_id": null,
+        "started_at": null,
+        "finished_at": null,
+        "upscale_s": null,
+        "vram_freed": false
+      },
+      "review": {
+        "grid_page": 1,
+        "grid_cell": 5,
+        "retry_requests": []
+      },
+      "error": null,
+      "history": [
+        {
+          "from": "pending_draft",
+          "to": "rendering_draft",
+          "by": "colab_video",
+          "at": "2026-12-15T12:44:05+07:00",
+          "key": "J20261215-0005:S05:claim:1",
+          "reason": null
+        },
+        {
+          "from": "rendering_draft",
+          "to": "review",
+          "by": "colab_video",
+          "at": "2026-12-15T12:45:59+07:00",
+          "key": "J20261215-0005:S05:done:1",
+          "reason": null
+        }
+      ],
+      "cu": 0.0523,
+      "updated_at": "2026-12-15T12:45:59+07:00",
+      "updated_by": "colab_video"
+    },
+    {
+      "shot_id": "S06",
+      "index": 6,
+      "label": "VOCAL",
+      "shot_type": "VOCAL_SYNC",
+      "status": "review",
+      "lease": null,
+      "timing": {
+        "start_frame": 740,
+        "trim_frames": 143,
+        "render_frames": 158,
+        "k": 9,
+        "audio_in_s": 30.833,
+        "audio_out_s": 36.792,
+        "audio_path": "04_Chunks/audio_6s/S06.wav",
+        "vocal_path": "04_Chunks/audio_6s/S06_vocal.wav",
+        "audio_sha256": "24e62c8a86aae989c6504829beaf27016020a7ba07405508728c115610b9ba98"
+      },
+      "draft": {
+        "attempt": 1,
+        "max_attempts": 3,
+        "seed": 118220436,
+        "seed_history": [],
+        "content_hash": "2705b2f2d40dae608b7532817d091a15286bd7a6322ec36e8f639949c9ed0f8d",
+        "path": "04_Chunks/drafts_480p/S06_a1_864x480.mp4",
+        "probe": {
+          "width": 864,
+          "height": 480,
+          "fps": 24,
+          "frames": 158,
+          "duration_s": 6.583,
+          "has_audio": true,
+          "bytes": 5482266
+        },
+        "worker_id": "colab_video-L4-3f9a1c22",
+        "started_at": "2026-12-15T12:45:05+07:00",
+        "finished_at": "2026-12-15T12:46:59+07:00",
+        "render_s": 62.3,
+        "load_s": 41.0,
+        "vram_freed": true
+      },
+      "takes": [
+        {
+          "take_id": "S06_a1",
+          "attempt": 1,
+          "file_path": "04_Chunks/drafts_480p/S06_a1_864x480.mp4",
+          "seed": 118220436,
+          "qc_status": "pending",
+          "created_at": "2026-12-15T12:46:59+07:00",
+          "content_hash": "2705b2f2d40dae608b7532817d091a15286bd7a6322ec36e8f639949c9ed0f8d",
+          "probe": {
+            "width": 864,
+            "height": 480,
+            "fps": 24,
+            "frames": 158,
+            "duration_s": 6.583,
+            "has_audio": true,
+            "bytes": 5482266
+          },
+          "worker_id": "colab_video-L4-3f9a1c22",
+          "render_s": 62.3,
+          "qc_notes": []
+        }
+      ],
+      "selected_take_id": "S06_a1",
+      "upscale": {
+        "recipe": "flashvsr",
+        "attempt": 0,
+        "content_hash": null,
+        "path": null,
+        "probe": null,
+        "source_draft_attempt": null,
+        "worker_id": null,
+        "started_at": null,
+        "finished_at": null,
+        "upscale_s": null,
+        "vram_freed": false
+      },
+      "review": {
+        "grid_page": 1,
+        "grid_cell": 6,
+        "retry_requests": []
+      },
+      "error": null,
+      "history": [
+        {
+          "from": "pending_draft",
+          "to": "rendering_draft",
+          "by": "colab_video",
+          "at": "2026-12-15T12:45:05+07:00",
+          "key": "J20261215-0005:S06:claim:1",
+          "reason": null
+        },
+        {
+          "from": "rendering_draft",
+          "to": "review",
+          "by": "colab_video",
+          "at": "2026-12-15T12:46:59+07:00",
+          "key": "J20261215-0005:S06:done:1",
+          "reason": null
+        }
+      ],
+      "cu": 0.0516,
+      "updated_at": "2026-12-15T12:46:59+07:00",
+      "updated_by": "colab_video"
+    },
+    {
+      "shot_id": "S07",
+      "index": 7,
+      "label": "VOCAL",
+      "shot_type": "VOCAL_SYNC",
+      "status": "review",
+      "lease": null,
+      "timing": {
+        "start_frame": 883,
+        "trim_frames": 148,
+        "render_frames": 158,
+        "k": 9,
+        "audio_in_s": 36.792,
+        "audio_out_s": 42.958,
+        "audio_path": "04_Chunks/audio_6s/S07.wav",
+        "vocal_path": "04_Chunks/audio_6s/S07_vocal.wav",
+        "audio_sha256": "4197cd91382fad34c561207a1e29b74180d5757542eff1583429992f14a9ed8f"
+      },
+      "draft": {
+        "attempt": 1,
+        "max_attempts": 3,
+        "seed": 118220437,
+        "seed_history": [],
+        "content_hash": "01e4c4ae8255ef45d0d02c8edafc0975d9ea54004266aa9546dbf13ead15b85f",
+        "path": "04_Chunks/drafts_480p/S07_a1_864x480.mp4",
+        "probe": {
+          "width": 864,
+          "height": 480,
+          "fps": 24,
+          "frames": 158,
+          "duration_s": 6.583,
+          "has_audio": true,
+          "bytes": 5495977
+        },
+        "worker_id": "colab_video-L4-3f9a1c22",
+        "started_at": "2026-12-15T12:46:05+07:00",
+        "finished_at": "2026-12-15T12:47:59+07:00",
+        "render_s": 61.7,
+        "load_s": 41.7,
+        "vram_freed": true
+      },
+      "takes": [
+        {
+          "take_id": "S07_a1",
+          "attempt": 1,
+          "file_path": "04_Chunks/drafts_480p/S07_a1_864x480.mp4",
+          "seed": 118220437,
+          "qc_status": "pending",
+          "created_at": "2026-12-15T12:47:59+07:00",
+          "content_hash": "01e4c4ae8255ef45d0d02c8edafc0975d9ea54004266aa9546dbf13ead15b85f",
+          "probe": {
+            "width": 864,
+            "height": 480,
+            "fps": 24,
+            "frames": 158,
+            "duration_s": 6.583,
+            "has_audio": true,
+            "bytes": 5495977
+          },
+          "worker_id": "colab_video-L4-3f9a1c22",
+          "render_s": 61.7,
+          "qc_notes": []
+        }
+      ],
+      "selected_take_id": "S07_a1",
+      "upscale": {
+        "recipe": "flashvsr",
+        "attempt": 0,
+        "content_hash": null,
+        "path": null,
+        "probe": null,
+        "source_draft_attempt": null,
+        "worker_id": null,
+        "started_at": null,
+        "finished_at": null,
+        "upscale_s": null,
+        "vram_freed": false
+      },
+      "review": {
+        "grid_page": 1,
+        "grid_cell": 7,
+        "retry_requests": []
+      },
+      "error": null,
+      "history": [
+        {
+          "from": "pending_draft",
+          "to": "rendering_draft",
+          "by": "colab_video",
+          "at": "2026-12-15T12:46:05+07:00",
+          "key": "J20261215-0005:S07:claim:1",
+          "reason": null
+        },
+        {
+          "from": "rendering_draft",
+          "to": "review",
+          "by": "colab_video",
+          "at": "2026-12-15T12:47:59+07:00",
+          "key": "J20261215-0005:S07:done:1",
+          "reason": null
+        }
+      ],
+      "cu": 0.0517,
+      "updated_at": "2026-12-15T12:47:59+07:00",
+      "updated_by": "colab_video"
+    },
+    {
+      "shot_id": "S08",
+      "index": 8,
+      "label": "B-ROLL",
+      "shot_type": "B_ROLL",
+      "status": "review",
+      "lease": null,
+      "timing": {
+        "start_frame": 1031,
+        "trim_frames": 135,
+        "render_frames": 141,
+        "k": 8,
+        "audio_in_s": 42.958,
+        "audio_out_s": 48.583,
+        "audio_path": "04_Chunks/audio_6s/S08.wav",
+        "vocal_path": "04_Chunks/audio_6s/S08_vocal.wav",
+        "audio_sha256": "c787a11c384b29872f350cc8b2b9f2b3acfa0dc5aceb6ebdfe3face6964e5e8e"
+      },
+      "draft": {
+        "attempt": 1,
+        "max_attempts": 3,
+        "seed": 118220438,
+        "seed_history": [],
+        "content_hash": "185abfcbf20425e3267de28c84f4949254ac29d98260d8cbc8bd65b3fda17f47",
+        "path": "04_Chunks/drafts_480p/S08_a1_864x480.mp4",
+        "probe": {
+          "width": 864,
+          "height": 480,
+          "fps": 24,
+          "frames": 141,
+          "duration_s": 5.875,
+          "has_audio": true,
+          "bytes": 5509688
+        },
+        "worker_id": "colab_video-L4-3f9a1c22",
+        "started_at": "2026-12-15T12:47:05+07:00",
+        "finished_at": "2026-12-15T12:48:59+07:00",
+        "render_s": 60.2,
+        "load_s": 42.4,
+        "vram_freed": true
+      },
+      "takes": [
+        {
+          "take_id": "S08_a1",
+          "attempt": 1,
+          "file_path": "04_Chunks/drafts_480p/S08_a1_864x480.mp4",
+          "seed": 118220438,
+          "qc_status": "pending",
+          "created_at": "2026-12-15T12:48:59+07:00",
+          "content_hash": "185abfcbf20425e3267de28c84f4949254ac29d98260d8cbc8bd65b3fda17f47",
+          "probe": {
+            "width": 864,
+            "height": 480,
+            "fps": 24,
+            "frames": 141,
+            "duration_s": 5.875,
+            "has_audio": true,
+            "bytes": 5509688
+          },
+          "worker_id": "colab_video-L4-3f9a1c22",
+          "render_s": 60.2,
+          "qc_notes": []
+        }
+      ],
+      "selected_take_id": "S08_a1",
+      "upscale": {
+        "recipe": "flashvsr",
+        "attempt": 0,
+        "content_hash": null,
+        "path": null,
+        "probe": null,
+        "source_draft_attempt": null,
+        "worker_id": null,
+        "started_at": null,
+        "finished_at": null,
+        "upscale_s": null,
+        "vram_freed": false
+      },
+      "review": {
+        "grid_page": 1,
+        "grid_cell": 8,
+        "retry_requests": []
+      },
+      "error": null,
+      "history": [
+        {
+          "from": "pending_draft",
+          "to": "rendering_draft",
+          "by": "colab_video",
+          "at": "2026-12-15T12:47:05+07:00",
+          "key": "J20261215-0005:S08:claim:1",
+          "reason": null
+        },
+        {
+          "from": "rendering_draft",
+          "to": "review",
+          "by": "colab_video",
+          "at": "2026-12-15T12:48:59+07:00",
+          "key": "J20261215-0005:S08:done:1",
+          "reason": null
+        }
+      ],
+      "cu": 0.0513,
+      "updated_at": "2026-12-15T12:48:59+07:00",
+      "updated_by": "colab_video"
+    },
+    {
+      "shot_id": "S09",
+      "index": 9,
+      "label": "VOCAL",
+      "shot_type": "VOCAL_SYNC",
+      "status": "review",
+      "lease": null,
+      "timing": {
+        "start_frame": 1166,
+        "trim_frames": 152,
+        "render_frames": 158,
+        "k": 9,
+        "audio_in_s": 48.583,
+        "audio_out_s": 54.917,
+        "audio_path": "04_Chunks/audio_6s/S09.wav",
+        "vocal_path": "04_Chunks/audio_6s/S09_vocal.wav",
+        "audio_sha256": "4f8cb56f1eed18f43c7b55770dea6e8ec22749671916411d7d39a617614cfec1"
+      },
+      "draft": {
+        "attempt": 1,
+        "max_attempts": 3,
+        "seed": 118220439,
+        "seed_history": [],
+        "content_hash": "9029be84e2b623525cd7115dae6fc614874604b00404020adf1db7ba234b2429",
+        "path": "04_Chunks/drafts_480p/S09_a1_864x480.mp4",
+        "probe": {
+          "width": 864,
+          "height": 480,
+          "fps": 24,
+          "frames": 158,
+          "duration_s": 6.583,
+          "has_audio": true,
+          "bytes": 5523399
+        },
+        "worker_id": "colab_video-L4-3f9a1c22",
+        "started_at": "2026-12-15T12:48:05+07:00",
+        "finished_at": "2026-12-15T12:49:59+07:00",
+        "render_s": 65.0,
+        "load_s": 43.1,
+        "vram_freed": true
+      },
+      "takes": [
+        {
+          "take_id": "S09_a1",
+          "attempt": 1,
+          "file_path": "04_Chunks/drafts_480p/S09_a1_864x480.mp4",
+          "seed": 118220439,
+          "qc_status": "pending",
+          "created_at": "2026-12-15T12:49:59+07:00",
+          "content_hash": "9029be84e2b623525cd7115dae6fc614874604b00404020adf1db7ba234b2429",
+          "probe": {
+            "width": 864,
+            "height": 480,
+            "fps": 24,
+            "frames": 158,
+            "duration_s": 6.583,
+            "has_audio": true,
+            "bytes": 5523399
+          },
+          "worker_id": "colab_video-L4-3f9a1c22",
+          "render_s": 65.0,
+          "qc_notes": []
+        }
+      ],
+      "selected_take_id": "S09_a1",
+      "upscale": {
+        "recipe": "flashvsr",
+        "attempt": 0,
+        "content_hash": null,
+        "path": null,
+        "probe": null,
+        "source_draft_attempt": null,
+        "worker_id": null,
+        "started_at": null,
+        "finished_at": null,
+        "upscale_s": null,
+        "vram_freed": false
+      },
+      "review": {
+        "grid_page": 1,
+        "grid_cell": 9,
+        "retry_requests": []
+      },
+      "error": null,
+      "history": [
+        {
+          "from": "pending_draft",
+          "to": "rendering_draft",
+          "by": "colab_video",
+          "at": "2026-12-15T12:48:05+07:00",
+          "key": "J20261215-0005:S09:claim:1",
+          "reason": null
+        },
+        {
+          "from": "rendering_draft",
+          "to": "review",
+          "by": "colab_video",
+          "at": "2026-12-15T12:49:59+07:00",
+          "key": "J20261215-0005:S09:done:1",
+          "reason": null
+        }
+      ],
+      "cu": 0.054,
+      "updated_at": "2026-12-15T12:49:59+07:00",
+      "updated_by": "colab_video"
+    },
+    {
+      "shot_id": "S10",
+      "index": 10,
+      "label": "VOCAL",
+      "shot_type": "VOCAL_SYNC",
+      "status": "review",
+      "lease": null,
+      "timing": {
+        "start_frame": 1318,
+        "trim_frames": 142,
+        "render_frames": 158,
+        "k": 9,
+        "audio_in_s": 54.917,
+        "audio_out_s": 60.833,
+        "audio_path": "04_Chunks/audio_6s/S10.wav",
+        "vocal_path": "04_Chunks/audio_6s/S10_vocal.wav",
+        "audio_sha256": "1985da27910a7ca076539dd266096d23245b455585fb2d8b492ce5f6fbf8b080"
+      },
+      "draft": {
+        "attempt": 1,
+        "max_attempts": 3,
+        "seed": 118220440,
+        "seed_history": [],
+        "content_hash": "e7470a5f87d5d3e7b7454987f476ccd7abc3ee696328da91a4c41fbe94e93855",
+        "path": "04_Chunks/drafts_480p/S10_a1_864x480.mp4",
+        "probe": {
+          "width": 864,
+          "height": 480,
+          "fps": 24,
+          "frames": 158,
+          "duration_s": 6.583,
+          "has_audio": true,
+          "bytes": 5537110
+        },
+        "worker_id": "colab_video-L4-3f9a1c22",
+        "started_at": "2026-12-15T12:49:05+07:00",
+        "finished_at": "2026-12-15T12:50:59+07:00",
+        "render_s": 63.1,
+        "load_s": 43.8,
+        "vram_freed": true
+      },
+      "takes": [
+        {
+          "take_id": "S10_a1",
+          "attempt": 1,
+          "file_path": "04_Chunks/drafts_480p/S10_a1_864x480.mp4",
+          "seed": 118220440,
+          "qc_status": "pending",
+          "created_at": "2026-12-15T12:50:59+07:00",
+          "content_hash": "e7470a5f87d5d3e7b7454987f476ccd7abc3ee696328da91a4c41fbe94e93855",
+          "probe": {
+            "width": 864,
+            "height": 480,
+            "fps": 24,
+            "frames": 158,
+            "duration_s": 6.583,
+            "has_audio": true,
+            "bytes": 5537110
+          },
+          "worker_id": "colab_video-L4-3f9a1c22",
+          "render_s": 63.1,
+          "qc_notes": []
+        }
+      ],
+      "selected_take_id": "S10_a1",
+      "upscale": {
+        "recipe": "flashvsr",
+        "attempt": 0,
+        "content_hash": null,
+        "path": null,
+        "probe": null,
+        "source_draft_attempt": null,
+        "worker_id": null,
+        "started_at": null,
+        "finished_at": null,
+        "upscale_s": null,
+        "vram_freed": false
+      },
+      "review": {
+        "grid_page": 2,
+        "grid_cell": 1,
+        "retry_requests": []
+      },
+      "error": null,
+      "history": [
+        {
+          "from": "pending_draft",
+          "to": "rendering_draft",
+          "by": "colab_video",
+          "at": "2026-12-15T12:49:05+07:00",
+          "key": "J20261215-0005:S10:claim:1",
+          "reason": null
+        },
+        {
+          "from": "rendering_draft",
+          "to": "review",
+          "by": "colab_video",
+          "at": "2026-12-15T12:50:59+07:00",
+          "key": "J20261215-0005:S10:done:1",
+          "reason": null
+        }
+      ],
+      "cu": 0.0535,
+      "updated_at": "2026-12-15T12:50:59+07:00",
+      "updated_by": "colab_video"
+    },
+    {
+      "shot_id": "S11",
+      "index": 11,
+      "label": "B-ROLL",
+      "shot_type": "B_ROLL",
+      "status": "review",
+      "lease": null,
+      "timing": {
+        "start_frame": 1460,
+        "trim_frames": 153,
+        "render_frames": 158,
+        "k": 9,
+        "audio_in_s": 60.833,
+        "audio_out_s": 67.208,
+        "audio_path": "04_Chunks/audio_6s/S11.wav",
+        "vocal_path": "04_Chunks/audio_6s/S11_vocal.wav",
+        "audio_sha256": "bda055e915bac12ced4dbe15a0187448c278a00f5ff82236f9ff9cab06137955"
+      },
+      "draft": {
+        "attempt": 1,
+        "max_attempts": 3,
+        "seed": 118220441,
+        "seed_history": [],
+        "content_hash": "9beaa66bc0c79feccbd0019283066c58c3cbfd7b063ce095482cbf79d77b85d3",
+        "path": "04_Chunks/drafts_480p/S11_a1_864x480.mp4",
+        "probe": {
+          "width": 864,
+          "height": 480,
+          "fps": 24,
+          "frames": 158,
+          "duration_s": 6.583,
+          "has_audio": true,
+          "bytes": 5550821
+        },
+        "worker_id": "colab_video-L4-3f9a1c22",
+        "started_at": "2026-12-15T12:50:05+07:00",
+        "finished_at": "2026-12-15T12:51:59+07:00",
+        "render_s": 61.4,
+        "load_s": 41.0,
+        "vram_freed": true
+      },
+      "takes": [
+        {
+          "take_id": "S11_a1",
+          "attempt": 1,
+          "file_path": "04_Chunks/drafts_480p/S11_a1_864x480.mp4",
+          "seed": 118220441,
+          "qc_status": "pending",
+          "created_at": "2026-12-15T12:51:59+07:00",
+          "content_hash": "9beaa66bc0c79feccbd0019283066c58c3cbfd7b063ce095482cbf79d77b85d3",
+          "probe": {
+            "width": 864,
+            "height": 480,
+            "fps": 24,
+            "frames": 158,
+            "duration_s": 6.583,
+            "has_audio": true,
+            "bytes": 5550821
+          },
+          "worker_id": "colab_video-L4-3f9a1c22",
+          "render_s": 61.4,
+          "qc_notes": []
+        }
+      ],
+      "selected_take_id": "S11_a1",
+      "upscale": {
+        "recipe": "flashvsr",
+        "attempt": 0,
+        "content_hash": null,
+        "path": null,
+        "probe": null,
+        "source_draft_attempt": null,
+        "worker_id": null,
+        "started_at": null,
+        "finished_at": null,
+        "upscale_s": null,
+        "vram_freed": false
+      },
+      "review": {
+        "grid_page": 2,
+        "grid_cell": 2,
+        "retry_requests": []
+      },
+      "error": null,
+      "history": [
+        {
+          "from": "pending_draft",
+          "to": "rendering_draft",
+          "by": "colab_video",
+          "at": "2026-12-15T12:50:05+07:00",
+          "key": "J20261215-0005:S11:claim:1",
+          "reason": null
+        },
+        {
+          "from": "rendering_draft",
+          "to": "review",
+          "by": "colab_video",
+          "at": "2026-12-15T12:51:59+07:00",
+          "key": "J20261215-0005:S11:done:1",
+          "reason": null
+        }
+      ],
+      "cu": 0.0512,
+      "updated_at": "2026-12-15T12:51:59+07:00",
+      "updated_by": "colab_video"
+    },
+    {
+      "shot_id": "S12",
+      "index": 12,
+      "label": "VOCAL",
+      "shot_type": "VOCAL_SYNC",
+      "status": "pending_draft",
+      "lease": null,
+      "timing": {
+        "start_frame": 1613,
+        "trim_frames": 139,
+        "render_frames": 141,
+        "k": 8,
+        "audio_in_s": 67.208,
+        "audio_out_s": 73.0,
+        "audio_path": "04_Chunks/audio_6s/S12.wav",
+        "vocal_path": "04_Chunks/audio_6s/S12_vocal.wav",
+        "audio_sha256": "c9f5835b4fdda123b0d4c7d45dfdf755c89870967b03e3c97d48457c5ff86aa5"
+      },
+      "draft": {
+        "attempt": 1,
+        "max_attempts": 3,
+        "seed": null,
+        "seed_history": [
+          118220442
+        ],
+        "content_hash": null,
+        "path": null,
+        "probe": null,
+        "worker_id": null,
+        "started_at": null,
+        "finished_at": null,
+        "render_s": null,
+        "load_s": null,
+        "vram_freed": false
+      },
+      "takes": [],
+      "selected_take_id": null,
+      "upscale": {
+        "recipe": "flashvsr",
+        "attempt": 0,
+        "content_hash": null,
+        "path": null,
+        "probe": null,
+        "source_draft_attempt": null,
+        "worker_id": null,
+        "started_at": null,
+        "finished_at": null,
+        "upscale_s": null,
+        "vram_freed": false
+      },
+      "review": {
+        "grid_page": 2,
+        "grid_cell": 3,
+        "retry_requests": [
+          {
+            "at": "2026-12-15T13:10:42+07:00",
+            "by": "user_line",
+            "from_attempt": 1,
+            "note": "ร่มกลายเป็นสีส้ม"
+          }
+        ]
+      },
+      "error": null,
+      "history": [
+        {
+          "from": "pending_draft",
+          "to": "rendering_draft",
+          "by": "colab_video",
+          "at": "2026-12-15T12:51:05+07:00",
+          "key": "J20261215-0005:S12:claim:1",
+          "reason": null
+        },
+        {
+          "from": "rendering_draft",
+          "to": "review",
+          "by": "colab_video",
+          "at": "2026-12-15T12:52:59+07:00",
+          "key": "J20261215-0005:S12:done:1",
+          "reason": null
+        },
+        {
+          "from": "review",
+          "to": "pending_draft",
+          "by": "n8n",
+          "at": "2026-12-15T13:10:42+07:00",
+          "key": "line:01JFQHM4B6D8F0H2K4M6P8R0T2:S12",
+          "reason": "retry จาก Gate 3: ร่มกลายเป็นสีส้ม"
+        }
+      ],
+      "cu": 0.0522,
+      "updated_at": "2026-12-15T13:10:42+07:00",
+      "updated_by": "n8n"
+    },
+    {
+      "shot_id": "S13",
+      "index": 13,
+      "label": "B-ROLL",
+      "shot_type": "B_ROLL",
+      "status": "review",
+      "lease": null,
+      "timing": {
+        "start_frame": 1752,
+        "trim_frames": 150,
+        "render_frames": 158,
+        "k": 9,
+        "audio_in_s": 73.0,
+        "audio_out_s": 79.25,
+        "audio_path": "04_Chunks/audio_6s/S13.wav",
+        "vocal_path": null,
+        "audio_sha256": "1413e65278006b2351e4b278eeb132683af2354cd49146c3257a4ad4a841fff7"
+      },
+      "draft": {
+        "attempt": 1,
+        "max_attempts": 3,
+        "seed": 118220443,
+        "seed_history": [],
+        "content_hash": "8389a02acbf76bb4599f1b5deb0e4bdf8ad74be85114f3645d84bcb2c73682a0",
+        "path": "04_Chunks/drafts_480p/S13_a1_864x480.mp4",
+        "probe": {
+          "width": 864,
+          "height": 480,
+          "fps": 24,
+          "frames": 158,
+          "duration_s": 6.583,
+          "has_audio": true,
+          "bytes": 5578243
+        },
+        "worker_id": "colab_video-L4-3f9a1c22",
+        "started_at": "2026-12-15T12:52:05+07:00",
+        "finished_at": "2026-12-15T12:53:59+07:00",
+        "render_s": 60.1,
+        "load_s": 42.4,
+        "vram_freed": true
+      },
+      "takes": [
+        {
+          "take_id": "S13_a1",
+          "attempt": 1,
+          "file_path": "04_Chunks/drafts_480p/S13_a1_864x480.mp4",
+          "seed": 118220443,
+          "qc_status": "pending",
+          "created_at": "2026-12-15T12:53:59+07:00",
+          "content_hash": "8389a02acbf76bb4599f1b5deb0e4bdf8ad74be85114f3645d84bcb2c73682a0",
+          "probe": {
+            "width": 864,
+            "height": 480,
+            "fps": 24,
+            "frames": 158,
+            "duration_s": 6.583,
+            "has_audio": true,
+            "bytes": 5578243
+          },
+          "worker_id": "colab_video-L4-3f9a1c22",
+          "render_s": 60.1,
+          "qc_notes": []
+        }
+      ],
+      "selected_take_id": "S13_a1",
+      "upscale": {
+        "recipe": "flashvsr",
+        "attempt": 0,
+        "content_hash": null,
+        "path": null,
+        "probe": null,
+        "source_draft_attempt": null,
+        "worker_id": null,
+        "started_at": null,
+        "finished_at": null,
+        "upscale_s": null,
+        "vram_freed": false
+      },
+      "review": {
+        "grid_page": 2,
+        "grid_cell": 4,
+        "retry_requests": []
+      },
+      "error": null,
+      "history": [
+        {
+          "from": "pending_draft",
+          "to": "rendering_draft",
+          "by": "colab_video",
+          "at": "2026-12-15T12:52:05+07:00",
+          "key": "J20261215-0005:S13:claim:1",
+          "reason": null
+        },
+        {
+          "from": "rendering_draft",
+          "to": "review",
+          "by": "colab_video",
+          "at": "2026-12-15T12:53:59+07:00",
+          "key": "J20261215-0005:S13:done:1",
+          "reason": null
+        }
+      ],
+      "cu": 0.0512,
+      "updated_at": "2026-12-15T12:53:59+07:00",
+      "updated_by": "colab_video"
+    },
+    {
+      "shot_id": "S14",
+      "index": 14,
+      "label": "B-ROLL",
+      "shot_type": "B_ROLL",
+      "status": "review",
+      "lease": null,
+      "timing": {
+        "start_frame": 1902,
+        "trim_frames": 143,
+        "render_frames": 158,
+        "k": 9,
+        "audio_in_s": 79.25,
+        "audio_out_s": 85.208,
+        "audio_path": "04_Chunks/audio_6s/S14.wav",
+        "vocal_path": null,
+        "audio_sha256": "e465ae53ced457c701213fb9a1a69f17286a5ef142a540f75a004d8089ccf622"
+      },
+      "draft": {
+        "attempt": 1,
+        "max_attempts": 3,
+        "seed": 118220444,
+        "seed_history": [],
+        "content_hash": "40ce1aa0d4ddb70b6a76c1f95517d511ae2501748384bdd7111a2242df65f6da",
+        "path": "04_Chunks/drafts_480p/S14_a1_864x480.mp4",
+        "probe": {
+          "width": 864,
+          "height": 480,
+          "fps": 24,
+          "frames": 158,
+          "duration_s": 6.583,
+          "has_audio": true,
+          "bytes": 5591954
+        },
+        "worker_id": "colab_video-L4-3f9a1c22",
+        "started_at": "2026-12-15T12:53:05+07:00",
+        "finished_at": "2026-12-15T12:54:59+07:00",
+        "render_s": 61.9,
+        "load_s": 43.1,
+        "vram_freed": true
+      },
+      "takes": [
+        {
+          "take_id": "S14_a1",
+          "attempt": 1,
+          "file_path": "04_Chunks/drafts_480p/S14_a1_864x480.mp4",
+          "seed": 118220444,
+          "qc_status": "pending",
+          "created_at": "2026-12-15T12:54:59+07:00",
+          "content_hash": "40ce1aa0d4ddb70b6a76c1f95517d511ae2501748384bdd7111a2242df65f6da",
+          "probe": {
+            "width": 864,
+            "height": 480,
+            "fps": 24,
+            "frames": 158,
+            "duration_s": 6.583,
+            "has_audio": true,
+            "bytes": 5591954
+          },
+          "worker_id": "colab_video-L4-3f9a1c22",
+          "render_s": 61.9,
+          "qc_notes": []
+        }
+      ],
+      "selected_take_id": "S14_a1",
+      "upscale": {
+        "recipe": "flashvsr",
+        "attempt": 0,
+        "content_hash": null,
+        "path": null,
+        "probe": null,
+        "source_draft_attempt": null,
+        "worker_id": null,
+        "started_at": null,
+        "finished_at": null,
+        "upscale_s": null,
+        "vram_freed": false
+      },
+      "review": {
+        "grid_page": 2,
+        "grid_cell": 5,
+        "retry_requests": []
+      },
+      "error": null,
+      "history": [
+        {
+          "from": "pending_draft",
+          "to": "rendering_draft",
+          "by": "colab_video",
+          "at": "2026-12-15T12:53:05+07:00",
+          "key": "J20261215-0005:S14:claim:1",
+          "reason": null
+        },
+        {
+          "from": "rendering_draft",
+          "to": "review",
+          "by": "colab_video",
+          "at": "2026-12-15T12:54:59+07:00",
+          "key": "J20261215-0005:S14:done:1",
+          "reason": null
+        }
+      ],
+      "cu": 0.0525,
+      "updated_at": "2026-12-15T12:54:59+07:00",
+      "updated_by": "colab_video"
+    },
+    {
+      "shot_id": "S15",
+      "index": 15,
+      "label": "VOCAL",
+      "shot_type": "VOCAL_SYNC",
+      "status": "review",
+      "lease": null,
+      "timing": {
+        "start_frame": 2045,
+        "trim_frames": 153,
+        "render_frames": 158,
+        "k": 9,
+        "audio_in_s": 85.208,
+        "audio_out_s": 91.583,
+        "audio_path": "04_Chunks/audio_6s/S15.wav",
+        "vocal_path": "04_Chunks/audio_6s/S15_vocal.wav",
+        "audio_sha256": "72cc4d99d16a0e4af5851fded96ce0c6ddd5c2eda018886a261d14545c50f06c"
+      },
+      "draft": {
+        "attempt": 1,
+        "max_attempts": 3,
+        "seed": 118220445,
+        "seed_history": [],
+        "content_hash": "30e38df4f793f568149a44de843bd641e4dc9ab7ef6dd0a88952fd63447171e6",
+        "path": "04_Chunks/drafts_480p/S15_a1_864x480.mp4",
+        "probe": {
+          "width": 864,
+          "height": 480,
+          "fps": 24,
+          "frames": 158,
+          "duration_s": 6.583,
+          "has_audio": true,
+          "bytes": 5605665
+        },
+        "worker_id": "colab_video-L4-3f9a1c22",
+        "started_at": "2026-12-15T12:54:05+07:00",
+        "finished_at": "2026-12-15T12:55:59+07:00",
+        "render_s": 63.6,
+        "load_s": 43.8,
+        "vram_freed": true
+      },
+      "takes": [
+        {
+          "take_id": "S15_a1",
+          "attempt": 1,
+          "file_path": "04_Chunks/drafts_480p/S15_a1_864x480.mp4",
+          "seed": 118220445,
+          "qc_status": "pending",
+          "created_at": "2026-12-15T12:55:59+07:00",
+          "content_hash": "30e38df4f793f568149a44de843bd641e4dc9ab7ef6dd0a88952fd63447171e6",
+          "probe": {
+            "width": 864,
+            "height": 480,
+            "fps": 24,
+            "frames": 158,
+            "duration_s": 6.583,
+            "has_audio": true,
+            "bytes": 5605665
+          },
+          "worker_id": "colab_video-L4-3f9a1c22",
+          "render_s": 63.6,
+          "qc_notes": []
+        }
+      ],
+      "selected_take_id": "S15_a1",
+      "upscale": {
+        "recipe": "flashvsr",
+        "attempt": 0,
+        "content_hash": null,
+        "path": null,
+        "probe": null,
+        "source_draft_attempt": null,
+        "worker_id": null,
+        "started_at": null,
+        "finished_at": null,
+        "upscale_s": null,
+        "vram_freed": false
+      },
+      "review": {
+        "grid_page": 2,
+        "grid_cell": 6,
+        "retry_requests": []
+      },
+      "error": null,
+      "history": [
+        {
+          "from": "pending_draft",
+          "to": "rendering_draft",
+          "by": "colab_video",
+          "at": "2026-12-15T12:54:05+07:00",
+          "key": "J20261215-0005:S15:claim:1",
+          "reason": null
+        },
+        {
+          "from": "rendering_draft",
+          "to": "review",
+          "by": "colab_video",
+          "at": "2026-12-15T12:55:59+07:00",
+          "key": "J20261215-0005:S15:done:1",
+          "reason": null
+        }
+      ],
+      "cu": 0.0537,
+      "updated_at": "2026-12-15T12:55:59+07:00",
+      "updated_by": "colab_video"
+    },
+    {
+      "shot_id": "S16",
+      "index": 16,
+      "label": "B-ROLL",
+      "shot_type": "B_ROLL",
+      "status": "review",
+      "lease": null,
+      "timing": {
+        "start_frame": 2198,
+        "trim_frames": 140,
+        "render_frames": 141,
+        "k": 8,
+        "audio_in_s": 91.583,
+        "audio_out_s": 97.417,
+        "audio_path": "04_Chunks/audio_6s/S16.wav",
+        "vocal_path": "04_Chunks/audio_6s/S16_vocal.wav",
+        "audio_sha256": "8defc44e863e5e189652357ef8c03101c423454e515cb06b6fa8b844193d80c9"
+      },
+      "draft": {
+        "attempt": 1,
+        "max_attempts": 3,
+        "seed": 118220446,
+        "seed_history": [],
+        "content_hash": "b98ae3fd30b623eb7a12cedfc80b641d68948e1b0a912c372d36c25801b8b81d",
+        "path": "04_Chunks/drafts_480p/S16_a1_864x480.mp4",
+        "probe": {
+          "width": 864,
+          "height": 480,
+          "fps": 24,
+          "frames": 141,
+          "duration_s": 5.875,
+          "has_audio": true,
+          "bytes": 5619376
+        },
+        "worker_id": "colab_video-L4-3f9a1c22",
+        "started_at": "2026-12-15T12:55:05+07:00",
+        "finished_at": "2026-12-15T12:56:59+07:00",
+        "render_s": 60.7,
+        "load_s": 41.0,
+        "vram_freed": true
+      },
+      "takes": [
+        {
+          "take_id": "S16_a1",
+          "attempt": 1,
+          "file_path": "04_Chunks/drafts_480p/S16_a1_864x480.mp4",
+          "seed": 118220446,
+          "qc_status": "pending",
+          "created_at": "2026-12-15T12:56:59+07:00",
+          "content_hash": "b98ae3fd30b623eb7a12cedfc80b641d68948e1b0a912c372d36c25801b8b81d",
+          "probe": {
+            "width": 864,
+            "height": 480,
+            "fps": 24,
+            "frames": 141,
+            "duration_s": 5.875,
+            "has_audio": true,
+            "bytes": 5619376
+          },
+          "worker_id": "colab_video-L4-3f9a1c22",
+          "render_s": 60.7,
+          "qc_notes": []
+        }
+      ],
+      "selected_take_id": "S16_a1",
+      "upscale": {
+        "recipe": "flashvsr",
+        "attempt": 0,
+        "content_hash": null,
+        "path": null,
+        "probe": null,
+        "source_draft_attempt": null,
+        "worker_id": null,
+        "started_at": null,
+        "finished_at": null,
+        "upscale_s": null,
+        "vram_freed": false
+      },
+      "review": {
+        "grid_page": 2,
+        "grid_cell": 7,
+        "retry_requests": []
+      },
+      "error": null,
+      "history": [
+        {
+          "from": "pending_draft",
+          "to": "rendering_draft",
+          "by": "colab_video",
+          "at": "2026-12-15T12:55:05+07:00",
+          "key": "J20261215-0005:S16:claim:1",
+          "reason": null
+        },
+        {
+          "from": "rendering_draft",
+          "to": "review",
+          "by": "colab_video",
+          "at": "2026-12-15T12:56:59+07:00",
+          "key": "J20261215-0005:S16:done:1",
+          "reason": null
+        }
+      ],
+      "cu": 0.0508,
+      "updated_at": "2026-12-15T12:56:59+07:00",
+      "updated_by": "colab_video"
+    },
+    {
+      "shot_id": "S17",
+      "index": 17,
+      "label": "VOCAL",
+      "shot_type": "VOCAL_SYNC",
+      "status": "review",
+      "lease": null,
+      "timing": {
+        "start_frame": 2338,
+        "trim_frames": 151,
+        "render_frames": 158,
+        "k": 9,
+        "audio_in_s": 97.417,
+        "audio_out_s": 103.708,
+        "audio_path": "04_Chunks/audio_6s/S17.wav",
+        "vocal_path": "04_Chunks/audio_6s/S17_vocal.wav",
+        "audio_sha256": "99e49eb9e13a8d78a14a411eba2bbf66239b1e95815dca92d055c2fd5d0ce2e1"
+      },
+      "draft": {
+        "attempt": 1,
+        "max_attempts": 3,
+        "seed": 118220447,
+        "seed_history": [],
+        "content_hash": "1e099e1bca2d9b2e508c6ad0f810666055823c5a2d33416b8aa4abb0195c0eb2",
+        "path": "04_Chunks/drafts_480p/S17_a1_864x480.mp4",
+        "probe": {
+          "width": 864,
+          "height": 480,
+          "fps": 24,
+          "frames": 158,
+          "duration_s": 6.583,
+          "has_audio": true,
+          "bytes": 5633087
+        },
+        "worker_id": "colab_video-L4-3f9a1c22",
+        "started_at": "2026-12-15T12:56:05+07:00",
+        "finished_at": "2026-12-15T12:57:59+07:00",
+        "render_s": 62.2,
+        "load_s": 41.7,
+        "vram_freed": true
+      },
+      "takes": [
+        {
+          "take_id": "S17_a1",
+          "attempt": 1,
+          "file_path": "04_Chunks/drafts_480p/S17_a1_864x480.mp4",
+          "seed": 118220447,
+          "qc_status": "pending",
+          "created_at": "2026-12-15T12:57:59+07:00",
+          "content_hash": "1e099e1bca2d9b2e508c6ad0f810666055823c5a2d33416b8aa4abb0195c0eb2",
+          "probe": {
+            "width": 864,
+            "height": 480,
+            "fps": 24,
+            "frames": 158,
+            "duration_s": 6.583,
+            "has_audio": true,
+            "bytes": 5633087
+          },
+          "worker_id": "colab_video-L4-3f9a1c22",
+          "render_s": 62.2,
+          "qc_notes": []
+        }
+      ],
+      "selected_take_id": "S17_a1",
+      "upscale": {
+        "recipe": "flashvsr",
+        "attempt": 0,
+        "content_hash": null,
+        "path": null,
+        "probe": null,
+        "source_draft_attempt": null,
+        "worker_id": null,
+        "started_at": null,
+        "finished_at": null,
+        "upscale_s": null,
+        "vram_freed": false
+      },
+      "review": {
+        "grid_page": 2,
+        "grid_cell": 8,
+        "retry_requests": []
+      },
+      "error": null,
+      "history": [
+        {
+          "from": "pending_draft",
+          "to": "rendering_draft",
+          "by": "colab_video",
+          "at": "2026-12-15T12:56:05+07:00",
+          "key": "J20261215-0005:S17:claim:1",
+          "reason": null
+        },
+        {
+          "from": "rendering_draft",
+          "to": "review",
+          "by": "colab_video",
+          "at": "2026-12-15T12:57:59+07:00",
+          "key": "J20261215-0005:S17:done:1",
+          "reason": null
+        }
+      ],
+      "cu": 0.052,
+      "updated_at": "2026-12-15T12:57:59+07:00",
+      "updated_by": "colab_video"
+    },
+    {
+      "shot_id": "S18",
+      "index": 18,
+      "label": "VOCAL",
+      "shot_type": "VOCAL_SYNC",
+      "status": "review",
+      "lease": null,
+      "timing": {
+        "start_frame": 2489,
+        "trim_frames": 141,
+        "render_frames": 141,
+        "k": 8,
+        "audio_in_s": 103.708,
+        "audio_out_s": 109.583,
+        "audio_path": "04_Chunks/audio_6s/S18.wav",
+        "vocal_path": "04_Chunks/audio_6s/S18_vocal.wav",
+        "audio_sha256": "67940717aed4adebc6177733844d6cfe86cb93958b81989ba7955a9444ea956f"
+      },
+      "draft": {
+        "attempt": 1,
+        "max_attempts": 3,
+        "seed": 118220448,
+        "seed_history": [],
+        "content_hash": "30c8620277e26562914d6fa61c57b3684583426817d143d617615d899e9a6e9c",
+        "path": "04_Chunks/drafts_480p/S18_a1_864x480.mp4",
+        "probe": {
+          "width": 864,
+          "height": 480,
+          "fps": 24,
+          "frames": 141,
+          "duration_s": 5.875,
+          "has_audio": true,
+          "bytes": 5646798
+        },
+        "worker_id": "colab_video-L4-3f9a1c22",
+        "started_at": "2026-12-15T12:57:05+07:00",
+        "finished_at": "2026-12-15T12:58:59+07:00",
+        "render_s": 64.4,
+        "load_s": 42.4,
+        "vram_freed": true
+      },
+      "takes": [
+        {
+          "take_id": "S18_a1",
+          "attempt": 1,
+          "file_path": "04_Chunks/drafts_480p/S18_a1_864x480.mp4",
+          "seed": 118220448,
+          "qc_status": "pending",
+          "created_at": "2026-12-15T12:58:59+07:00",
+          "content_hash": "30c8620277e26562914d6fa61c57b3684583426817d143d617615d899e9a6e9c",
+          "probe": {
+            "width": 864,
+            "height": 480,
+            "fps": 24,
+            "frames": 141,
+            "duration_s": 5.875,
+            "has_audio": true,
+            "bytes": 5646798
+          },
+          "worker_id": "colab_video-L4-3f9a1c22",
+          "render_s": 64.4,
+          "qc_notes": []
+        }
+      ],
+      "selected_take_id": "S18_a1",
+      "upscale": {
+        "recipe": "flashvsr",
+        "attempt": 0,
+        "content_hash": null,
+        "path": null,
+        "probe": null,
+        "source_draft_attempt": null,
+        "worker_id": null,
+        "started_at": null,
+        "finished_at": null,
+        "upscale_s": null,
+        "vram_freed": false
+      },
+      "review": {
+        "grid_page": 2,
+        "grid_cell": 9,
+        "retry_requests": []
+      },
+      "error": null,
+      "history": [
+        {
+          "from": "pending_draft",
+          "to": "rendering_draft",
+          "by": "colab_video",
+          "at": "2026-12-15T12:57:05+07:00",
+          "key": "J20261215-0005:S18:claim:1",
+          "reason": null
+        },
+        {
+          "from": "rendering_draft",
+          "to": "review",
+          "by": "colab_video",
+          "at": "2026-12-15T12:58:59+07:00",
+          "key": "J20261215-0005:S18:done:1",
+          "reason": null
+        }
+      ],
+      "cu": 0.0534,
+      "updated_at": "2026-12-15T12:58:59+07:00",
+      "updated_by": "colab_video"
+    },
+    {
+      "shot_id": "S19",
+      "index": 19,
+      "label": "B-ROLL",
+      "shot_type": "B_ROLL",
+      "status": "review",
+      "lease": null,
+      "timing": {
+        "start_frame": 2630,
+        "trim_frames": 152,
+        "render_frames": 158,
+        "k": 9,
+        "audio_in_s": 109.583,
+        "audio_out_s": 115.917,
+        "audio_path": "04_Chunks/audio_6s/S19.wav",
+        "vocal_path": null,
+        "audio_sha256": "8a7cc7dd60c88e72bfd687c81089b2ea7c58f28acf98921053c5e6f82295a451"
+      },
+      "draft": {
+        "attempt": 1,
+        "max_attempts": 3,
+        "seed": 118220449,
+        "seed_history": [],
+        "content_hash": "3d0a627bc770cb3da4bc2c893958b59b8f0b4f089cade8eff343c80820030dc3",
+        "path": "04_Chunks/drafts_480p/S19_a1_864x480.mp4",
+        "probe": {
+          "width": 864,
+          "height": 480,
+          "fps": 24,
+          "frames": 158,
+          "duration_s": 6.583,
+          "has_audio": true,
+          "bytes": 5660509
+        },
+        "worker_id": "colab_video-L4-3f9a1c22",
+        "started_at": "2026-12-15T12:58:05+07:00",
+        "finished_at": "2026-12-15T12:59:59+07:00",
+        "render_s": 59.9,
+        "load_s": 43.1,
+        "vram_freed": true
+      },
+      "takes": [
+        {
+          "take_id": "S19_a1",
+          "attempt": 1,
+          "file_path": "04_Chunks/drafts_480p/S19_a1_864x480.mp4",
+          "seed": 118220449,
+          "qc_status": "pending",
+          "created_at": "2026-12-15T12:59:59+07:00",
+          "content_hash": "3d0a627bc770cb3da4bc2c893958b59b8f0b4f089cade8eff343c80820030dc3",
+          "probe": {
+            "width": 864,
+            "height": 480,
+            "fps": 24,
+            "frames": 158,
+            "duration_s": 6.583,
+            "has_audio": true,
+            "bytes": 5660509
+          },
+          "worker_id": "colab_video-L4-3f9a1c22",
+          "render_s": 59.9,
+          "qc_notes": []
+        }
+      ],
+      "selected_take_id": "S19_a1",
+      "upscale": {
+        "recipe": "flashvsr",
+        "attempt": 0,
+        "content_hash": null,
+        "path": null,
+        "probe": null,
+        "source_draft_attempt": null,
+        "worker_id": null,
+        "started_at": null,
+        "finished_at": null,
+        "upscale_s": null,
+        "vram_freed": false
+      },
+      "review": {
+        "grid_page": 3,
+        "grid_cell": 1,
+        "retry_requests": []
+      },
+      "error": null,
+      "history": [
+        {
+          "from": "pending_draft",
+          "to": "rendering_draft",
+          "by": "colab_video",
+          "at": "2026-12-15T12:58:05+07:00",
+          "key": "J20261215-0005:S19:claim:1",
+          "reason": null
+        },
+        {
+          "from": "rendering_draft",
+          "to": "review",
+          "by": "colab_video",
+          "at": "2026-12-15T12:59:59+07:00",
+          "key": "J20261215-0005:S19:done:1",
+          "reason": null
+        }
+      ],
+      "cu": 0.0515,
+      "updated_at": "2026-12-15T12:59:59+07:00",
+      "updated_by": "colab_video"
+    },
+    {
+      "shot_id": "S20",
+      "index": 20,
+      "label": "B-ROLL",
+      "shot_type": "B_ROLL",
+      "status": "review",
+      "lease": null,
+      "timing": {
+        "start_frame": 2782,
+        "trim_frames": 137,
+        "render_frames": 141,
+        "k": 8,
+        "audio_in_s": 115.917,
+        "audio_out_s": 121.625,
+        "audio_path": "04_Chunks/audio_6s/S20.wav",
+        "vocal_path": null,
+        "audio_sha256": "a1fdb03d40a2cf03a25b0e02039a7cb39d1c4a6d6b49fab3773c3a63a1e9728d"
+      },
+      "draft": {
+        "attempt": 1,
+        "max_attempts": 3,
+        "seed": 118220450,
+        "seed_history": [],
+        "content_hash": "59e192f58ed707c7920777fd5176101c85ece5d3e0ad49eb53c1d20115270940",
+        "path": "04_Chunks/drafts_480p/S20_a1_864x480.mp4",
+        "probe": {
+          "width": 864,
+          "height": 480,
+          "fps": 24,
+          "frames": 141,
+          "duration_s": 5.875,
+          "has_audio": true,
+          "bytes": 5674220
+        },
+        "worker_id": "colab_video-L4-3f9a1c22",
+        "started_at": "2026-12-15T12:59:05+07:00",
+        "finished_at": "2026-12-15T13:00:59+07:00",
+        "render_s": 60.5,
+        "load_s": 43.8,
+        "vram_freed": true
+      },
+      "takes": [
+        {
+          "take_id": "S20_a1",
+          "attempt": 1,
+          "file_path": "04_Chunks/drafts_480p/S20_a1_864x480.mp4",
+          "seed": 118220450,
+          "qc_status": "pending",
+          "created_at": "2026-12-15T13:00:59+07:00",
+          "content_hash": "59e192f58ed707c7920777fd5176101c85ece5d3e0ad49eb53c1d20115270940",
+          "probe": {
+            "width": 864,
+            "height": 480,
+            "fps": 24,
+            "frames": 141,
+            "duration_s": 5.875,
+            "has_audio": true,
+            "bytes": 5674220
+          },
+          "worker_id": "colab_video-L4-3f9a1c22",
+          "render_s": 60.5,
+          "qc_notes": []
+        }
+      ],
+      "selected_take_id": "S20_a1",
+      "upscale": {
+        "recipe": "flashvsr",
+        "attempt": 0,
+        "content_hash": null,
+        "path": null,
+        "probe": null,
+        "source_draft_attempt": null,
+        "worker_id": null,
+        "started_at": null,
+        "finished_at": null,
+        "upscale_s": null,
+        "vram_freed": false
+      },
+      "review": {
+        "grid_page": 3,
+        "grid_cell": 2,
+        "retry_requests": []
+      },
+      "error": null,
+      "history": [
+        {
+          "from": "pending_draft",
+          "to": "rendering_draft",
+          "by": "colab_video",
+          "at": "2026-12-15T12:59:05+07:00",
+          "key": "J20261215-0005:S20:claim:1",
+          "reason": null
+        },
+        {
+          "from": "rendering_draft",
+          "to": "review",
+          "by": "colab_video",
+          "at": "2026-12-15T13:00:59+07:00",
+          "key": "J20261215-0005:S20:done:1",
+          "reason": null
+        }
+      ],
+      "cu": 0.0522,
+      "updated_at": "2026-12-15T13:00:59+07:00",
+      "updated_by": "colab_video"
+    }
+  ],
+  "grids": [
+    {
+      "page": 1,
+      "round": 1,
+      "shot_ids": [
+        "S01",
+        "S02",
+        "S03",
+        "S04",
+        "S05",
+        "S06",
+        "S07",
+        "S08",
+        "S09"
+      ],
+      "path": "05_LINE_Previews/grid_r1_p1.jpg",
+      "preview_path": "05_LINE_Previews/grid_r1_p1_preview.jpg",
+      "bytes": 418233,
+      "width": 1040,
+      "height": 668,
+      "created_at": "2026-12-15T13:02:30+07:00",
+      "sent_at": "2026-12-15T13:03:02+07:00",
+      "vision_qc": {
+        "model": "gemini-3.8-flash",
+        "checked_at": "2026-12-15T13:02:55+07:00",
+        "flags": [
+          {
+            "shot_id": "S04",
+            "severity": "bad",
+            "issue_th": "ใบหน้าบิดเบี้ยวช่วงกลางคลิป ตาไม่สมมาตร"
+          }
+        ]
+      }
+    },
+    {
+      "page": 2,
+      "round": 1,
+      "shot_ids": [
+        "S10",
+        "S11",
+        "S12",
+        "S13",
+        "S14",
+        "S15",
+        "S16",
+        "S17",
+        "S18"
+      ],
+      "path": "05_LINE_Previews/grid_r1_p2.jpg",
+      "preview_path": "05_LINE_Previews/grid_r1_p2_preview.jpg",
+      "bytes": 402871,
+      "width": 1040,
+      "height": 668,
+      "created_at": "2026-12-15T13:02:30+07:00",
+      "sent_at": "2026-12-15T13:03:02+07:00",
+      "vision_qc": {
+        "model": "gemini-3.8-flash",
+        "checked_at": "2026-12-15T13:02:55+07:00",
+        "flags": [
+          {
+            "shot_id": "S12",
+            "severity": "warn",
+            "issue_th": "ร่มดูเป็นสีส้มมากกว่าสีแดง"
+          },
+          {
+            "shot_id": "S11",
+            "severity": "info",
+            "issue_th": "ตัวละครเล็กในเฟรม ตรวจไม่ได้ว่าใบหน้าตรงไหม"
+          }
+        ]
+      }
+    },
+    {
+      "page": 3,
+      "round": 1,
+      "shot_ids": [
+        "S19",
+        "S20"
+      ],
+      "path": "05_LINE_Previews/grid_r1_p3.jpg",
+      "preview_path": "05_LINE_Previews/grid_r1_p3_preview.jpg",
+      "bytes": 151208,
+      "width": 1040,
+      "height": 252,
+      "created_at": "2026-12-15T13:02:30+07:00",
+      "sent_at": "2026-12-15T13:03:02+07:00",
+      "vision_qc": {
+        "model": "gemini-3.8-flash",
+        "checked_at": "2026-12-15T13:02:55+07:00",
+        "flags": []
+      }
+    }
+  ],
+  "final": {
+    "status": "not_started",
+    "path": null,
+    "probe": null,
+    "sha256": null,
+    "drive_file_id": null,
+    "share_url": null,
+    "assembled_at": null,
+    "delivered_at": null,
+    "colab_shutdown_reminded_at": null
+  },
+  "cleanup": {
+    "policy": "after_ok_final_or_48h",
+    "chunks_deleted_at": null,
+    "deleted_bytes": 0
+  },
+  "stats": {
+    "shot_count": 20,
+    "by_status": {
+      "pending_draft": 1,
+      "rendering_draft": 1,
+      "review": 18,
+      "pending_upscale": 0,
+      "upscaling": 0,
+      "done": 0,
+      "failed": 0
+    },
+    "draft_attempts_total": 21,
+    "render_seconds_total": 1239.3,
+    "upscale_seconds_total": 0,
+    "est_cu_used": 1.047
+  },
+  "error": null
+}

@@ -1,0 +1,1095 @@
+{
+  "schema": "rmb-autoflow/storyboard@1",
+  "project_id": "20261216_LastTrainHome",
+  "rev": 1,
+  "status": "ready_for_review",
+  "author": "claude_desktop",
+  "created_at": "2026-12-16T20:12:00+07:00",
+  "updated_at": "2026-12-16T20:41:18+07:00",
+  "mode": "drama",
+  "entry_type": "script_first",
+  "timing_mode": "speech_driven",
+  "aspect": "9:16",
+  "language": {
+    "prompts": "en",
+    "dialogue": "th",
+    "notes": "th"
+  },
+  "title_th": "รถไฟเที่ยวสุดท้าย",
+  "logline_th": "พยาบาลสาวที่เพิ่งออกเวรดึกได้เจอเพื่อนสมัยเด็กที่หายไปสิบปีบนรถไฟเที่ยวสุดท้าย",
+  "synopsis_th": "ฝนวิ่งทันรถไฟเที่ยวสุดท้ายหลังออกเวร เธอเห็นชายคนหนึ่งหลับอยู่พร้อมกล่องดนตรีที่คุ้นตา เขาคือพีท เพื่อนสมัยเด็กที่ย้ายไปโดยไม่บอกลา เสียงกล่องดนตรีพาความทรงจำกลับมา พีทขอโทษ ฝนบอกว่าเธอรอเขาที่สถานีนี้ทุกปี พีทขอเป็นฝ่ายรอบ้าง เมื่อถึงสถานีของฝน พีทมอบกล่องดนตรีให้ และนัดเจอกันบนรถไฟเที่ยวสุดท้ายของคืนพรุ่งนี้",
+  "style": {
+    "visual_style_en": "Cinematic 35mm film look, late-night commuter train, warm tungsten interior against cold blue city lights, intimate handheld framing, gentle film grain",
+    "palette": [
+      "#1B2A41",
+      "#324A5F",
+      "#F4D6A0",
+      "#C9A66B",
+      "#8FB8DE"
+    ],
+    "lighting_en": "Warm tungsten carriage lights, cold blue exterior city glow, soft window reflections",
+    "camera_language_en": "Static or gently handheld singles for dialogue, inserts for the music box, wide exteriors between acts",
+    "era_setting_en": "Present-day Bangkok elevated rail line, late night",
+    "music_genre": null,
+    "avoid_en": [
+      "crowded carriage",
+      "daylight",
+      "garbled signage text",
+      "extra people in dialogue shots",
+      "music box made of plastic"
+    ]
+  },
+  "audio": {
+    "source": "voiceover_tts",
+    "audio_map_path": null,
+    "audio_map_rev": null,
+    "master_duration_s": null,
+    "bpm": null
+  },
+  "characters": [
+    {
+      "ref_id": "char_fon",
+      "name": "ฝน (Fon)",
+      "role_th": "นางเอก พยาบาลเวรดึก",
+      "look_en": "30-year-old Thai woman, hair in a low bun with loose strands, tired kind eyes, no makeup",
+      "wardrobe_en": "light blue nurse scrubs under a beige cardigan, tote bag",
+      "personality_th": "อดทน อ่อนโยน เก็บความรู้สึกเก่ง",
+      "voice": {
+        "voice_id": "VOICE_ID_FON",
+        "style_th": "หญิงวัย 30 เสียงนุ่ม เหนื่อยเล็กน้อย",
+        "stability": 0.45,
+        "similarity_boost": 0.8
+      }
+    },
+    {
+      "ref_id": "char_pete",
+      "name": "พีท (Pete)",
+      "role_th": "เพื่อนสมัยเด็กที่หายไป",
+      "look_en": "31-year-old Thai man, neat short black hair, light stubble, gentle eyes",
+      "wardrobe_en": "charcoal wool coat over a white shirt",
+      "personality_th": "ขี้อาย จริงใจ รู้สึกผิดกับอดีต",
+      "voice": {
+        "voice_id": "VOICE_ID_PETE",
+        "style_th": "ชายวัย 30 เสียงทุ้มเบา",
+        "stability": 0.5,
+        "similarity_boost": 0.8
+      }
+    }
+  ],
+  "references": [
+    {
+      "ref_id": "char_fon",
+      "box": "Character",
+      "tag": "<Picture 1>",
+      "file": "03_References/Character/char_fon.png",
+      "required": true,
+      "description_th": "ฝน พยาบาลวัย 30 เพิ่งออกเวรดึก",
+      "ideogram_prompt_en": "Character turnaround sheet of a 30-year-old Thai woman, nurse, hair tied in a low bun with loose strands, tired kind eyes, no makeup, wearing light blue nurse scrubs under a beige knit cardigan, white clogs, canvas tote bag. Front, three-quarter, side and back views on a plain white background, even studio light, full body, realistic photographic style."
+    },
+    {
+      "ref_id": "char_pete",
+      "box": "Character",
+      "tag": "<Picture 1>",
+      "file": "03_References/Character/char_pete.png",
+      "required": true,
+      "description_th": "พีท เพื่อนสมัยเด็กวัย 31 กลับมาจากต่างประเทศ",
+      "ideogram_prompt_en": "Character turnaround sheet of a 31-year-old Thai man, neat short black hair, light stubble, gentle eyes, wearing a charcoal wool coat over a white shirt, dark trousers, brown leather shoes. Front, three-quarter, side and back views on a plain white background, even studio light, full body, realistic photographic style."
+    },
+    {
+      "ref_id": "obj_music_box",
+      "box": "Object",
+      "tag": "<Picture 2>",
+      "file": "03_References/Object/obj_music_box.png",
+      "required": true,
+      "description_th": "กล่องดนตรีไม้เก่า มีตุ๊กตานักเต้น",
+      "ideogram_prompt_en": "A small worn wooden music box with brass corners, lid open, a tiny porcelain ballerina standing on a round mirror inside, three-quarter view on a plain light grey background, soft product lighting, sharp detail, no text, no people."
+    },
+    {
+      "ref_id": "loc_train_carriage",
+      "box": "Location",
+      "tag": "<Picture 3>",
+      "file": "03_References/Location/loc_train_carriage.jpg",
+      "required": true,
+      "description_th": "ตู้รถไฟฟ้าว่างตอนดึก ไฟอุ่น",
+      "ideogram_prompt_en": "Interior of an empty late-night commuter train carriage, long bench seats along both sides, warm tungsten lights, hand straps swaying, dark windows with blurred blue city lights outside, view down the aisle at eye level, no people, cinematic photographic style."
+    },
+    {
+      "ref_id": "loc_platform_night",
+      "box": "Location",
+      "tag": "<Picture 3>",
+      "file": "03_References/Location/loc_platform_night.jpg",
+      "required": true,
+      "description_th": "ชานชาลาลอยฟ้าตอนเที่ยงคืน",
+      "ideogram_prompt_en": "An empty elevated train platform at midnight, glossy tiles, yellow safety line, a single bench under a lamp, distant city skyline, tracks curving away, wide view at eye level, no people, cinematic photographic style."
+    }
+  ],
+  "sections": [
+    {
+      "section_id": "act1",
+      "type": "act1",
+      "label_th": "องก์ 1 พบกันโดยบังเอิญ",
+      "start_s": 0.0,
+      "end_s": 36.0,
+      "shot_ids": [
+        "S01",
+        "S02",
+        "S03",
+        "S04",
+        "S05",
+        "S06"
+      ],
+      "intent_th": "ฝนวิ่งทันรถไฟเที่ยวสุดท้าย และจำพีทได้"
+    },
+    {
+      "section_id": "act2",
+      "type": "act2",
+      "label_th": "องก์ 2 ความทรงจำ",
+      "start_s": 36.0,
+      "end_s": 84.0,
+      "shot_ids": [
+        "S07",
+        "S08",
+        "S09",
+        "S10",
+        "S11",
+        "S12",
+        "S13",
+        "S14"
+      ],
+      "intent_th": "กล่องดนตรีปลุกความหลัง คำขอโทษ และคำขอใหม่"
+    },
+    {
+      "section_id": "act3",
+      "type": "act3",
+      "label_th": "องก์ 3 สัญญา",
+      "start_s": 84.0,
+      "end_s": 120.0,
+      "shot_ids": [
+        "S15",
+        "S16",
+        "S17",
+        "S18",
+        "S19",
+        "S20"
+      ],
+      "intent_th": "แยกกันที่สถานี พร้อมนัดใหม่"
+    }
+  ],
+  "shots": [
+    {
+      "shot_id": "S01",
+      "index": 1,
+      "section_id": "act1",
+      "label": "B-ROLL",
+      "shot_type": "B_ROLL",
+      "start_frame": 0,
+      "trim_frames": 144,
+      "render_frames": 158,
+      "start_s": 0.0,
+      "end_s": 6.0,
+      "duration_s": 6.0,
+      "lyrics": null,
+      "dialogue": null,
+      "refs": {
+        "picture_1": null,
+        "picture_2": null,
+        "picture_3": "loc_platform_night"
+      },
+      "audio_ref": null,
+      "prompt_en": "Cinematic 35mm film look, late-night commuter train, warm tungsten interior against cold blue city lights, intimate handheld framing, gentle film grain. An empty elevated platform in <Picture 3> at midnight; the last train glides in from the right, its lights sweeping across the wet tiles. Sound: train rumble and soft ambience, no dialogue.",
+      "summary_th": "ชานชาลาว่างตอนเที่ยงคืน รถไฟเที่ยวสุดท้ายเข้าจอด",
+      "camera": {
+        "shot_size": "ELS",
+        "movement": "static",
+        "angle": "eye_level",
+        "lens_mm": 24
+      },
+      "continuity": {
+        "time_of_day": "night",
+        "weather": "clear",
+        "wardrobe_en": null,
+        "props_en": [],
+        "screen_direction": "right_to_left",
+        "carry_over_from": null
+      },
+      "transition_in": "fade_in",
+      "qc_focus_th": "ไม่มีคนบนชานชาลา"
+    },
+    {
+      "shot_id": "S02",
+      "index": 2,
+      "section_id": "act1",
+      "label": "B-ROLL",
+      "shot_type": "B_ROLL",
+      "start_frame": 144,
+      "trim_frames": 144,
+      "render_frames": 158,
+      "start_s": 6.0,
+      "end_s": 12.0,
+      "duration_s": 6.0,
+      "lyrics": null,
+      "dialogue": null,
+      "refs": {
+        "picture_1": "char_fon",
+        "picture_2": null,
+        "picture_3": "loc_platform_night"
+      },
+      "audio_ref": null,
+      "prompt_en": "Cinematic 35mm film look, late-night commuter train, warm tungsten interior against cold blue city lights, intimate handheld framing, gentle film grain. <Picture 1> runs along <Picture 3> and slips through the closing train doors just in time, tote bag swinging. The camera tracks with her. Sound: train rumble and soft ambience, no dialogue.",
+      "summary_th": "ฝนวิ่งเข้าตู้รถไฟทันก่อนประตูปิด",
+      "camera": {
+        "shot_size": "MS",
+        "movement": "tracking",
+        "angle": "eye_level",
+        "lens_mm": 35
+      },
+      "continuity": {
+        "time_of_day": "night",
+        "weather": "clear",
+        "wardrobe_en": "light blue nurse scrubs under a beige cardigan, tote bag",
+        "props_en": [
+          "tote bag"
+        ],
+        "screen_direction": "right_to_left",
+        "carry_over_from": "S01"
+      },
+      "transition_in": "cut",
+      "qc_focus_th": "ชุดพยาบาลสีฟ้า + คาร์ดิแกนเบจ"
+    },
+    {
+      "shot_id": "S03",
+      "index": 3,
+      "section_id": "act1",
+      "label": "DIALOGUE",
+      "shot_type": "VOCAL_SYNC",
+      "start_frame": 288,
+      "trim_frames": 144,
+      "render_frames": 158,
+      "start_s": 12.0,
+      "end_s": 18.0,
+      "duration_s": 6.0,
+      "lyrics": null,
+      "dialogue": {
+        "speaker_ref": "char_fon",
+        "line": "ทันพอดี... วันนี้เหนื่อยจัง",
+        "delivery_th": "หอบ เหนื่อยแต่โล่งใจ",
+        "est_seconds": 2.6
+      },
+      "refs": {
+        "picture_1": "char_fon",
+        "picture_2": null,
+        "picture_3": "loc_train_carriage"
+      },
+      "audio_ref": "<Audio 1>",
+      "prompt_en": "Cinematic 35mm film look, late-night commuter train, warm tungsten interior against cold blue city lights, intimate handheld framing, gentle film grain. Close-up of <Picture 1> inside <Picture 3>, catching her breath against the door, and murmurs to herself in sync with <Audio 1>. Sound: the spoken line from <Audio 1>, quiet train rumble.",
+      "summary_th": "ฝนหอบเหนื่อย พูดกับตัวเอง",
+      "camera": {
+        "shot_size": "CU",
+        "movement": "handheld",
+        "angle": "eye_level",
+        "lens_mm": 50
+      },
+      "continuity": {
+        "time_of_day": "night",
+        "weather": "indoor",
+        "wardrobe_en": "light blue nurse scrubs under a beige cardigan, tote bag",
+        "props_en": [
+          "tote bag"
+        ],
+        "screen_direction": "neutral",
+        "carry_over_from": "S02"
+      },
+      "transition_in": "cut",
+      "qc_focus_th": "ปากตรงบทพูด",
+      "trim_head_s": 0.15,
+      "trim_tail_s": null
+    },
+    {
+      "shot_id": "S04",
+      "index": 4,
+      "section_id": "act1",
+      "label": "B-ROLL",
+      "shot_type": "B_ROLL",
+      "start_frame": 432,
+      "trim_frames": 144,
+      "render_frames": 158,
+      "start_s": 18.0,
+      "end_s": 24.0,
+      "duration_s": 6.0,
+      "lyrics": null,
+      "dialogue": null,
+      "refs": {
+        "picture_1": "char_pete",
+        "picture_2": "obj_music_box",
+        "picture_3": "loc_train_carriage"
+      },
+      "audio_ref": null,
+      "prompt_en": "Cinematic 35mm film look, late-night commuter train, warm tungsten interior against cold blue city lights, intimate handheld framing, gentle film grain. Point of view across the carriage of <Picture 3>: <Picture 1> sleeps on a bench seat holding the music box from <Picture 2> in his lap. Slow push in. Sound: train rumble and soft ambience, no dialogue.",
+      "summary_th": "มุมมองฝน เห็นชายคนหนึ่งหลับ ถือกล่องดนตรีเก่า",
+      "camera": {
+        "shot_size": "POV",
+        "movement": "push_in",
+        "angle": "eye_level",
+        "lens_mm": 50
+      },
+      "continuity": {
+        "time_of_day": "night",
+        "weather": "indoor",
+        "wardrobe_en": "charcoal wool coat over a white shirt",
+        "props_en": [
+          "small wooden music box with a tiny dancer, closed, in his hands"
+        ],
+        "screen_direction": "neutral",
+        "carry_over_from": "S03"
+      },
+      "transition_in": "cut",
+      "qc_focus_th": "กล่องดนตรีปิดอยู่"
+    },
+    {
+      "shot_id": "S05",
+      "index": 5,
+      "section_id": "act1",
+      "label": "DIALOGUE",
+      "shot_type": "VOCAL_SYNC",
+      "start_frame": 576,
+      "trim_frames": 144,
+      "render_frames": 158,
+      "start_s": 24.0,
+      "end_s": 30.0,
+      "duration_s": 6.0,
+      "lyrics": null,
+      "dialogue": {
+        "speaker_ref": "char_fon",
+        "line": "พีท... ใช่พีทหรือเปล่า",
+        "delivery_th": "เบา ๆ ลังเล",
+        "est_seconds": 2.2
+      },
+      "refs": {
+        "picture_1": "char_fon",
+        "picture_2": null,
+        "picture_3": "loc_train_carriage"
+      },
+      "audio_ref": "<Audio 1>",
+      "prompt_en": "Cinematic 35mm film look, late-night commuter train, warm tungsten interior against cold blue city lights, intimate handheld framing, gentle film grain. <Picture 1> leans forward in <Picture 3>, unsure, and asks softly in sync with <Audio 1>. Sound: the spoken line from <Audio 1>, quiet train rumble.",
+      "summary_th": "ฝนเอียงตัวเข้าไปมอง ไม่แน่ใจ",
+      "camera": {
+        "shot_size": "MCU",
+        "movement": "static",
+        "angle": "eye_level",
+        "lens_mm": 50
+      },
+      "continuity": {
+        "time_of_day": "night",
+        "weather": "indoor",
+        "wardrobe_en": "light blue nurse scrubs under a beige cardigan, tote bag",
+        "props_en": [
+          "tote bag"
+        ],
+        "screen_direction": "left_to_right",
+        "carry_over_from": "S04"
+      },
+      "transition_in": "cut",
+      "qc_focus_th": "สีหน้าลังเล"
+    },
+    {
+      "shot_id": "S06",
+      "index": 6,
+      "section_id": "act1",
+      "label": "DIALOGUE",
+      "shot_type": "VOCAL_SYNC",
+      "start_frame": 720,
+      "trim_frames": 144,
+      "render_frames": 158,
+      "start_s": 30.0,
+      "end_s": 36.0,
+      "duration_s": 6.0,
+      "lyrics": null,
+      "dialogue": {
+        "speaker_ref": "char_pete",
+        "line": "ฝน? ไม่ได้เจอกันตั้งสิบปี",
+        "delivery_th": "ตกใจ แล้วดีใจ",
+        "est_seconds": 2.4
+      },
+      "refs": {
+        "picture_1": "char_pete",
+        "picture_2": "obj_music_box",
+        "picture_3": "loc_train_carriage"
+      },
+      "audio_ref": "<Audio 1>",
+      "prompt_en": "Cinematic 35mm film look, late-night commuter train, warm tungsten interior against cold blue city lights, intimate handheld framing, gentle film grain. <Picture 1> wakes with a start in <Picture 3>, clutching the music box from <Picture 2>, and replies in surprise in sync with <Audio 1>. Sound: the spoken line from <Audio 1>, quiet train rumble.",
+      "summary_th": "พีทสะดุ้งตื่น จำฝนได้",
+      "camera": {
+        "shot_size": "MCU",
+        "movement": "static",
+        "angle": "eye_level",
+        "lens_mm": 50
+      },
+      "continuity": {
+        "time_of_day": "night",
+        "weather": "indoor",
+        "wardrobe_en": "charcoal wool coat over a white shirt",
+        "props_en": [
+          "small wooden music box with a tiny dancer, closed"
+        ],
+        "screen_direction": "right_to_left",
+        "carry_over_from": "S05"
+      },
+      "transition_in": "cut",
+      "qc_focus_th": "ตื่นตกใจแล้วยิ้ม"
+    },
+    {
+      "shot_id": "S07",
+      "index": 7,
+      "section_id": "act2",
+      "label": "B-ROLL",
+      "shot_type": "B_ROLL",
+      "start_frame": 864,
+      "trim_frames": 144,
+      "render_frames": 158,
+      "start_s": 36.0,
+      "end_s": 42.0,
+      "duration_s": 6.0,
+      "lyrics": null,
+      "dialogue": null,
+      "refs": {
+        "picture_1": "char_fon",
+        "picture_2": null,
+        "picture_3": "loc_train_carriage"
+      },
+      "audio_ref": null,
+      "prompt_en": "Cinematic 35mm film look, late-night commuter train, warm tungsten interior against cold blue city lights, intimate handheld framing, gentle film grain. <Picture 1> sits down on the bench seat of <Picture 3> beside a man in a charcoal coat, city lights streaking past the window behind them. Sound: train rumble and soft ambience, no dialogue.",
+      "summary_th": "ฝนนั่งข้างพีท แสงเมืองวิ่งผ่านหน้าต่าง",
+      "camera": {
+        "shot_size": "MS",
+        "movement": "static",
+        "angle": "eye_level",
+        "lens_mm": 35
+      },
+      "continuity": {
+        "time_of_day": "night",
+        "weather": "indoor",
+        "wardrobe_en": "light blue nurse scrubs under a beige cardigan, tote bag",
+        "props_en": [
+          "tote bag on lap"
+        ],
+        "screen_direction": "neutral",
+        "carry_over_from": null
+      },
+      "transition_in": "cut",
+      "qc_focus_th": "คนข้างฝนต้องใส่โค้ทสีเทาเข้ม"
+    },
+    {
+      "shot_id": "S08",
+      "index": 8,
+      "section_id": "act2",
+      "label": "DIALOGUE",
+      "shot_type": "NATIVE_DIALOGUE",
+      "start_frame": 1008,
+      "trim_frames": 144,
+      "render_frames": 158,
+      "start_s": 42.0,
+      "end_s": 48.0,
+      "duration_s": 6.0,
+      "lyrics": null,
+      "dialogue": {
+        "speaker_ref": "char_pete",
+        "line": "ยังเก็บกล่องดนตรีอันนี้ไว้อยู่เลย",
+        "delivery_th": "อบอุ่น เขินเล็กน้อย",
+        "est_seconds": 2.8
+      },
+      "refs": {
+        "picture_1": "char_pete",
+        "picture_2": "obj_music_box",
+        "picture_3": "loc_train_carriage"
+      },
+      "audio_ref": null,
+      "prompt_en": "Cinematic 35mm film look, late-night commuter train, warm tungsten interior against cold blue city lights, intimate handheld framing, gentle film grain. Close-up of <Picture 1> lifting the music box from <Picture 2> into the warm light of <Picture 3>, saying fondly in Thai \"ยังเก็บกล่องดนตรีอันนี้ไว้อยู่เลย\". Sound: his warm soft voice, quiet train rumble.",
+      "summary_th": "พีทยกกล่องดนตรีให้ดู",
+      "camera": {
+        "shot_size": "CU",
+        "movement": "static",
+        "angle": "eye_level",
+        "lens_mm": 85
+      },
+      "continuity": {
+        "time_of_day": "night",
+        "weather": "indoor",
+        "wardrobe_en": "charcoal wool coat over a white shirt",
+        "props_en": [
+          "small wooden music box with a tiny dancer, closed, lifted"
+        ],
+        "screen_direction": "neutral",
+        "carry_over_from": "S07"
+      },
+      "transition_in": "cut",
+      "qc_focus_th": "กล่องดนตรีไม้เหมือนภาพอ้างอิง"
+    },
+    {
+      "shot_id": "S09",
+      "index": 9,
+      "section_id": "act2",
+      "label": "B-ROLL",
+      "shot_type": "B_ROLL",
+      "start_frame": 1152,
+      "trim_frames": 144,
+      "render_frames": 158,
+      "start_s": 48.0,
+      "end_s": 54.0,
+      "duration_s": 6.0,
+      "lyrics": null,
+      "dialogue": null,
+      "refs": {
+        "picture_1": null,
+        "picture_2": "obj_music_box",
+        "picture_3": "loc_train_carriage"
+      },
+      "audio_ref": null,
+      "prompt_en": "Cinematic 35mm film look, late-night commuter train, warm tungsten interior against cold blue city lights, intimate handheld framing, gentle film grain. Insert: two hands open the music box from <Picture 2>; the tiny dancer begins to spin as the carriage of <Picture 3> sways gently. Sound: train rumble and soft ambience, no dialogue.",
+      "summary_th": "มือเปิดกล่องดนตรี ตุ๊กตานักเต้นหมุน",
+      "camera": {
+        "shot_size": "INSERT",
+        "movement": "static",
+        "angle": "high",
+        "lens_mm": 50
+      },
+      "continuity": {
+        "time_of_day": "night",
+        "weather": "indoor",
+        "wardrobe_en": null,
+        "props_en": [
+          "small wooden music box with a tiny dancer, open, dancer spinning"
+        ],
+        "screen_direction": "neutral",
+        "carry_over_from": "S08"
+      },
+      "transition_in": "cut",
+      "qc_focus_th": "ตุ๊กตาหมุน ไม่มีหน้าคน"
+    },
+    {
+      "shot_id": "S10",
+      "index": 10,
+      "section_id": "act2",
+      "label": "DIALOGUE",
+      "shot_type": "VOCAL_SYNC",
+      "start_frame": 1296,
+      "trim_frames": 144,
+      "render_frames": 158,
+      "start_s": 54.0,
+      "end_s": 60.0,
+      "duration_s": 6.0,
+      "lyrics": null,
+      "dialogue": {
+        "speaker_ref": "char_fon",
+        "line": "เพลงนี้... เพลงที่เราเล่นตอนเด็ก",
+        "delivery_th": "สะเทือนใจ เสียงสั่นเล็กน้อย",
+        "est_seconds": 3.0
+      },
+      "refs": {
+        "picture_1": "char_fon",
+        "picture_2": null,
+        "picture_3": "loc_train_carriage"
+      },
+      "audio_ref": "<Audio 1>",
+      "prompt_en": "Cinematic 35mm film look, late-night commuter train, warm tungsten interior against cold blue city lights, intimate handheld framing, gentle film grain. Close-up of <Picture 1> in <Picture 3>, eyes glistening with a small smile as the melody plays, speaking in sync with <Audio 1>. Slow push in. Sound: the spoken line from <Audio 1>, quiet train rumble.",
+      "summary_th": "ฝนยิ้มทั้งน้ำตาคลอ",
+      "camera": {
+        "shot_size": "CU",
+        "movement": "push_in",
+        "angle": "eye_level",
+        "lens_mm": 85
+      },
+      "continuity": {
+        "time_of_day": "night",
+        "weather": "indoor",
+        "wardrobe_en": "light blue nurse scrubs under a beige cardigan, tote bag",
+        "props_en": [],
+        "screen_direction": "neutral",
+        "carry_over_from": "S09"
+      },
+      "transition_in": "cut",
+      "qc_focus_th": "น้ำตาคลอ ไม่ไหลเยอะ"
+    },
+    {
+      "shot_id": "S11",
+      "index": 11,
+      "section_id": "act2",
+      "label": "DIALOGUE",
+      "shot_type": "VOCAL_SYNC",
+      "start_frame": 1440,
+      "trim_frames": 144,
+      "render_frames": 158,
+      "start_s": 60.0,
+      "end_s": 66.0,
+      "duration_s": 6.0,
+      "lyrics": null,
+      "dialogue": {
+        "speaker_ref": "char_pete",
+        "line": "ฉันขอโทษนะ ที่ย้ายไปโดยไม่บอก",
+        "delivery_th": "เบา รู้สึกผิด",
+        "est_seconds": 2.9
+      },
+      "refs": {
+        "picture_1": "char_pete",
+        "picture_2": null,
+        "picture_3": "loc_train_carriage"
+      },
+      "audio_ref": "<Audio 1>",
+      "prompt_en": "Cinematic 35mm film look, late-night commuter train, warm tungsten interior against cold blue city lights, intimate handheld framing, gentle film grain. <Picture 1> looks down, then meets her eyes in <Picture 3>, apologizing quietly in sync with <Audio 1>. Sound: the spoken line from <Audio 1>, quiet train rumble.",
+      "summary_th": "พีทขอโทษที่จากไปไม่บอก",
+      "camera": {
+        "shot_size": "MCU",
+        "movement": "static",
+        "angle": "eye_level",
+        "lens_mm": 50
+      },
+      "continuity": {
+        "time_of_day": "night",
+        "weather": "indoor",
+        "wardrobe_en": "charcoal wool coat over a white shirt",
+        "props_en": [],
+        "screen_direction": "right_to_left",
+        "carry_over_from": "S10"
+      },
+      "transition_in": "cut",
+      "qc_focus_th": "สีหน้ารู้สึกผิด"
+    },
+    {
+      "shot_id": "S12",
+      "index": 12,
+      "section_id": "act2",
+      "label": "DIALOGUE",
+      "shot_type": "VOCAL_SYNC",
+      "start_frame": 1584,
+      "trim_frames": 144,
+      "render_frames": 158,
+      "start_s": 66.0,
+      "end_s": 72.0,
+      "duration_s": 6.0,
+      "lyrics": null,
+      "dialogue": {
+        "speaker_ref": "char_fon",
+        "line": "ฉันรอเธออยู่ที่สถานีนี้ทุกปี",
+        "delivery_th": "อ่อนโยน จริงใจ",
+        "est_seconds": 2.8
+      },
+      "refs": {
+        "picture_1": "char_fon",
+        "picture_2": null,
+        "picture_3": "loc_train_carriage"
+      },
+      "audio_ref": "<Audio 1>",
+      "prompt_en": "Cinematic 35mm film look, late-night commuter train, warm tungsten interior against cold blue city lights, intimate handheld framing, gentle film grain. <Picture 1> answers gently in <Picture 3>, a tired but honest smile, speaking in sync with <Audio 1>. Sound: the spoken line from <Audio 1>, quiet train rumble.",
+      "summary_th": "ฝนบอกว่ารอเขาทุกปี",
+      "camera": {
+        "shot_size": "MCU",
+        "movement": "static",
+        "angle": "eye_level",
+        "lens_mm": 50
+      },
+      "continuity": {
+        "time_of_day": "night",
+        "weather": "indoor",
+        "wardrobe_en": "light blue nurse scrubs under a beige cardigan, tote bag",
+        "props_en": [],
+        "screen_direction": "left_to_right",
+        "carry_over_from": "S11"
+      },
+      "transition_in": "cut",
+      "qc_focus_th": "ทิศการมองซ้ายไปขวา (ตรงข้ามพีท)"
+    },
+    {
+      "shot_id": "S13",
+      "index": 13,
+      "section_id": "act2",
+      "label": "B-ROLL",
+      "shot_type": "B_ROLL",
+      "start_frame": 1728,
+      "trim_frames": 144,
+      "render_frames": 158,
+      "start_s": 72.0,
+      "end_s": 78.0,
+      "duration_s": 6.0,
+      "lyrics": null,
+      "dialogue": null,
+      "refs": {
+        "picture_1": null,
+        "picture_2": null,
+        "picture_3": "loc_train_carriage"
+      },
+      "audio_ref": null,
+      "prompt_en": "Cinematic 35mm film look, late-night commuter train, warm tungsten interior against cold blue city lights, intimate handheld framing, gentle film grain. The dark window of <Picture 3> reflects two blurred figures sitting close together while city lights streak through the glass. Sound: train rumble and soft ambience, no dialogue.",
+      "summary_th": "เงาสะท้อนสองคนบนกระจก แสงเมืองเบลอ",
+      "camera": {
+        "shot_size": "MS",
+        "movement": "static",
+        "angle": "eye_level",
+        "lens_mm": 35
+      },
+      "continuity": {
+        "time_of_day": "night",
+        "weather": "indoor",
+        "wardrobe_en": null,
+        "props_en": [],
+        "screen_direction": "neutral",
+        "carry_over_from": null
+      },
+      "transition_in": "dissolve",
+      "qc_focus_th": "เห็นแค่เงาสะท้อน"
+    },
+    {
+      "shot_id": "S14",
+      "index": 14,
+      "section_id": "act2",
+      "label": "DIALOGUE",
+      "shot_type": "VOCAL_SYNC",
+      "start_frame": 1872,
+      "trim_frames": 144,
+      "render_frames": 158,
+      "start_s": 78.0,
+      "end_s": 84.0,
+      "duration_s": 6.0,
+      "lyrics": null,
+      "dialogue": {
+        "speaker_ref": "char_pete",
+        "line": "งั้นปีนี้... ให้ฉันรอเธอบ้างได้ไหม",
+        "delivery_th": "ประหม่าแต่ตั้งใจ",
+        "est_seconds": 3.1
+      },
+      "refs": {
+        "picture_1": "char_pete",
+        "picture_2": null,
+        "picture_3": "loc_train_carriage"
+      },
+      "audio_ref": "<Audio 1>",
+      "prompt_en": "Cinematic 35mm film look, late-night commuter train, warm tungsten interior against cold blue city lights, intimate handheld framing, gentle film grain. Close-up of <Picture 1> in <Picture 3>, gathering courage, asking softly in sync with <Audio 1>. Slow push in. Sound: the spoken line from <Audio 1>, quiet train rumble.",
+      "summary_th": "พีทขอเป็นฝ่ายรอบ้าง",
+      "camera": {
+        "shot_size": "CU",
+        "movement": "push_in",
+        "angle": "eye_level",
+        "lens_mm": 85
+      },
+      "continuity": {
+        "time_of_day": "night",
+        "weather": "indoor",
+        "wardrobe_en": "charcoal wool coat over a white shirt",
+        "props_en": [],
+        "screen_direction": "right_to_left",
+        "carry_over_from": "S12"
+      },
+      "transition_in": "cut",
+      "qc_focus_th": "สายตามุ่งมั่น"
+    },
+    {
+      "shot_id": "S15",
+      "index": 15,
+      "section_id": "act3",
+      "label": "B-ROLL",
+      "shot_type": "B_ROLL",
+      "start_frame": 2016,
+      "trim_frames": 144,
+      "render_frames": 158,
+      "start_s": 84.0,
+      "end_s": 90.0,
+      "duration_s": 6.0,
+      "lyrics": null,
+      "dialogue": null,
+      "refs": {
+        "picture_1": null,
+        "picture_2": null,
+        "picture_3": "loc_platform_night"
+      },
+      "audio_ref": null,
+      "prompt_en": "Cinematic 35mm film look, late-night commuter train, warm tungsten interior against cold blue city lights, intimate handheld framing, gentle film grain. Exterior: the lit train slows into the station of <Picture 3>, brakes hissing, an empty bench under a flickering lamp. Sound: train rumble and soft ambience, no dialogue.",
+      "summary_th": "รถไฟชะลอเข้าสถานีปลายทาง",
+      "camera": {
+        "shot_size": "LS",
+        "movement": "static",
+        "angle": "eye_level",
+        "lens_mm": 35
+      },
+      "continuity": {
+        "time_of_day": "night",
+        "weather": "clear",
+        "wardrobe_en": null,
+        "props_en": [],
+        "screen_direction": "right_to_left",
+        "carry_over_from": null
+      },
+      "transition_in": "cut",
+      "qc_focus_th": "ภาพนอกตัวรถ"
+    },
+    {
+      "shot_id": "S16",
+      "index": 16,
+      "section_id": "act3",
+      "label": "DIALOGUE",
+      "shot_type": "VOCAL_SYNC",
+      "start_frame": 2160,
+      "trim_frames": 144,
+      "render_frames": 158,
+      "start_s": 90.0,
+      "end_s": 96.0,
+      "duration_s": 6.0,
+      "lyrics": null,
+      "dialogue": {
+        "speaker_ref": "char_fon",
+        "line": "สถานีของฉันแล้ว",
+        "delivery_th": "ไม่อยากจากไป",
+        "est_seconds": 1.6
+      },
+      "refs": {
+        "picture_1": "char_fon",
+        "picture_2": null,
+        "picture_3": "loc_train_carriage"
+      },
+      "audio_ref": "<Audio 1>",
+      "prompt_en": "Cinematic 35mm film look, late-night commuter train, warm tungsten interior against cold blue city lights, intimate handheld framing, gentle film grain. <Picture 1> stands by the opening doors of <Picture 3>, tote bag on her shoulder, and says reluctantly in sync with <Audio 1>. Sound: the spoken line from <Audio 1>, quiet train rumble.",
+      "summary_th": "ฝนยืนที่ประตู บอกว่าถึงสถานีแล้ว",
+      "camera": {
+        "shot_size": "MCU",
+        "movement": "static",
+        "angle": "eye_level",
+        "lens_mm": 50
+      },
+      "continuity": {
+        "time_of_day": "night",
+        "weather": "indoor",
+        "wardrobe_en": "light blue nurse scrubs under a beige cardigan, tote bag",
+        "props_en": [
+          "tote bag on shoulder"
+        ],
+        "screen_direction": "left_to_right",
+        "carry_over_from": null
+      },
+      "transition_in": "cut",
+      "qc_focus_th": "กระเป๋าบนไหล่"
+    },
+    {
+      "shot_id": "S17",
+      "index": 17,
+      "section_id": "act3",
+      "label": "DIALOGUE",
+      "shot_type": "VOCAL_SYNC",
+      "start_frame": 2304,
+      "trim_frames": 144,
+      "render_frames": 158,
+      "start_s": 96.0,
+      "end_s": 102.0,
+      "duration_s": 6.0,
+      "lyrics": null,
+      "dialogue": {
+        "speaker_ref": "char_pete",
+        "line": "เก็บไว้นะ แล้วพรุ่งนี้เจอกัน",
+        "delivery_th": "อบอุ่น มั่นใจ",
+        "est_seconds": 2.5
+      },
+      "refs": {
+        "picture_1": "char_pete",
+        "picture_2": "obj_music_box",
+        "picture_3": "loc_train_carriage"
+      },
+      "audio_ref": "<Audio 1>",
+      "prompt_en": "Cinematic 35mm film look, late-night commuter train, warm tungsten interior against cold blue city lights, intimate handheld framing, gentle film grain. <Picture 1> holds out the music box from <Picture 2> toward her in <Picture 3> and smiles, speaking in sync with <Audio 1>. Sound: the spoken line from <Audio 1>, quiet train rumble.",
+      "summary_th": "พีทยื่นกล่องดนตรีให้",
+      "camera": {
+        "shot_size": "MCU",
+        "movement": "static",
+        "angle": "eye_level",
+        "lens_mm": 50
+      },
+      "continuity": {
+        "time_of_day": "night",
+        "weather": "indoor",
+        "wardrobe_en": "charcoal wool coat over a white shirt",
+        "props_en": [
+          "small wooden music box with a tiny dancer, closed, held out"
+        ],
+        "screen_direction": "right_to_left",
+        "carry_over_from": "S16"
+      },
+      "transition_in": "cut",
+      "qc_focus_th": "กล่องดนตรีปิด ยื่นออกมา"
+    },
+    {
+      "shot_id": "S18",
+      "index": 18,
+      "section_id": "act3",
+      "label": "B-ROLL",
+      "shot_type": "B_ROLL",
+      "start_frame": 2448,
+      "trim_frames": 144,
+      "render_frames": 158,
+      "start_s": 102.0,
+      "end_s": 108.0,
+      "duration_s": 6.0,
+      "lyrics": null,
+      "dialogue": null,
+      "refs": {
+        "picture_1": null,
+        "picture_2": "obj_music_box",
+        "picture_3": "loc_train_carriage"
+      },
+      "audio_ref": null,
+      "prompt_en": "Cinematic 35mm film look, late-night commuter train, warm tungsten interior against cold blue city lights, intimate handheld framing, gentle film grain. Insert: a woman's hand in a beige cardigan sleeve takes the music box from <Picture 2> from a man's hand in a charcoal coat sleeve inside <Picture 3>. Sound: train rumble and soft ambience, no dialogue.",
+      "summary_th": "มือฝนรับกล่องดนตรี",
+      "camera": {
+        "shot_size": "INSERT",
+        "movement": "static",
+        "angle": "eye_level",
+        "lens_mm": 85
+      },
+      "continuity": {
+        "time_of_day": "night",
+        "weather": "indoor",
+        "wardrobe_en": null,
+        "props_en": [
+          "small wooden music box with a tiny dancer, closed, being handed over"
+        ],
+        "screen_direction": "neutral",
+        "carry_over_from": "S17"
+      },
+      "transition_in": "cut",
+      "qc_focus_th": "แขนเสื้อเบจ / โค้ทเทา ตรงชุด"
+    },
+    {
+      "shot_id": "S19",
+      "index": 19,
+      "section_id": "act3",
+      "label": "B-ROLL",
+      "shot_type": "B_ROLL",
+      "start_frame": 2592,
+      "trim_frames": 144,
+      "render_frames": 158,
+      "start_s": 108.0,
+      "end_s": 114.0,
+      "duration_s": 6.0,
+      "lyrics": null,
+      "dialogue": null,
+      "refs": {
+        "picture_1": "char_fon",
+        "picture_2": "obj_music_box",
+        "picture_3": "loc_platform_night"
+      },
+      "audio_ref": null,
+      "prompt_en": "Cinematic 35mm film look, late-night commuter train, warm tungsten interior against cold blue city lights, intimate handheld framing, gentle film grain. <Picture 1> stands on <Picture 3> hugging the music box from <Picture 2> to her chest as the train pulls away to the left behind her. Sound: train rumble and soft ambience, no dialogue.",
+      "summary_th": "ฝนยืนบนชานชาลามองรถไฟออกไป กอดกล่องดนตรี",
+      "camera": {
+        "shot_size": "MS",
+        "movement": "static",
+        "angle": "eye_level",
+        "lens_mm": 35
+      },
+      "continuity": {
+        "time_of_day": "night",
+        "weather": "clear",
+        "wardrobe_en": "light blue nurse scrubs under a beige cardigan, tote bag",
+        "props_en": [
+          "small wooden music box with a tiny dancer, closed, held to chest"
+        ],
+        "screen_direction": "right_to_left",
+        "carry_over_from": null
+      },
+      "transition_in": "cut",
+      "qc_focus_th": "รถไฟออกไปทางซ้าย"
+    },
+    {
+      "shot_id": "S20",
+      "index": 20,
+      "section_id": "act3",
+      "label": "DIALOGUE",
+      "shot_type": "VOCAL_SYNC",
+      "start_frame": 2736,
+      "trim_frames": 144,
+      "render_frames": 158,
+      "start_s": 114.0,
+      "end_s": 120.0,
+      "duration_s": 6.0,
+      "lyrics": null,
+      "dialogue": {
+        "speaker_ref": "char_fon",
+        "line": "พรุ่งนี้... เที่ยวสุดท้ายนะ",
+        "delivery_th": "กระซิบ มีความสุข",
+        "est_seconds": 2.3
+      },
+      "refs": {
+        "picture_1": "char_fon",
+        "picture_2": "obj_music_box",
+        "picture_3": "loc_platform_night"
+      },
+      "audio_ref": "<Audio 1>",
+      "prompt_en": "Cinematic 35mm film look, late-night commuter train, warm tungsten interior against cold blue city lights, intimate handheld framing, gentle film grain. Close-up of <Picture 1> on <Picture 3>, holding the music box from <Picture 2>, smiling softly as she whispers in sync with <Audio 1>. The camera slowly pulls out. Sound: the spoken line from <Audio 1>, quiet train rumble.",
+      "summary_th": "ฝนยิ้ม พูดเบา ๆ ก่อนภาพจางลง",
+      "camera": {
+        "shot_size": "CU",
+        "movement": "pull_out",
+        "angle": "eye_level",
+        "lens_mm": 85
+      },
+      "continuity": {
+        "time_of_day": "night",
+        "weather": "clear",
+        "wardrobe_en": "light blue nurse scrubs under a beige cardigan, tote bag",
+        "props_en": [
+          "small wooden music box with a tiny dancer, closed, held to chest"
+        ],
+        "screen_direction": "neutral",
+        "carry_over_from": "S19"
+      },
+      "transition_in": "fade_in",
+      "qc_focus_th": "ยิ้มอ่อน ภาพค่อย ๆ ถอยออก"
+    }
+  ],
+  "continuity_report": {
+    "checked_at": "2026-12-16T20:41:00+07:00",
+    "checked_by": "claude_desktop",
+    "storyboard_rev": 1,
+    "score": 84,
+    "summary_th": "บทพูดทุกช็อตพูดจบใน 3.1 วินาที เหลือเวลาหายใจในช็อต 6 วินาที ทิศการมองฝน (ซ้ายไปขวา) กับพีท (ขวาไปซ้าย) คงที่ เวลาช็อตเป็นค่าประมาณ จะปรับตามเสียงพากย์จริงหลัง voice_tts",
+    "issues": [
+      {
+        "shot_ids": [
+          "S07"
+        ],
+        "category": "character_look",
+        "severity": "minor",
+        "issue_th": "พีทอยู่ในเฟรมแต่ไม่มีภาพอ้างอิง (ใส่ Character ได้ช่องเดียว)",
+        "fix_th": "บรรยายเฉพาะโค้ทสีเทาเข้ม ไม่เห็นหน้าเต็ม ถ้าเพี้ยนให้ retry",
+        "resolved": false
+      },
+      {
+        "shot_ids": [
+          "S18"
+        ],
+        "category": "wardrobe",
+        "severity": "info",
+        "issue_th": "ช็อตมือ ต้องเห็นแขนเสื้อคาร์ดิแกนเบจและโค้ทเทาให้ตรงชุด",
+        "fix_th": "ระบุสีแขนเสื้อใน prompt แล้ว",
+        "resolved": true
+      },
+      {
+        "shot_ids": [
+          "S01",
+          "S15",
+          "S19",
+          "S20"
+        ],
+        "category": "location",
+        "severity": "info",
+        "issue_th": "ใช้ชานชาลาเดียวกันทั้งต้นและท้ายเรื่อง ทั้งที่เป็นคนละสถานี",
+        "fix_th": "ยอมรับได้ในเชิงภาพ (ดูเหมือนกันทุกสถานี) ถ้าต้องการแยกให้เพิ่ม loc_ ใหม่",
+        "resolved": true
+      }
+    ]
+  },
+  "change_log": [
+    {
+      "rev": 1,
+      "at": "2026-12-16T20:41:18+07:00",
+      "by": "claude_desktop",
+      "request_th": null,
+      "summary_th": "บทแรก 20 ช็อต ความยาวประมาณ 120 วินาที แนวตั้ง 9:16",
+      "changed_shot_ids": []
+    }
+  ]
+}

@@ -629,6 +629,10 @@ upscalers:
       unet: seedvr2_3b_int8_convrot.safetensors
       vae: seedvr2_ema_vae_fp16.safetensors
     scale: 2.0
+    temporal_overlap: 3           # เฟรม latent ที่ซ้อนกันระหว่างก้อนเวลา (2–4 ลดรอยต่อ/กะพริบ, 0 = ไม่ซ้อน)
+    frames_per_chunk: auto        # auto = ให้ ComfyUI เลือกก้อนใหญ่สุดที่พอ VRAM หรือใส่ตัวเลข (ปัดเป็น 4n+1 เช่น 21, 33, 45)
+    color_correction_method: lab  # คงสีตามต้นฉบับ
+    image: true   # ✨ Upscale Image: ใช้กับ .png/.jpg/.webp ได้ (workflows/upscale_image.json)
   ultrasharp:
     tag: UltraSharp            # ใช้ตั้งชื่อไฟล์ เช่น _UP-1080p_UltraSharp
     label: "4x-UltraSharp (×2 ผลลัพธ์, เร็ว)"
@@ -638,6 +642,8 @@ upscalers:
     models:
       upscale_model: 4x-UltraSharp.safetensors
     scale: 2.0   # ขยาย ×4 ด้วยโมเดลแล้วย่อเหลือ ×2 เทียบกับต้นฉบับ (ประหยัด RAM/ไฟล์ไม่ใหญ่เกิน)
+    image: true
+    image_scale: 4.0   # ภาพนิ่งใช้ ×4 เต็มของโมเดล
   relayvsr:
     tag: RelayVSR            # ใช้ตั้งชื่อไฟล์ เช่น _UP-1080p_RelayVSR
     label: "RelayVSR ×2 (LightX2V, เร็ว)"
@@ -658,6 +664,21 @@ upscalers:
     preset: "Balanced (2x Quality)"   # หรือ "High Quality (Best)" / "Long Video (Low VRAM)" / "Fast (2x Speed)"
     unload_model: true
     scale: 2.0
+    # โหนด Advanced (ถ้า custom node มี): sageattention + tiling ให้พอดี L4 24GB ไม่มีโหนดนี้จะใช้ preset ด้านบนแทน
+    advanced_node: AILab_FlashVSR_Advanced
+    advanced:
+      model_version: "Tiny (Fast)"
+      enable_tiling: true
+      tile_size: 384
+      tile_overlap: 32
+      speed_optimization: 2.0
+      quality_boost: 2.0
+      stability_level: 11
+      color_fix: true
+      vae_tiling: true
+      sageattention: enable
+      device: auto
+      precision: bf16
   seedvr2_flashvsr:
     label: "SeedVR2 → FlashVSR 1.1 (อัพสเกล 2 ต่อ → 2K)"
     # รอบแรก SeedVR2 ×2 (864×480 → 1728×960 ≈1080p) เติมผิว/เส้นผม  รอบสอง FlashVSR ×1.5 → 2592×1440 (2K)
@@ -665,6 +686,13 @@ upscalers:
     chain:
       - {use: seedvr2, scale: 2.0}
       - {use: flashvsr, scale: 1.5}
+    bundles: [upscale_seedvr2, upscale_flashvsr11]
+  smart:
+    label: "Smart (เลือกตามชนิดช็อต: ร้อง/พูด → SeedVR2, ภาพประกอบ → FlashVSR)"
+    # AutoFlow รู้ชนิดช็อตจาก manifest; โหมด Manual ไม่รู้ชนิดช็อตจึงใช้ default
+    smart:
+      default: flashvsr
+      by_label: {VOCAL: seedvr2, DIALOGUE: seedvr2, B-ROLL: flashvsr}
     bundles: [upscale_seedvr2, upscale_flashvsr11]
 
 # ---------------------------------------------------------------------
@@ -729,6 +757,8 @@ prompt_chips:
   - {label: "Wide Shot", text: "wide establishing shot"}
   - {label: "Tracking Shot", text: "smooth tracking shot following the subject"}
   - {label: "Handheld", text: "subtle handheld camera movement"}
+  - {label: "Camera Shake", text: "intense camera shake, impact tremor"}
+  - {label: "Handheld Shake", text: "shaky handheld camera, documentary style"}
   - {label: "Low Angle", text: "low-angle shot"}
   - {label: "Natural Lighting", text: "soft natural lighting"}
   - {label: "Golden Hour", text: "warm golden-hour light"}
@@ -770,6 +800,7 @@ cpp3d:
 
 gemini:
   model: gemini-3.8-flash        # ตระกูล Flash: เร็ว รองรับภาพ เปลี่ยนเป็นรุ่นใหม่กว่าได้ที่นี่
+  fallback_models: [gemini-3.8-flash, gemini-3.6-flash, gemini-2.5-flash, gemini-3.5-flash-lite]   # ใช้เมื่อรุ่นด้านบนใช้ไม่ได้
   vision_max_px: 1024            # ย่อภาพก่อนส่งให้ Gemini วิเคราะห์
   diagnose_lines: 50             # จำนวนบรรทัด log ที่ส่งให้ AI Diagnose
 

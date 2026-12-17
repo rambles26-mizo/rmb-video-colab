@@ -449,10 +449,35 @@ async def main():
             ok(j["status"] == "done", f"งานอัพสเกล 2 ต่อ เสร็จ ({j.get('error')})")
             new = list(fake.prompts.values())[n0:]
             kind = lambda p: ("seedvr2" if any("SeedVR2" in n["class_type"] for n in p.values()) else  # noqa: E731
-                              "flashvsr" if any(n["class_type"] == "AILab_FlashVSR" for n in p.values()) else "gen")
+                              "flashvsr" if any(n["class_type"].startswith("AILab_FlashVSR") for n in p.values()) else "gen")
             ok([kind(p) for p in new] == ["gen", "gen", "seedvr2", "seedvr2", "flashvsr", "flashvsr"] and fake.freed >= 2,
                "ลำดับ: H3/Wan ทุกช็อต → ล้าง VRAM → SeedVR2 ทุกช็อต → ล้าง VRAM → FlashVSR ทุกช็อต")
-            fv = next(n for n in new[-1].values() if n["class_type"] == "AILab_FlashVSR")
+            sv = next(p for p in new if kind(p) == "seedvr2")
+            ch = next((n for n in sv.values() if n["class_type"] == "SeedVR2TemporalChunk"), None)
+            ok(ch is None or 2 <= ch["inputs"].get("temporal_overlap", 0) <= 4,
+               "Manual: SeedVR2 temporal_overlap 2–4 จาก models_registry.yaml")
+            fv = next(p for p in new if kind(p) == "flashvsr")
+            fvn = next(n for n in fv.values() if n["class_type"].startswith("AILab_FlashVSR"))
+            ok(fvn["class_type"] == "AILab_FlashVSR_Advanced" and fvn["inputs"].get("sageattention") == "enable"
+               and fvn["inputs"].get("enable_tiling") is True,
+               "Manual: FlashVSR 1.1 ใช้โหนด Advanced เปิด sageattention + tiling")
+            # ไม่มีโหนด Advanced → ถอยกลับโหนดเดิม (Manual ยังใช้ได้)
+            fake.missing_nodes.add("AILab_FlashVSR_Advanced")
+            n0 = len(fake.prompts)
+            req2 = dict(req, name="fallback up", upscale="flashvsr", shots=[{"prompt": "a dog", "seconds": 3}])
+            async with s.post(f"{base}/api/jobs", json=req2) as r:
+                job2 = await r.json()
+            j2 = await wait_job(s, base, job2["id"])
+            new2 = list(fake.prompts.values())[n0:]
+            ok(j2["status"] == "done" and any(n["class_type"] == "AILab_FlashVSR" for p in new2 for n in p.values()),
+               "ไม่มี AILab_FlashVSR_Advanced → ถอยไปใช้ AILab_FlashVSR ได้")
+            fake.missing_nodes.discard("AILab_FlashVSR_Advanced")
+            async with s.get(f"{base}/api/autoflow") as r:
+                af = await r.json()
+            ok(r.status == 200 and af.get("enabled") is False, "/api/autoflow: ค่าเริ่มต้นปิด (Manual ไม่ถูกแตะ)")
+            async with s.post(f"{base}/api/autoflow", json={"enabled": True}) as r:
+                ok(r.status == 400, "/api/autoflow: เปิดไม่ได้ถ้ายังไม่ตั้ง RMB_BROKER_*")
+            fv = next(n for n in new[-1].values() if n["class_type"].startswith("AILab_FlashVSR"))
             src = next(n for n in new[-1].values() if n["class_type"] == "LoadVideo")["inputs"]["file"]
             rs = next(n for n in new[-1].values() if n["class_type"] == "ResizeImageMaskNode")
             ok("_UP-" in src and "SeedVR2" in src and abs(rs["inputs"]["resize_type.multiplier"] * 2 - 1.5) < 1e-6 and fv["inputs"]["unload_model"] is True,
@@ -738,6 +763,66 @@ async def main():
             async with s.post(f"{base}/api/ai/split", json={"script": "x", "lock_image": tr["name"]}) as r:
                 ok(r.status == 400, "แตก Storyboard แบบล็อกภาพ: ไม่มีคีย์ Gemini → 400 ไม่ล่ม")
 
+            # ---------------- v2.8 · Upscale Image + ลบไฟล์ refmods + รวมสตอรี่บอร์ดเป็น 1 MP4 + AI Fix Shot
+            img_rel = "still_test.png"
+            subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=200x120", "-frames:v", "1",
+                            os.path.join(out, img_rel)], check=True)
+            async with s.get(f"{base}/api/upscale/sources", params={"kind": "image"}) as r:
+                srcs = [x["file"] for x in (await r.json())["files"]]
+            ok(img_rel in srcs and not any(x.endswith(".mp4") for x in srcs), "Upscale Image: รายการเฉพาะภาพนิ่งใน outputs/")
+            async with s.get(f"{base}/api/upscale/probe", params={"file": img_rel}) as r:
+                pr = await r.json()
+            ok(pr["image"] and set(pr["targets"]) == {"seedvr2", "ultrasharp"} and pr["targets"]["ultrasharp"]["size"] == [800, 480]
+               and pr["targets"]["ultrasharp"]["name"].endswith(".png"),
+               "probe ภาพนิ่ง: เฉพาะสูตรที่รองรับภาพ, UltraSharp ×4, นามสกุล .png")
+            async with s.post(f"{base}/api/upscale", json={"files": [img_rel], "upscale": "flashvsr"}) as r:
+                ok(r.status == 400 and "ภาพนิ่ง" in (await r.json())["error"], "Upscale Image: สูตรที่ไม่รองรับภาพ → 400")
+            n0 = len(fake.prompts)
+            async with s.post(f"{base}/api/upscale", json={"files": [img_rel], "upscale": "ultrasharp", "name": "upscale_img"}) as r:
+                ij = await wait_job(s, base, (await r.json())["id"])
+            iwf = list(fake.prompts.values())[n0]
+            cts = sorted(n["class_type"] for n in iwf.values())
+            ok(ij["status"] == "done" and "LoadImage" in cts and "SaveImage" in cts and "LoadVideo" not in cts
+               and any(n["class_type"] == "LoadImage" and n["inputs"]["image"] == img_rel + " [output]" for n in iwf.values()),
+               f"Upscale Image ส่ง workflow ภาพนิ่ง LoadImage → UltraSharp → SaveImage ({ij.get('error')})")
+            upn = ij["results"][0]["upscaled"]["filename"]
+            ok(upn.startswith("still_test_UP-4x_UltraSharp") and upn.endswith(".png") and os.path.exists(os.path.join(out, upn)),
+               f"Upscale Image บันทึกใน outputs/ ชื่อ {{ภาพเดิม}}_UP-4x_UltraSharp.png ({upn})")
+            async with s.post(f"{base}/api/upscale", json={"files": [img_rel], "upscale": "seedvr2"}) as r:
+                ij2 = await wait_job(s, base, (await r.json())["id"])
+            ok(ij2["status"] == "done" and ij2["results"][0]["upscaled"]["filename"].endswith(".png"), "Upscale Image ด้วย SeedVR2 ได้")
+            # 🗑 ลบไฟล์ใน refmods/
+            open(os.path.join(refd, "to_delete.png"), "wb").write(PNG)
+            async with s.post(f"{base}/api/delete_refmod", json={"file": "../outputs/" + img_rel}) as r:
+                ok(r.status == 400 and os.path.exists(os.path.join(out, img_rel)), "delete_refmod กันลบนอก refmods/")
+            async with s.post(f"{base}/api/delete_refmod", json={"file": "to_delete.png"}) as r:
+                dj = await r.json()
+            ok(r.status == 200 and not os.path.exists(os.path.join(refd, "to_delete.png")) and "to_delete.png" not in dj["media"]["images"],
+               "delete_refmod ลบไฟล์ใน refmods/ แล้วคืนรายการใหม่")
+            async with s.post(f"{base}/api/delete_refmod", json={"file": "to_delete.png"}) as r:
+                ok(r.status == 404, "delete_refmod ไฟล์ที่ไม่มี → 404")
+            # 🗑 ลบไฟล์ใน outputs/ (จากหน้าต่างโฟลเดอร์ → ลบถาวร)
+            async with s.post(f"{base}/api/history/delete", json={"file": upn, "mode": "both"}) as r:
+                ok(r.status == 200 and not os.path.exists(os.path.join(out, upn)), "ลบไฟล์ใน outputs/ ถาวร")
+            # 🎬 รวมสตอรี่บอร์ดเป็น 1 MP4 (คลิปขนาดต่างกัน + บางคลิปไม่มีเสียง)
+            subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=320x180:rate=24", "-t", "1",
+                            "-pix_fmt", "yuv420p", os.path.join(out, "sb_b.mp4")], check=True)
+            async with s.post(f"{base}/api/story/concat", json={"files": [src_rel, "sb_b.mp4"], "name": "my story"}) as r:
+                cj = await r.json()
+            ok(r.status == 200 and cj["file"].startswith("story/my_story_") and cj["file"].endswith("_FULL_160x96.mp4")
+               and os.path.exists(os.path.join(out, cj["file"])) and cj["shots"] == 2,
+               f"รวมสตอรี่บอร์ดเป็น 1 MP4 ใน outputs/story/ ({cj.get('error') or cj.get('file')})")
+            ok(abs((cj.get("seconds") or 0) - (server._media_duration(os.path.join(out, src_rel)) + 1)) < 0.5,
+               f"ความยาวไฟล์รวม = ผลรวมทุกช็อต ({cj.get('seconds')})")
+            async with s.post(f"{base}/api/story/concat", json={"files": [src_rel]}) as r:
+                ok(r.status == 400, "รวม MP4 ต้องมีอย่างน้อย 2 ช็อต")
+            async with s.post(f"{base}/api/story/concat", json={"files": [src_rel, "../x.mp4"]}) as r:
+                ok(r.status == 404, "รวม MP4 กัน path traversal")
+            async with s.post(f"{base}/api/ai/fix-shot", json={"prompt": "a cat", "instruction": "ให้ฝนตก"}) as r:
+                ok(r.status == 400, "AI Fix Shot ไม่มีคีย์ → 400 พร้อมคำแนะนำ")
+            async with s.post(f"{base}/api/translate", json={"text": ""}) as r:
+                ok(r.status == 400, "แปลข้อความว่าง → 400 (ไม่เงียบ)")
+
             # ---------------- ล้างไฟล์ชั่วคราว
             tdir = os.path.join(tmp, "temp")
             os.makedirs(tdir, exist_ok=True)
@@ -753,6 +838,47 @@ async def main():
                "ล้างไฟล์ชั่วคราวเก่า (ComfyUI/temp, .part) ไม่แตะไฟล์ใหม่")
             ok(not os.path.isdir(os.path.join(tempfile.gettempdir(), "rmb_concat"))
                or not os.listdir(os.path.join(tempfile.gettempdir(), "rmb_concat")), "ไม่มีไฟล์ต่อคลิปค้างใน /tmp หลังต่อ _FULL")
+            # ---------------- v2.9 · ⚡ Draft Mode: ล้าง VRAM หลังทุกช็อต (โหมดปกติไม่ล้างระหว่างช็อต)
+            f0 = fake.freed
+            dreq = {"preset": "h3_ref2va_official_turbo", "name": "draft", "width": 864, "height": 480, "seed": 5,
+                    "upscale": "off", "concat": False, "turbo": True, "free_vram_each_shot": True,
+                    "shots": [{"prompt": "a", "seconds": 3}, {"prompt": "b", "seconds": 3}]}
+            async with s.post(f"{base}/api/jobs", json=dreq) as r:
+                dj = await wait_job(s, base, (await r.json())["id"])
+            ok(dj["status"] == "done" and fake.freed - f0 == 2 and sum("ล้าง VRAM หลังจบช็อต" in x for x in dj["log"]) == 2,
+               f"Draft Mode ล้าง VRAM หลังจบทุกช็อต ({fake.freed - f0} ครั้ง)")
+            f0 = fake.freed
+            dreq.pop("free_vram_each_shot")
+            async with s.post(f"{base}/api/jobs", json=dreq) as r:
+                dj = await wait_job(s, base, (await r.json())["id"])
+            ok(dj["status"] == "done" and fake.freed == f0, "โหมดปกติไม่ล้าง VRAM ระหว่างช็อต (Manual เหมือนเดิม)")
+
+            # ---------------- v2.9 · Take ของ Storyboard บน Drive (รูปแบบ takes[] ของ AutoFlow)
+            async with s.get(f"{base}/api/story/takes?project=my story") as r:
+                ok((await r.json())["shots"] == [], "story takes: ยังไม่มีไฟล์ → รายการว่าง")
+            body = {"project": "my story", "shots": [
+                {"sid": "abc123", "prompt": "a cat", "approved": True, "selected_take_id": "abc123_a2", "takes": [
+                    {"take_id": "abc123_a1", "attempt": 1, "file_path": "x_s01.mp4", "seed": 1, "qc_status": "pending",
+                     "created_at": "2026-12-17T00:00:00Z"},
+                    {"take_id": "abc123_a2", "attempt": 2, "file_path": "x_s01b.mp4", "upscaled_path": "x_s01b_UP.mp4",
+                     "seed": 2, "qc_status": "pass", "created_at": "2026-12-17T00:01:00Z"},
+                    {"take_id": "bad", "attempt": 3, "file_path": "../../etc/passwd", "qc_status": "pass"}]},
+                {"sid": "", "takes": []}]}
+            async with s.post(f"{base}/api/story/takes", json=body) as r:
+                sr = await r.json()
+            ok(r.status == 200 and sr["shots"] == 1 and sr["takes"] == 2, f"story takes: บันทึก + ตัด path นอก outputs/ ทิ้ง ({sr})")
+            tf = os.path.join(work, "story_takes", "my_story.json")
+            ok(os.path.isfile(tf), "story takes: เขียนลง WORK_DIR/story_takes/{project}.json")
+            async with s.get(f"{base}/api/story/takes?project=my story") as r:
+                doc = await r.json()
+            sh = doc["shots"][0]
+            ok(sh["shot_id"] == "S01" and sh["selected_take_id"] == "abc123_a2" and sh["approved"]
+               and [t["take_id"] for t in sh["takes"]] == ["abc123_a1", "abc123_a2"]
+               and set(sh["takes"][1]) >= {"take_id", "attempt", "file_path", "seed", "qc_status", "created_at"},
+               "story takes: ฟิลด์ตรง takes[] ของ AutoFlow manifest + selected_take_id")
+            async with s.post(f"{base}/api/story/takes", json={"project": "x", "shots": "nope"}) as r:
+                ok(r.status == 400, "story takes: shots ผิดรูปแบบ → 400")
+
     finally:
         await srun.cleanup()
         await crun.cleanup()

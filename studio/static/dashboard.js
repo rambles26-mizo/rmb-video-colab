@@ -46,7 +46,9 @@
     pill("#pillGpu", g.available ? ledCls(pct(g.vram_used_gb, g.vram_total_gb)) : "bad", g.available ? `${g.name} · VRAM ${g.vram_used_gb}/${g.vram_total_gb} GB` : "ไม่พบ GPU (เลือก L4 ใน Runtime → Change runtime type)");
     T($("#pillGpu span"), g.available ? (st.cu?.gpu_key && st.cu.gpu_key !== "default" ? st.cu.gpu_key : (g.name || "GPU").replace(/^(NVIDIA|Tesla)\s+/, "").split(" ")[0]) : "No GPU");
     const gm = st.gemini || {};
-    pill("#pillGemini", { ok: "ok", warn: "warn", off: "bad", bad: "bad" }[gm.state] || "warn", `Gemini API · ${gm.text || "–"}`);
+    // ไม่มีคีย์ = ไฟเทา (ปิดไว้ ไม่ใช่ error) · มีคีย์แต่ยังไม่ได้ตรวจ = ส้ม · ตรวจผ่าน = เขียว · คีย์ผิด/รุ่นใช้ไม่ได้ = แดง
+    pill("#pillGemini", { ok: "ok", warn: "warn", off: "", bad: "bad" }[gm.state] ?? "warn",
+      `Gemini API · ${gm.state === "off" ? "ปิด: ไม่มี GEMINI_API_KEY ใน Colab Secrets (ปุ่มแปลไทยใช้ Google Translate แทน)" : gm.text || "–"}`);
     pill("#pillComfy", c.online ? (c.ws ? (r.prompt_id ? "run" : "ok") : "warn") : "bad", c.online ? (c.ws ? "ComfyUI API ออนไลน์" : "ComfyUI ออนไลน์ แต่ WebSocket ยังไม่ต่อ") : "ComfyUI API ไม่ตอบ (รันขั้นที่ 4 ใหม่)");
     pill("#pillDrive", d.ok ? "ok" : d.mounted ? "warn" : "bad", d.ok ? `Google Drive · /content/drive/MyDrive\nตอบใน ${d.latency_ms} ms · ว่าง ${d.free_gb ?? "?"} GB` : d.mounted ? "Drive ตอบช้าหรือเขียนไม่ได้" : "ยังไม่ได้ mount Google Drive");
     hud.status = st; hud.at = performance.now();
@@ -428,9 +430,10 @@
   }
   function refCards(files) {
     $("#refCards").innerHTML = files.length
-      ? files.map((f) => `<figure><img loading="lazy" src="api/refmods/${f.split("/").map(encodeURIComponent).join("/")}" alt=""><figcaption title="${esc(f)}">@${esc(f.split("/").pop().replace(/\.[^.]+$/, ""))}</figcaption></figure>`).join("")
+      ? files.map((f) => `<figure><img loading="lazy" src="api/refmods/${f.split("/").map(encodeURIComponent).join("/")}" alt=""><button class="rmx" data-f="${esc(f)}" title="🗑 ลบภาพนี้ออกจาก refmods/" aria-label="ลบภาพ">✕</button><figcaption title="${esc(f)}">@${esc(f.split("/").pop().replace(/\.[^.]+$/, ""))}</figcaption></figure>`).join("")
       : '<div class="empty">โฟลเดอร์ refmods/ ยังว่าง วางภาพ Character Sheet ลงใน Google Drive หรืออัปโหลดจากหน้า Studio</div>';
   }
+  $("#refCards").addEventListener("click", (e) => { const b = e.target.closest(".rmx"); if (b) RMB.askRefDelete?.(b.dataset.f); });
   $("#modelsRefresh").onclick = () => loadModels(true);
   window.RMBDash = { loadModels, refCards, renderLog, dashShown };
 })();

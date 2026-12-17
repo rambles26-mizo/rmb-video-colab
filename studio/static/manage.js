@@ -2,15 +2,25 @@
 (function () {
   // ==================================================================== 🗑 ลบการ์ดประวัติ
   let target = null;
+  // t.kind: (ไม่ระบุ) = การ์ดประวัติ 2 ตัวเลือก · "output" = ไฟล์ใน outputs/ · "refmod" = ไฟล์ใน refmods/
+  // ไฟล์: สเตป 1 = กดลบที่การ์ด → เปิดกล่องนี้ (ชื่อไฟล์ + คำเตือน) · สเตป 2 = กด "ยืนยันลบถาวร"
   RMB.askDelete = (t) => {
     target = t;
+    const file = !!t.kind;
+    const base = t.kind === "refmod" ? "refmods" : "outputs";
+    $("#delTitle").firstChild.textContent = file ? `🗑 ลบไฟล์ใน ${base}/` : "🗑 ลบการ์ดประวัติ";
     $("#delName").textContent = t.name || t.file || "";
-    $("#delFiles").textContent = t.file ? `outputs/${t.file}` : "ไฟล์ทุกช็อต + ไฟล์อัพสเกล + ไฟล์รวมของงานนี้";
+    $("#delFiles").textContent = t.file ? `${base}/${t.file}` : "ไฟล์ทุกช็อต + ไฟล์อัพสเกล + ไฟล์รวมของงานนี้";
     $("#delThumb").innerHTML = t.url ? (t.img ? `<img src="${t.url}" alt="">` : `<video muted preload="metadata" src="${t.url}#t=0.4"></video>`) : "";
     $("#delNote").textContent = "";
+    $("#delUi").hidden = file;
+    $("#delWarn").hidden = !file;
+    $("#delWarn").textContent = file ? `⚠️ ไฟล์นี้จะถูกลบออกจาก WORK_DIR/${base}/ บน Google Drive ถาวร กู้คืนจาก Studio ไม่ได้` +
+      (t.kind === "output" ? " (ภาพปกและไฟล์ .json ที่ชื่อเดียวกันจะถูกลบด้วย)" : "") : "";
     $("#delUi").disabled = $("#delBoth").disabled = false;
     $("#delBoth").classList.remove("armed");
-    $("#delBoth b").textContent = "🔥 ลบออกทั้งสองที่ (ลบถาวรจาก Drive)";
+    $("#delBoth b").textContent = file ? "🔥 ยืนยันลบถาวร" : "🔥 ลบออกทั้งสองที่ (ลบถาวรจาก Drive)";
+    $("#delBothS").textContent = file ? `ลบ ${base}/${t.file} ทันที` : "ลบไฟล์วิดีโอ .mp4, ภาพปก .png/.jpg และไฟล์เมตา .json ของงานนี้ออกจาก outputs/ ทันที กู้คืนจาก Studio ไม่ได้";
     openModal("#delModal");
   };
 
@@ -20,6 +30,14 @@
     $("#delUi").disabled = $("#delBoth").disabled = true;
     $("#delNote").textContent = mode === "both" ? "กำลังลบไฟล์จาก Drive..." : "กำลังซ่อน...";
     try {
+      if (target.kind === "refmod") {
+        const r = await api("api/delete_refmod", { file: target.file });
+        $("#delModal").hidden = true;
+        toast(`🔥 ลบ refmods/${target.file} แล้ว`, 4500);
+        if (RMB.state) RMB.state.media = r.media;
+        RMB.renderRefmods?.(); RMB.renderSlots?.();
+        return;
+      }
       const r = await api("api/history/delete", body);
       $("#delModal").hidden = true;
       if (mode === "ui_only") toast("🙈 ซ่อนการ์ดแล้ว ไฟล์ใน Drive ยังอยู่ (คืนได้ที่ ⚙ ตั้งค่า → 👁 แสดงการ์ดที่ซ่อนไว้)", 5500);
@@ -33,6 +51,7 @@
   $("#delUi").onclick = () => doDelete("ui_only");
   $("#delBoth").onclick = () => {   // กดสองครั้งเพื่อยืนยันการลบถาวร
     const b = $("#delBoth");
+    if (target?.kind) return doDelete("both");   // ไฟล์: กล่องนี้คือสเตปยืนยันแล้ว
     if (!b.classList.contains("armed")) { b.classList.add("armed"); $("#delBoth b").textContent = "⚠ กดอีกครั้งเพื่อยืนยันลบถาวร"; return; }
     doDelete("both");
   };
@@ -44,6 +63,8 @@
     loadHistoryStrip();
     const rs = $("#recentStrip"); if (rs) rs.dataset.key = "";
     if (document.body.classList.contains("view-dashboard")) window.RMBDash?.dashShown();
+    if (t.file) $$("#folderFiles figure").forEach((f) => { if (f.dataset.path === t.file) f.remove(); });
+    if (t.kind === "output" && !$("#folderModal").hidden) RMB.loadFolder?.();
     $$("#galGrid .gcard").forEach((c) => { if ((t.job_id && c.dataset.id === t.job_id) || (t.file && c.dataset.rel === t.file)) c.hidden = true; });
     RMB.galleryDirty?.();
     RMB.refreshHiddenCount();

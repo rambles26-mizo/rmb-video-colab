@@ -17,7 +17,10 @@
    | `GEMINI_API_KEY` | ปุ่ม ✨ ของ Gemini ทั้งหมด | ปุ่ม AI เป็นสีเทา แปลไทยใช้ Google Translate แทน ระบบอื่นทำงานปกติ |
    | `RMB_WEBHOOK_URL` | แจ้งเตือนงานเสร็จ / error / ลิงก์เปลี่ยน | ไม่มีการแจ้งเตือน |
    | `ELEVENLABS_API_KEY` | การ์ด 🎙️ ElevenLabs สร้างเสียงพากย์ส่งเข้า Audio 1 | การ์ดเป็นสีเทา (กรอกคีย์ในหน้าเว็บแทนได้) |
-   | `RMB_BROKER_URL` / `RMB_BROKER_TOKEN` / `RMB_BROKER_SECRET` | ไฟ AutoFlow: ตรวจการเชื่อมต่อ State Broker (Google Apps Script) ของ MIZO Flow | ไฟ AutoFlow เป็นสีเทา ระบบอื่นทำงานปกติ |
+   | `RMB_BROKER_URL` | (AutoFlow) URL Web App ของ State Broker | สวิตช์ AutoFlow ใช้ไม่ได้ โหมด Manual ปกติ |
+   | `RMB_BROKER_TOKEN` | (AutoFlow) `TOKEN_COLAB_VIDEO` ของ Broker | เหมือนข้างบน |
+   | `RMB_BROKER_SECRET` | (AutoFlow) `BROKER_SECRET` ค่าเดียวกับใน Apps Script ใช้ลงชื่อ HMAC ทุกคำขอ | ถ้า Broker ตั้ง secret ไว้ ทุกคำขอได้ `UNAUTHORIZED` |
+   | (3 ค่าข้างบนชุดเดียวกัน) | ไฟ AutoFlow บนแถบด้านบน: ตรวจการเชื่อมต่อ State Broker (Google Apps Script) ของ MIZO Flow | ไฟ AutoFlow เป็นสีเทา ระบบอื่นทำงานปกติ |
 
 3. กด **Open in Colab** → **Runtime → Change runtime type → L4 + High-RAM**
 4. รันตามลำดับ
@@ -35,6 +38,24 @@
 | 5 | เปิด ComfyUI API (`127.0.0.1:8188`) + RMB Studio (`:7860`) + ลิงก์ cloudflared (มีตัวเฝ้าเปิดใหม่อัตโนมัติ) |
 | 6 | คู่มือหน้าเว็บ |
 | 7 | ปิดทุกอย่างและซิงก์ Drive |
+
+## v2.9: Draft / Final Mode · @ Autocomplete · Take บน Drive
+- **แถบโหมดด้านบน Storyboard**: ⚙ ตามค่าที่ตั้ง (ค่าเริ่มต้น) / ⚡ Draft Mode (864×480 + Turbo + ไม่อัพสเกล + ล้าง VRAM หลังทุกช็อต) / 💎 Final Upscale (อัพสเกลเฉพาะช็อตที่ ✅ Approve ด้วย ✨ Upscale Approved)
+- **พิมพ์ `@` ในช่อง Prompt** เพื่อเลือกภาพจาก `refmods/` (มีรูปย่อ) แทรกเป็นชิปกลางประโยคได้หลายตัว ภาพถูกใส่ในช่อง Picture ให้เอง และแปลงเป็น `<Picture N>` ตอนส่งเข้า ComfyUI
+- **Take ของ Storyboard** บันทึกลง `WORK_DIR/story_takes/{ชื่องาน}.json` บน Drive ด้วยฟิลด์เดียวกับ `takes[]` ของ AutoFlow
+- **ไฟ Gemini** เปลี่ยนตามผลการเรียกจริง: เขียว = ใช้ได้, ส้ม = โควตาเต็ม/timeout, แดง = คีย์ผิด, เทา = ไม่มีคีย์
+
+## v2.8: Pro Storyboard · Upscale Image · ลบไฟล์ 2 สเตป · Gemini สำรองรุ่น
+
+- **Gemini**: อ่าน `GEMINI_API_KEY` + `GEMINI_MODEL` (หรือ `RMB_GEMINI_MODEL`) ถ้ารุ่นที่ตั้งใช้ไม่ได้ (404 / ไม่รองรับ) ลองรุ่นสำรองอัตโนมัติ `gemini-3.8-flash` → `gemini-3.6-flash` → `gemini-2.5-flash` → `gemini-3.5-flash-lite` (ตั้งเองได้ที่ `gemini.fallback_models` ใน registry) timeout 60 วิ ไม่ค้าง
+  - ✨ แปลงไทย → Prompt: ไม่มีคีย์หรือ Gemini ล้ม → แปลด้วย `deep-translator` อัตโนมัติ (สำรองอีกชั้นด้วย Google Translate โดยตรง) และแจ้งสาเหตุบนหน้าจอเสมอ
+  - ไฟ Gemini: เทา = ไม่มีคีย์ (ไม่ใช่ error), ส้ม = กำลังตรวจ, เขียว = ใช้ได้ (บอกรุ่นที่ใช้จริง), แดง = คีย์ผิด / ไม่มีสิทธิ์ / ไม่มีรุ่นที่ใช้ได้
+- **คีย์ลัด Prompt**: 2 บรรทัด + `▾ ทั้งหมด / ▴ ย่อเก็บ`, เรียงตาม usageCount / lastUsed, `＋ พรีเซต` (มีตั้งแต่ v2.5) เพิ่ม Camera Shake / Handheld Shake
+- **จุดสีหัวการ์ด**: เขียว = ใช้งานอยู่ (กะพริบช้าระหว่างเรนเดอร์), ม่วง = พร้อมแต่ยังไม่ได้ใส่, ส้ม = ไฟล์ไม่ครบ/ตั้งค่าขาด (ชี้เมาส์ดูเหตุผล)
+- **ลบไฟล์ 2 สเตป**: ปุ่ม 🗑 บนไฟล์ในหน้าต่าง 📁 โฟลเดอร์ (`outputs/`) และ ✕ บนภาพใน `refmods/` → กล่องยืนยันแสดงชื่อไฟล์ + คำเตือน → `🔥 ยืนยันลบถาวร` (`POST /api/history/delete`, `POST /api/delete_refmod` จำกัด path ให้อยู่ในโฟลเดอร์นั้น) การ์ดประวัติยังมี 2 ตัวเลือกเดิม (ซ่อนจากหน้าเว็บ / ลบถาวร)
+- **Upscale Image**: แท็บ ✨ เครื่องมือเสริม → `🖼 Upscale Image` หรือปุ่ม ✨ บนการ์ดภาพ ใช้ `workflows/upscale_image.json` (4x-UltraSharp ×4 / SeedVR2 ×2) บันทึก `{ชื่อภาพ}_UP-…png` ใน `outputs/`
+- **Pro Storyboard**: สถานะช็อต Empty / Draft / Approved, Take หลายรอบ (‹ › สลับ), ✅ Approve, 🔄 New Take, 🪄 AI Fix Shot (Gemini แก้ Prompt ตามคำสั่งไทย/อังกฤษ แล้วเรนเดอร์ Take ใหม่), ⚡ Render Missing, ✨ Upscale Approved, Timeline แบ่งฉาก S01/S02 พร้อมสลับ 🔗 ต่อเฟรม / ✂ ตัดคัตใหม่, ▶ Play All, 🎬 รวมเป็น 1 MP4 (`POST /api/story/concat` → `outputs/story/`)
+- **RAM / VRAM** สดข้างยอด CU + 🧹 เคลียร์ VRAM (เรียก `/free` ของ ComfyUI)
 
 ## หน้าเว็บ v2.7: แท็บงาน · 6 โหมดเริ่มต้น · Pipeline · AutoFlow
 
@@ -246,6 +267,21 @@ RMB_Video_Source/
 
 ไม่อยากแก้ไฟล์ใน repo ก็สร้าง `WORK_DIR/models_registry.local.yaml` บน Drive ด้วยโครงสร้างเดียวกัน ระบบจะรวมทับให้เอง
 
+## AutoFlow Background Worker (RMB AutoFlow เฟส 4)
+
+ปุ่ม **AutoFlow** บนแถบบนของ Studio เปิด/ปิด worker ที่รับงานจาก State Broker ([docs/autoflow](docs/autoflow/README.md)) อยู่ใน process เดียวกับ Studio
+ค่าเริ่มต้นปิด เปิดตั้งแต่เริ่มได้ด้วย `AUTOFLOW = True` ในขั้นที่ 5 (ต้องมี Secrets `RMB_BROKER_*` และ Drive มี `MyDrive/RMB_AutoFlow/`)
+
+- **รับงาน 2 แบบ**: `render_drafts` ตัวร่าง 6 วินาที 864x480 / 480x864 ด้วย MiniMax H3 Ref2VA ยาว `render_frames` (กริด 17k+5 ที่ 24fps) และ `upscale` (Upscale Only หลังผ่าน Gate 3)
+- **คุยกับ Broker ทาง HTTPS เท่านั้น** (`claim`, `heartbeat`, `transition`, `job_done`) ลงชื่อ `RMB_BROKER_SECRET` และส่ง idempotency key ทุกคำขอ Broker ล่มเมื่อไรจะเขียนไฟล์เหตุการณ์ชื่อไม่ซ้ำลง `/RMB_AutoFlow/_System/events/` แทน ส่วน `drive.mount` ใช้เฉพาะไฟล์สื่อ (เขียน `.part` แล้วเปลี่ยนชื่อ)
+- **Prompt** = `look_bible.style_lock_en` + คำบรรยายฉาก (หรือ `prompt_override`) + `Camera: {camera_movement}.`
+  - `VOCAL` / `DIALOGUE`: ต่อ Vocal Stem เป็น `<Audio 1>` และใส่เนื้อร้อง/บทพูดในเครื่องหมายคำพูด โหมดเสียง `fully_copy` (ค่าเริ่มต้น ยึดแทร็กเสียงด้วย `MiniMaxH3AddGuide` ที่เฟรม 0) หรือ `reference`
+  - `B-ROLL`: ไม่ส่งเสียงอ้างอิง
+- **Frame Bridging**: เฉพาะช็อต `continuous` (ติดกันไม่เกิน 4 ช็อต, `cut` / `match_cut` ไม่เชื่อม) เลือกเฟรมคมที่สุด (Laplacian variance) จาก 5 เฟรมท้ายของช็อตก่อน ต่อเข้า `MiniMaxH3AddGuide` และเข้า `ref_images` ด้วยถ้า prompt อ้างถึงช็อตก่อน
+- **ล้าง VRAM ทุกช็อต** (`/free`) ทั้งสำเร็จและล้ม ไม่ล้างไม่ส่งผลให้ Broker, heartbeat ต่ออายุ lease ทุก 60 วินาที, ข้ามช็อตที่ `content_hash` ตรงกับผลเดิม, ส่ง `load_s` (model load), `render_s` และอัตรา CU ให้ Broker บันทึกลง `manifest.json`
+- **งาน Manual ได้ GPU ก่อนเสมอ**: worker รอระหว่างช็อตเมื่อมีงานในคิว Manual (ใช้ GPU lock ร่วมกัน)
+- **Auto-Unassign**: คิวว่างเกิน 10 นาที (`RMB_AUTOFLOW_IDLE_MIN`) และทุกโปรเจกต์รอคนอนุมัติที่ Gate → แจ้ง Broker → notebook flush Drive แล้วเรียก `google.colab.runtime.unassign()` (ปิดได้ใน `AUTOFLOW_AUTO_UNASSIGN`)
+
 ## Post-Upscale และอัพสเกล 2 ต่อ (SeedVR2 → FlashVSR 1.1 → 2K)
 
 | ตัวเลือก | ทำอะไร | ไฟล์/โหนด |
@@ -255,6 +291,10 @@ RMB_Video_Source/
 | RelayVSR ×2 | LightX2V เทรนมาต่อจาก H3 เร็ว | `upscale_relayvsr_x2` (โหนดในตัว `RelayVSRConditioning` + `VSRDecode`) |
 | FlashVSR 1.1 (×2) | คมชัดเร็ว | `upscale_flashvsr11` + custom node [1038lab/ComfyUI-FlashVSR](https://github.com/1038lab/ComfyUI-FlashVSR) |
 | SeedVR2 → FlashVSR 1.1 | 864×480 → SeedVR2 ×2 (1728×960) → FlashVSR ×1.5 → **2592×1440 (2K)** | ติ๊กทั้ง `upscale_seedvr2` และ `upscale_flashvsr11` |
+| Smart | เลือกตามชนิดช็อต: VOCAL/DIALOGUE → SeedVR2, B-ROLL → FlashVSR 1.1 (Manual ใช้ค่า `default`) | ตั้งใน `upscalers.smart` |
+
+- **ตั้งค่าใน `config/models_registry.yaml` (ใช้ทั้ง Manual และ AutoFlow)**: SeedVR2 `temporal_overlap: 3` (2–4), `frames_per_chunk: auto` หรือเลข 4n+1, `color_correction_method: lab` · FlashVSR 1.1 ใช้โหนด `AILab_FlashVSR_Advanced` เปิด `sageattention` + tiling (384/32) + `vae_tiling` สำหรับ L4 ถ้า ComfyUI ไม่มีโหนดนี้ใช้ `AILab_FlashVSR` เดิมแทนอัตโนมัติ
+- AutoFlow บันทึกไฟล์กลางที่ CRF 12 และตั้งชื่อด้วยขนาดจริงจาก ffprobe เช่น `S04_a2_864x480_UP-1080p_FlashVSR1.1.mp4`
 
 - อัพสเกลทำหลังเจนครบทุกช็อต ทีละรอบ และ **ล้าง VRAM ก่อนทุกรอบ**: H3 → free → SeedVR2 ทุกช็อต → free → FlashVSR ทุกช็อต (FlashVSR ตั้ง `unload_model` ไว้ด้วย)
 - ช็อตไหนอัพสเกลรอบใดไม่ผ่าน ใช้ไฟล์จากรอบก่อนหน้าแทน ไม่ทำให้งานล้ม ถ้าผลอัพสเกลไม่ครบทุกช็อต ไฟล์ `_FULL` จะต่อจากต้นฉบับ (ขนาดภาพเท่ากัน)
@@ -380,5 +420,6 @@ python tests/test_server.py                                      # Studio server
 python tests/test_cpp3d.py                                       # C++ 3D Scene (คลังจำลอง + g++ + ffmpeg จริง)
 python tests/test_naming.py                                      # ชื่อไฟล์ผลลัพธ์ (ffprobe + tag อัพสเกล)
 python tests/test_cu_ledger.py                                   # บัญชี CU กลาง (หักยอด, ล็อก, หลายโปรเจกต์)
+python tests/test_autoflow_worker.py                             # AutoFlow worker กับ Broker + ComfyUI จำลอง
 python tests/test_autoflow.py                                    # ไฟ AutoFlow (Broker จำลอง: ok / 302 / error / timeout)
 ```
