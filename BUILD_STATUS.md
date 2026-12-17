@@ -1,6 +1,6 @@
 # BUILD_STATUS
 
-**สถานะ: 🟡 IN_REVIEW · Studio v2.17.0 = Automate Flow PR C: แท็บ ▶ Automate Flow ใน ✨ เครื่องมือเสริม (`studio/static/pipeline.js`): เลือก manifest, สลับ `local_auto`/`cross_colab`, สวิตช์ `auto_approve`, ▶ Run Full Pipeline, แถบความคืบหน้ารายช็อต + ✅/🔄 อนุมัติรายช็อต (branch `claude/project-thread-hojtsf` · คง id เดิมทั้งหมด · ไม่แตะ Broker / worker / jobs / Manual) · PR A (#19), PR B (#20) merge แล้ว · PR D ตามมา · Broker v1.4.0 · ยังไม่ได้ทดสอบบน Colab L4 จริง**
+**สถานะ: 🟡 IN_REVIEW · Automate Flow PR D = `studio/pipeline_webhook.py` แจ้งสถานะ pipeline ไป n8n / LINE OA (เฉพาะ `cross_colab` + `webhooks.enabled`, non-blocking + timeout 10 วิ + retry 2 ครั้ง, ล้ม = log เตือนแล้วทำต่อ) (branch `claude/project-thread-hojtsf` · ไม่แตะ Broker / worker / jobs / Manual) · PR A (#19), B (#20), C (#21, Studio v2.17.0) merge แล้ว · Broker v1.4.0 · ยังไม่ได้ทดสอบบน Colab L4 จริง**
 
 งาน: RMB AutoFlow ระบบผลิตวิดีโอ AI 2–5 นาทีอัตโนมัติ คู่ขนานกับโหมด Manual เดิม · เฟส 1 = Schema ไฟล์กลาง + State Broker + Claude Desktop · เฟส 2 = สคริปต์ฝั่ง Intel NUC · เฟส 3 = n8n workflows 3 ตัว + Skill `rmb-autoflow-director`
 
@@ -43,9 +43,29 @@ Branch: `feat/rmb-autoflow` · merge `main` (Studio v2.5 Live Log/ลบกา�
 | 32 | **Unified Shell เฟส 3b · ลิงก์ Colab ผ่าน Drive (Studio v2.16.0)**: สตูดิโอภายนอก (เช่น 🎵 Music) อ่านไฟล์แจ้งลิงก์ `/RMB_AutoFlow/_System/studios/<id>.json` `{id, url, state, updated_at, ttl_s}` ที่ Colab ของสตูดิโอนั้นเขียนเอง → ลิงก์ขึ้นเองในเมนูซ้าย/การ์ด Home พร้อมไฟ 🟢 เปิดอยู่ / 🟡 เงียบ (เกิน TTL) / ⚪ ปิด · ลำดับ `url_env` (Secret) > ไฟล์แจ้งลิงก์ที่ยังสด > `url` · หน้าเว็บโหลดสถานะใหม่ทุก 60 วิ | `studio/studios.py` (`read_beacons`, `validate`/`load`), `studio/static/shell.js`, `style.css`, `config/studios.yaml` (ฟิลด์ `beacon`), `studio/server.py` (UI_VERSION), `README.md`, `tests/test_studios.py`, `tests/test_server.py` | 🟡 IN_REVIEW (PR) |
 | 33 | **Automate Flow PR A · `job_manifest.json` (ไฟล์ใหม่)**: schema 1.0 (mode `local_auto` / `cross_colab`, options, assets `refmods/from_image/` / `from_music/`, shots, webhooks, output, checkpoints) + ตรวจ + บันทึก atomic ใต้ไฟล์ล็อก + สถานะรายช็อต + Resume | `studio/pipeline_manifest.py`, `tests/test_pipeline_manifest.py` | ✅ เสร็จ (PR #19) |
 | 34 | **Automate Flow PR B · ตัวคุมลำดับ + `/api/pipeline/*`**: Import Ref → Render Draft (1 ช็อต/งาน, Draft Mode) → อนุมัติ (`auto_approve`) → Batch Upscale → Concat MP4 (+ ผสมเพลง) ผ่าน API เดิมทาง HTTP, Resume / ลองใหม่เฉพาะช็อตที่ล้ม / ยกเลิก | `studio/pipeline_runner.py`, `studio/server.py` (`/api/pipeline/*`), `tests/test_pipeline_runner.py` | ✅ เสร็จ (PR #20) |
-| 35 | **Automate Flow PR C · หน้าเว็บ (Studio v2.17.0)**: แท็บ ▶ Automate Flow ใน ✨ เครื่องมือเสริม: รายการ pipeline บน Drive, เลือกไฟล์ manifest, สลับโหมด, `auto_approve`, ▶ Run Full Pipeline, แถบความคืบหน้ารายช็อต, ✅/🔄 รายช็อต + อนุมัติทั้งหมด, ⏹ หยุด, เปิด Final MP4 | `studio/static/pipeline.js`, `index.html`, `tabs.js`, `style.css`, `server.py` (`/options`), `tests/test_pipeline_ui.py` + `pipeline_ui.spec.js` | 🟡 รอรีวิว |
+| 35 | **Automate Flow PR C · หน้าเว็บ (Studio v2.17.0)**: แท็บ ▶ Automate Flow ใน ✨ เครื่องมือเสริม: รายการ pipeline บน Drive, เลือกไฟล์ manifest, สลับโหมด, `auto_approve`, ▶ Run Full Pipeline, แถบความคืบหน้ารายช็อต, ✅/🔄 รายช็อต + อนุมัติทั้งหมด, ⏹ หยุด, เปิด Final MP4 | `studio/static/pipeline.js`, `index.html`, `tabs.js`, `style.css`, `server.py` (`/options`), `tests/test_pipeline_ui.py` + `pipeline_ui.spec.js` | ✅ เสร็จ (PR #21) |
+| 36 | **Automate Flow PR D · webhook n8n / LINE OA**: `on_event` → JSON ไป `on_step_done` / `on_pipeline_done` / `on_error` เฉพาะ cross_colab, non-blocking (คิวเดียวเรียงลำดับ), timeout + retry 2 ครั้ง, idempotency key, HMAC ไม่บังคับ, ล้ม = log เตือน ไม่หยุด pipeline | `studio/pipeline_webhook.py`, `studio/server.py` (ผูก webhook), `tests/test_pipeline_webhook.py` | 🟡 รอรีวิว |
 
-## Automate Flow · PR C (รอบนี้ · Studio v2.17.0 · หน้าเว็บ ▶ Automate Flow)
+## Automate Flow · PR D (รอบนี้ · `pipeline_webhook.py` · แจ้ง n8n / LINE OA)
+`server._pipelines()` ผูก `PipelineWebhook.on_event` เข้ากับ PipelineRunner ให้เอง (ยังลง 📜 Live Log เหมือนเดิม)
+
+| ส่วน | ทำอย่างไร |
+|---|---|
+| ยิงเมื่อไร | เฉพาะ `mode: cross_colab` + `webhooks.enabled: true` · `local_auto` ไม่ยิงเลย · URL เป็น null = ข้ามเหตุการณ์นั้น |
+| เส้นทาง | `step_done` (import_refs, ตัวร่างรายช็อต, upscale, concat) + `awaiting_approval` → `on_step_done` · `pipeline_done` → `on_pipeline_done` · `error` (ตัวร่าง/อัปสเกลล้ม, ไฟล์ขาด, ยกเลิก) → `on_error` |
+| JSON | `event`, `event_id`, `sent_at`, `pipeline_id`, `title`, `mode`, `status`, `auto_approve`, `step`, `progress` (+ `shot_id`, `draft_path`, `final_path`, `error`, `failed`, `shots` ตามเหตุการณ์) · ไม่ส่ง prompt |
+| ส่วนหัว | `headers` ใน manifest (ยกเว้น Host / Content-* / X-RMB-*) + `X-RMB-Event` + `X-RMB-Idempotency-Key` = `event_id` (เดิมทุกครั้งที่ลองซ้ำ ให้ n8n กันส่ง LINE ซ้ำ) · ตั้ง env `RMB_PIPELINE_WEBHOOK_SECRET` → `X-RMB-Timestamp` + `X-RMB-Signature` = hex HMAC-SHA256(secret, ts + "." + body) แบบเดียวกับ `verifyNuc()` |
+| non-blocking | `on_event` ใส่คิวแล้วคืนทันที · task เดียวส่งเรียงตามลำดับเหตุการณ์ · คิวเต็ม 500 = ทิ้ง + เตือน |
+| timeout / retry | ครั้งละ 10 วิ · ลองซ้ำ 2 ครั้ง (หน่วง 1 → 2 วิ) เมื่อเครือข่ายล่ม / timeout / 408 / 425 / 429 / 5xx · 4xx อื่นไม่ลองซ้ำ |
+| ล้มเหลว | log เตือน + 📜 Live Log "⚠️ webhook … ส่งไม่สำเร็จ … pipeline ทำงานต่อ" · ไม่ raise ไม่หยุด pipeline |
+
+- ไฟล์ใหม่ 1 ไฟล์ + `server.py` ผูก/ปิดตอน cleanup · ไม่แตะ `autoflow_broker.py` / `autoflow_worker.py` / `jobs.py` / `notify.py` / หน้าเว็บ / notebook / โหมด Manual
+- ถอดกลับ: ลบ 3 บรรทัดที่สร้าง `PipelineWebhook` ใน `_pipelines()` (pipeline ยังทำงาน แค่ไม่แจ้ง n8n)
+
+### ผลทดสอบรอบนี้
+`test_pipeline_webhook` 25 checks (n8n จำลอง): local_auto / enabled false ไม่ยิง, เส้นทาง 4 ชนิดเรียงลำดับถูก, JSON + headers + ไม่ส่ง prompt, on_event คืนทันที (< 20 ms) แม้ n8n ช้า, 500→503→200 สำเร็จด้วย idempotency key เดิม, 429 ลองซ้ำ, 400 ไม่ลองซ้ำ, 5xx × 3 / timeout × 3 / ต่อไม่ได้ = log เตือนไม่ raise, HMAC ตรงกับแบบ n8n, รวมกับ PipelineRunner: n8n ล่มทุกขั้น pipeline ยังจบ done + on_pipeline_done ได้ final_path, server ผูกให้เอง · `test_pipeline_runner` 59 · `test_pipeline_ui` 31 · `test_server` 221 · `test_pipeline_manifest` 130 · ยังไม่ได้ทดสอบบน Colab L4 / n8n จริง
+
+## Automate Flow · PR C (PR #21 · Studio v2.17.0 · หน้าเว็บ ▶ Automate Flow)
 แท็บย่อยที่ 3 ใน ✨ เครื่องมือเสริม (`#toolsSeg` ปุ่ม `data-sub="pf"`) คุยกับ `/api/pipeline/*` เท่านั้น
 
 | ส่วน | ทำอย่างไร |

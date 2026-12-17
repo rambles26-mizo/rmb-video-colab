@@ -479,4 +479,5 @@ python tests/test_studios.py                                     # Studio Regist
 python tests/test_pipeline_manifest.py                           # Automate Flow: job_manifest.json (schema + Checkpoint + ล็อก)
 python tests/test_pipeline_runner.py                             # Automate Flow: ตัวคุมลำดับ + /api/pipeline/* (mock worker + Studio จริง)
 python tests/test_pipeline_ui.py                                 # Automate Flow: หน้าเว็บ ▶ Automate Flow (Playwright · ไม่มี node/playwright = SKIP)
+python tests/test_pipeline_webhook.py                            # Automate Flow: แจ้ง n8n / LINE OA (non-blocking, timeout, retry 2)
 ```
