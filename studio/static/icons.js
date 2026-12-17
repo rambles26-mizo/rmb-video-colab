@@ -54,6 +54,7 @@
     eye: P("M2.6 12S6 5.6 12 5.6 21.4 12 21.4 12 18 18.4 12 18.4 2.6 12 2.6 12z") + C(12, 12, 3),
     house: P("M3.5 11.2L12 4l8.5 7.2") + P("M6 9.6V19a1 1 0 0 0 1 1h3.4v-5h3.2v5H17a1 1 0 0 0 1-1V9.6"),
     mic: R(9, 3, 6, 11.5, 3) + P("M5.6 11.2a6.4 6.4 0 0 0 12.8 0M12 17.6V21"),
+    bubble: P("M4.5 5.5h15a1.5 1.5 0 0 1 1.5 1.5v8.5a1.5 1.5 0 0 1-1.5 1.5H10l-4.5 3.5V17h-1A1.5 1.5 0 0 1 3 15.5V7a1.5 1.5 0 0 1 1.5-1.5z") + P("M7.5 10h9M7.5 13h5.5"),
     cloud: P("M7.2 18.5a4.4 4.4 0 0 1-.5-8.8 5.9 5.9 0 0 1 11.4 1.5 3.7 3.7 0 0 1-.5 7.3z"),
     keyboard: R(2.6, 6, 18.8, 12, 2.4) + P("M6.5 10h.01M10 10h.01M14 10h.01M17.5 10h.01M7.5 14h9"),
     grid: R(4, 4, 7, 7, 1.8) + R(13, 4, 7, 7, 1.8) + R(4, 13, 7, 7, 1.8) + R(13, 13, 7, 7, 1.8),
@@ -83,7 +84,7 @@
     "＋": "plus", "⚙": "gear", "⟳": "refresh", "🔄": "refresh", "↻": "refresh", "↺": "refresh", "♻": "cycle", "🧹": "broom",
     "🚀": "send", "📜": "doc", "📄": "doc", "📝": "doc", "🧍": "person", "👤": "person", "💎": "diamond", "⬇": "download", "⤓": "download",
     "⬆": "upload", "🔥": "flame", "📋": "copy", "🎵": "music", "🔗": "link", "📊": "chart", "✂": "scissors", "⏱": "timer",
-    "⏭": "forward", "🔒": "lock", "🔓": "unlock", "📸": "camera", "👁": "eye", "🙈": "eyeoff", "🏠": "house", "🎙": "mic",
+    "⏭": "forward", "🔒": "lock", "🔓": "unlock", "📸": "camera", "👁": "eye", "🙈": "eyeoff", "🏠": "house", "🎙": "mic", "💬": "bubble",
     "☁": "cloud", "⌨": "keyboard", "🧩": "grid", "🤖": "cpu", "🎲": "dice", "🎨": "palette", "🌙": "moon", "☀": "sun",
     "🌐": "globe", "✎": "pencil", "✏": "pencil", "🖌": "pencil", "🧭": "compass", "🔊": "speaker", "⭐": "star", "★": "star",
     "⛶": "expand", "🩺": "stethoscope", "📦": "box", "⛔": "stopcircle", "☰": "list", "⇤": "sidebar", "⇥": "sidebar",
@@ -93,7 +94,7 @@
   const svg = (name) => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${I[name]}</svg>`;
   // ที่ที่แปลง: ข้อความของปุ่ม/ลิงก์ปุ่ม หัวการ์ด/หัวข้อย่อย เมนู ป้าย สถานะ ตัวเลือกแบบปุ่ม · ไม่แตะช่องพิมพ์ log code option
   const SCOPE = "button, .btnlike, label.upl, .card-h, .sub-h, summary, .sn-item, .sn-btn, .hm-ico, .viewtabs, .pill, .loglink, .freegb, .cu-badge, "
-    + ".badge, .gbadge, .drop, #brandSub, .gstat, .tiny, .small, .hint, .note, h2, h3, h4, .psteps, .pinfo, .guard, .rstatus, .stage-empty, .cmp-box .card-h, .toast, .empty, .inhint, .tm, .kv2 span, .lbl, .check";
+    + ".badge, .gbadge, .drop, #brandSub, .gstat, .tiny, .small, .hint, .note, h2, h3, h4, .psteps, .pinfo, .guard, .rstatus, .stage-empty, .cmp-box .card-h, .toast, .empty, .inhint, .tm, .kv2 span, .lbl, .check, .mtl-lbl";
   const SKIP = "textarea, input, select, option, pre, code, script, style, svg, .log, #liveLog, [contenteditable], .no-ico";
 
   function convertText(node) {

@@ -48,7 +48,7 @@ STATIC = os.path.join(HERE, "static")
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".webp")
 VIDEO_EXT = (".mp4", ".mov", ".webm", ".mkv")
 AUDIO_EXT = (".wav", ".mp3", ".flac", ".m4a", ".ogg", ".aac")
-UI_VERSION = "2.14.0"
+UI_VERSION = "2.15.0"
 DEFAULT_WORK_DIR = "/content/drive/MyDrive/ComfyUI/RMB_Video_Source"
 
 
@@ -1249,10 +1249,42 @@ UPLOAD_SUB = "uploads"
 STORY_SUB = "story"
 
 
+def concat_trims(raw, durations: list[float | None]) -> list[tuple[float, float] | None]:
+    """v2.15 Mini-Timeline: Trim In/Out ต่อคลิป (ไม่บังคับ) [[in, out] | {"in", "out"} | null, ...] คู่กับ files
+    คืน (in, out) วินาทีที่ตัดให้อยู่ในความยาวคลิปแล้ว หรือ None = ใช้ทั้งคลิป (ผลเหมือนเดิม)
+    ช่วงที่เหลือสั้นกว่า 0.2 วิ หรือค่าไม่ใช่ตัวเลข → ValueError"""
+    out: list[tuple[float, float] | None] = []
+    raw = raw if isinstance(raw, list) else []
+    for i, dur in enumerate(durations):
+        t = raw[i] if i < len(raw) else None
+        if isinstance(t, dict):
+            t = [t.get("in"), t.get("out")]
+        if not t:
+            out.append(None)
+            continue
+        if not isinstance(t, (list, tuple)) or len(t) != 2:
+            raise ValueError(f"trim ช็อตที่ {i + 1} ต้องเป็น [in, out]")
+        try:
+            a = max(0.0, float(t[0] or 0))
+            b = float(t[1]) if t[1] not in (None, "") else (dur or 0.0)
+        except (TypeError, ValueError):
+            raise ValueError(f"trim ช็อตที่ {i + 1} ต้องเป็นตัวเลข (วินาที)") from None
+        if dur:
+            b = min(b, dur)
+        if b - a < 0.2:
+            raise ValueError(f"ช็อตที่ {i + 1}: ช่วง Trim สั้นเกินไป (In {a:.2f} · Out {b:.2f})")
+        if a <= 0.001 and (not dur or b >= dur - 0.001):
+            out.append(None)           # ครบทั้งคลิป = ไม่ตัด
+            continue
+        out.append((round(a, 3), round(b, 3)))
+    return out
+
+
 @routes.post("/api/story/concat")
 async def api_story_concat(request):
-    """🎬 รวมทุกช็อตของสตอรี่บอร์ดเป็น 1 MP4 {"files": ["a.mp4", ...], "name": "..."}
+    """🎬 รวมทุกช็อตของสตอรี่บอร์ดเป็น 1 MP4 {"files": ["a.mp4", ...], "name": "...", "trims": [[in, out] | null, ...]}
     ปรับทุกคลิปเป็นขนาด/fps ของคลิปแรก (ครอปไม่บิดสัดส่วน) และเติมเสียงเงียบให้คลิปที่ไม่มีเสียง แล้วต่อด้วย ffmpeg
+    trims (ไม่บังคับ, v2.15 Mini-Timeline) ตัดหัว/ท้ายคลิปก่อนต่อ · ไม่ส่ง = ผลเหมือนเดิมทุกอย่าง
     เขียนลงดิสก์ Colab ก่อนแล้วค่อยย้ายเข้า outputs/story/ บน Drive"""
     import tempfile
     import shutil
@@ -1281,16 +1313,26 @@ async def api_story_concat(request):
                             "-of", "csv=p=0", p], capture_output=True, text=True, timeout=30)
         return bool(r.stdout.strip())
     audio = [await asyncio.to_thread(has_audio, p) for p in paths]
+    trims: list = [None] * len(paths)
+    if b.get("trims"):
+        try:
+            trims = concat_trims(b["trims"], [await asyncio.to_thread(_media_duration, p) for p in paths])
+        except ValueError as e:
+            return J({"error": str(e)}, 400)
     args, filt = ["ffmpeg", "-y", "-loglevel", "error"], []
     for p in paths:
         args += ["-i", p]
     n = len(paths)
     for i, p in enumerate(paths):
-        filt.append(f"[{i}:v]scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},setsar=1,fps={fps},format=yuv420p[v{i}]")
+        tr = trims[i]
+        vt = f"trim=start={tr[0]}:end={tr[1]},setpts=PTS-STARTPTS," if tr else ""
+        at = f"atrim=start={tr[0]}:end={tr[1]},asetpts=PTS-STARTPTS," if tr else ""
+        filt.append(f"[{i}:v]{vt}scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},setsar=1,fps={fps},format=yuv420p[v{i}]")
         if audio[i]:
-            filt.append(f"[{i}:a]aresample=48000,aformat=channel_layouts=stereo[a{i}]")
+            filt.append(f"[{i}:a]{at}aresample=48000,aformat=channel_layouts=stereo[a{i}]")
         else:
-            filt.append(f"anullsrc=r=48000:cl=stereo,atrim=0:{_media_duration(p) or 5}[a{i}]")
+            silent = round(tr[1] - tr[0], 3) if tr else (_media_duration(p) or 5)
+            filt.append(f"anullsrc=r=48000:cl=stereo,atrim=0:{silent}[a{i}]")
     filt.append("".join(f"[v{i}][a{i}]" for i in range(n)) + f"concat=n={n}:v=1:a=1[v][a]")
     name = re.sub(r"[^\w\-]+", "_", str(b.get("name") or "story")).strip("_") or "story"
     stamp = time.strftime("%Y%m%d_%H%M%S")
@@ -1312,8 +1354,10 @@ async def api_story_concat(request):
         if os.path.exists(part):
             os.remove(part)
     rel = os.path.relpath(dst, ctx.output_dir).replace(os.sep, "/")
-    ctx.slog.add(f"🎬 รวม {n} ช็อตเป็น outputs/{rel}")
-    return J({"ok": True, "file": rel, "size": [w, h], "shots": n, "seconds": _media_duration(dst)})
+    cut = sum(1 for t in trims if t)
+    ctx.slog.add(f"🎬 รวม {n} ช็อตเป็น outputs/{rel}" + (f" (Trim {cut} ช็อต)" if cut else ""))
+    return J({"ok": True, "file": rel, "size": [w, h], "shots": n, "seconds": _media_duration(dst),
+              "trims": [list(t) if t else None for t in trims]})
 
 
 @routes.get("/api/story/takes")

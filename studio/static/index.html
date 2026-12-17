@@ -617,6 +617,26 @@
         <div class="tl-strip" id="spTimeline"></div>
         <div class="tiny muted">คลิก 🔗 / ✂ ระหว่างช็อตเพื่อสลับ ต่อเฟรม ↔ ตัดคัตใหม่ (ฉากใหม่) · คลิกคลิป = ดูคลิปด้านล่าง (ช็อตที่ยังไม่เรนเดอร์ = ไปที่การ์ดช็อต)</div>
       </div>
+      <section class="card st-panel mtl" id="mtl" data-st="timeline new">
+        <div class="card-h"><span class="dot"></span>🎞 Mini-Timeline <small class="muted mono" id="mtlSum"></small><span class="sp"></span>
+          <small class="tiny muted">ลากคลิปเพื่อเรียงลำดับ · คลิกคลิปเพื่อ Trim</small></div>
+        <div class="mtl-lanes" id="mtlLanes"></div>
+        <div class="mtl-trim" id="mtlTrim" hidden>
+          <div class="row wrap gap"><b class="small">✂ Trim In / Out</b><small class="muted mono" id="mtlTrimFor"></small><span class="sp"></span>
+            <button class="sm" id="mtlLeft" title="ย้ายคลิปนี้ไปซ้าย (ช็อตก่อนหน้า)">‹ ย้าย</button><button class="sm" id="mtlRight" title="ย้ายคลิปนี้ไปขวา">ย้าย ›</button></div>
+          <div class="mtl-bar" id="mtlBar"><i></i></div>
+          <div class="row wrap gap">
+            <label class="small">In <input id="mtlIn" type="number" min="0" step="0.1" class="w80"></label>
+            <button class="sm" id="mtlSetIn" title="ตั้ง In = ตำแหน่งที่เล่นอยู่ในช่องดูคลิปด้านล่าง">[ ตั้ง In</button>
+            <label class="small">Out <input id="mtlOut" type="number" min="0" step="0.1" class="w80"></label>
+            <button class="sm" id="mtlSetOut" title="ตั้ง Out = ตำแหน่งที่เล่นอยู่ในช่องดูคลิปด้านล่าง">ตั้ง Out ]</button>
+            <small class="muted mono" id="mtlKeep"></small><span class="sp"></span>
+            <button class="sm" id="mtlPlayCut" title="เล่นเฉพาะช่วงที่เลือกในช่องดูคลิป">▶ เล่นช่วงนี้</button>
+            <button class="sm" id="mtlReset" title="ใช้ทั้งคลิป">↺ ล้าง Trim</button>
+          </div>
+          <div class="tiny muted">Trim เก็บไว้กับ Take นี้ และใช้ตอน 🎬 รวมเป็น 1 MP4 (ไฟล์ต้นฉบับไม่ถูกแก้) · เสียงในไฟล์รวมมาจากเสียงของแต่ละคลิป · แทร็ก Voice / BGM / Subtitle แสดงสิ่งที่ Prompt อ้างถึง (อ่านอย่างเดียว)</div>
+        </div>
+      </section>
       <section class="card st-panel st-prev" id="stTlPrev" data-st="timeline new">
         <div class="card-h"><span class="dot"></span>▶ ดูคลิป <small class="muted mono" id="stPrevCap">คลิกคลิปใน Timeline เพื่อดูที่นี่</small><span class="sp"></span>
           <button class="sm" id="stPrevOpen" disabled title="ไปที่การ์ดช็อตนี้ในแท็บ Storyboard &amp; VDO">🎞 เปิดการ์ดช็อต</button></div>
@@ -931,6 +951,7 @@
 <script src="static/storytabs.js"></script>
 <script src="static/shoteditor.js"></script>
 <script src="static/charsheet.js"></script>
+<script src="static/minitimeline.js"></script>
 <script src="static/mention.js"></script>
 <script src="static/shell.js"></script>
 <script src="static/compare.js"></script>

@@ -261,6 +261,9 @@ async def main():
                                        'id="queueBtn"', 'id="spMissing"', 'id="spMerge"', 'id="sbRenderHome"', 'id="sbChipsHome"'))
                and html.count('data-k="') >= 6,
                "index.html: แท็บย่อย Drama (บท / ตัวละคร / ฉาก / Storyboard & VDO / Timeline / ทั้งหมด) และ id การ์ดเดิมครบ")
+            ok(all(k in html for k in ("static/minitimeline.js", 'id="mtl"', 'id="mtlLanes"', 'id="mtlTrim"', 'id="mtlIn"', 'id="mtlOut"',
+                                       'id="spMerge"', 'id="spTimeline"')),
+               "index.html: Mini-Timeline (4 แทร็ก + Trim In/Out) และปุ่มรวม MP4 เดิมครบ")
             ok(all(k in html for k in ("static/charsheet.js", 'id="chsModal"', 'id="chsViews"', 'id="chsGen"', 'id="chsDesc"')),
                "index.html: Character Sheet (โปรไฟล์ + 4 มุม)")
             ok(all(k in html for k in ("static/shoteditor.js", 'id="seViewSeg"', 'id="camModal"', 'id="camQ"', 'id="camList"',
@@ -936,6 +939,34 @@ async def main():
                f"รวมสตอรี่บอร์ดเป็น 1 MP4 ใน outputs/story/ ({cj.get('error') or cj.get('file')})")
             ok(abs((cj.get("seconds") or 0) - (server._media_duration(os.path.join(out, src_rel)) + 1)) < 0.5,
                f"ความยาวไฟล์รวม = ผลรวมทุกช็อต ({cj.get('seconds')})")
+            # ---------------- v2.15 Mini-Timeline: Trim In/Out (ไม่บังคับ)
+            subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=320x180:rate=24",
+                            "-f", "lavfi", "-i", "sine=frequency=500", "-t", "3", "-pix_fmt", "yuv420p", "-c:a", "aac",
+                            "-shortest", os.path.join(out, "sb_c.mp4")], check=True)
+            dc, db = server._media_duration(os.path.join(out, "sb_c.mp4")), server._media_duration(os.path.join(out, "sb_b.mp4"))
+            async with s.post(f"{base}/api/story/concat", json={"files": ["sb_c.mp4", "sb_b.mp4"], "name": "trim0"}) as r:
+                c0 = await r.json()
+            async with s.post(f"{base}/api/story/concat", json={"files": ["sb_c.mp4", "sb_b.mp4"], "name": "trim0n",
+                                                                "trims": [None, [0, None]]}) as r:
+                c0n = await r.json()
+            ok(c0n.get("trims") == [None, None] and abs(c0n["seconds"] - c0["seconds"]) < 0.05
+               and abs(c0["seconds"] - (dc + db)) < 0.5,
+               f"concat ไม่มี trim / trim เต็มคลิป = ผลเดิม ({c0.get('seconds')} = {c0n.get('seconds')})")
+            async with s.post(f"{base}/api/story/concat", json={"files": ["sb_c.mp4", "sb_b.mp4"], "name": "trim1",
+                                                                "trims": [[0.5, 2.5], {"in": 0.2}]}) as r:
+                c1 = await r.json()
+            ok(r.status == 200 and c1["trims"] == [[0.5, 2.5], [0.2, round(db, 3)]],
+               f"concat รับ trim In/Out ต่อคลิป ({c1.get('trims')})")
+            ok(abs(c1["seconds"] - (2.0 + db - 0.2)) < 0.25, f"ความยาวไฟล์รวมหลัง Trim = ผลรวมช่วงที่เลือก ({c1.get('seconds')} ≈ {2.0 + db - 0.2:.2f})")
+            pr = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type", "-of", "csv=p=0",
+                                 os.path.join(out, c1["file"])], capture_output=True, text=True)
+            ok(sorted(pr.stdout.split()) == ["audio", "video"], "ไฟล์หลัง Trim ยังมีทั้งภาพและเสียง (คลิปเงียบเติมเสียงเงียบตามช่วงที่ตัด)")
+            async with s.post(f"{base}/api/story/concat", json={"files": ["sb_c.mp4", "sb_b.mp4"], "trims": [[1.0, 1.1], None]}) as r:
+                ok(r.status == 400, "Trim สั้นกว่า 0.2 วิ → 400")
+            async with s.post(f"{base}/api/story/concat", json={"files": ["sb_c.mp4", "sb_b.mp4"], "trims": [["a", 2], None]}) as r:
+                ok(r.status == 400, "Trim ไม่ใช่ตัวเลข → 400")
+            ok(server.concat_trims([[0, 5], None, [1, 9]], [5.0, 3.0, 4.0]) == [None, None, (1.0, 4.0)]
+               and server.concat_trims(None, [2.0]) == [None], "concat_trims: เต็มคลิป = None, Out เกินความยาว → ตัดที่ความยาวจริง")
             async with s.post(f"{base}/api/story/concat", json={"files": [src_rel]}) as r:
                 ok(r.status == 400, "รวม MP4 ต้องมีอย่างน้อย 2 ช็อต")
             async with s.post(f"{base}/api/story/concat", json={"files": [src_rel, "../x.mp4"]}) as r:
