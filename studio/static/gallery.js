@@ -7,6 +7,8 @@
   const rel = (f) => [f.subfolder, f.filename].filter(Boolean).join("/");
   const fileUrl = (p) => "api/outputs/" + p.split("/").map(encodeURIComponent).join("/");
   const cover = (j) => { const last = j.results?.[j.results.length - 1]; return j.full || last?.upscaled || last?.file || null; };
+  // ⇆ ไฟล์อัพสเกลล่าสุดของงาน (ผลที่มีทั้ง file และ upscaled) สำหรับเทียบ Before / After
+  const upOf = (j) => { const r = [...(j.results || [])].reverse().find((x) => x.upscaled && x.file); return r ? rel(r.upscaled) : ""; };
   const when = (t) => t ? new Date(t * 1000).toLocaleString("th-TH", { dateStyle: "short", timeStyle: "short" }) : "";
   const ST = { queued: "รอคิว", running: "กำลังทำ", done: "เสร็จ", error: "ผิดพลาด", cancelled: "หยุด", stopped: "หยุด" };
   const MODE = { ref2va: "Ref2VA", fl2va: "FL2VA/T2V", image: "ภาพ", v2v: "V2V", upscale: "อัพสเกล", cpp3d: "C++ 3D" };
@@ -44,6 +46,7 @@
     if (o.url && !o.img) b.push(`<button data-a="up" title="✨ อัพสเกลไฟล์นี้ (ไม่เจนใหม่)">✨</button>`, `<button data-a="v2v" title="🎥 ใช้เป็นวิดีโอต้นแบบ (V2V โคลนการเคลื่อนไหว)">🎥</button>`);
     else if (o.url && o.img) b.push(`<button data-a="up" title="🖼 Upscale Image (4x-UltraSharp / SeedVR2)">✨</button>`);
     if (o.url && o.img) b.push(`<button data-a="story" title="🎬 ใช้ภาพนี้ล็อกตัวละคร + สไตล์ แล้วแตกเป็น Storyboard">🎬</button>`);
+    if (o.cmp) b.push(`<button data-a="cmp" data-cmp="${esc(o.cmp)}" title="⇆ เทียบ Before / After กับไฟล์ต้นฉบับ">⇆</button>`);
     if (o.reuse) b.push(`<button data-a="reuse" title="♻ ดึง Prompt, Seed, Aspect และภาพอ้างอิงของงานนี้กลับมา">♻</button>`);
     if (o.dl) b.push(`<a class="btnlike" href="${o.url}" download title="ดาวน์โหลด">⬇</a>`);
     b.push(`<button data-a="del" class="gdel" title="🗑 ลบ (เลือกได้ว่าจะซ่อนจากหน้าเว็บ หรือลบไฟล์ใน Drive ด้วย)">🗑</button>`);
@@ -68,7 +71,7 @@
             <small title="${esc(j.preset_label)}">${esc(j.preset_label)}</small>
             ${j.prompt ? `<p title="${esc(j.prompt)}">${esc(j.prompt)}</p>` : ""}
             <small class="muted">${when(j.finished_at || j.created_at)}${shots ? " · " + shots : ""}${j.full ? " · ไฟล์รวม" : ""}</small></div>
-          <div class="gacts">${acts({ url, img, reuse: !["upscale", "cpp3d"].includes(j.mode), dl: !!url })}</div></article>`;
+          <div class="gacts">${acts({ url, img, reuse: !["upscale", "cpp3d"].includes(j.mode), dl: !!url, cmp: upOf(j) })}</div></article>`;
       }).join("");
     } else {
       const list = G.files.filter((it) => typeOk(fileType(it.path)) && (!q || it.path.toLowerCase().includes(q)));
@@ -81,7 +84,7 @@
           <div class="gbody"><b title="${esc(it.path)}">${esc(it.path.split("/").pop())}</b>
             <small class="muted">${esc(it.path.includes("/") ? it.path.slice(0, it.path.lastIndexOf("/") + 1) : "outputs/")} · ${it.size_mb} MB</small>
             <small class="muted">${when(it.mtime)}</small></div>
-          <div class="gacts">${acts({ url, img, dl: true })}</div></article>`;
+          <div class="gacts">${acts({ url, img, dl: true, cmp: /_UP[-_]/.test(it.path) ? it.path : "" })}</div></article>`;
       }).join("");
     }
     $("#galGrid").innerHTML = html || `<div class="empty gempty">${G.loading ? "กำลังโหลด..." : q ? `ไม่พบผลงานที่ตรงกับ “${esc(G.q)}”` : "ยังไม่มีผลงาน · เริ่มสร้างได้ที่แท็บ 🎬 สร้างงาน"}</div>`;
@@ -107,6 +110,7 @@
       RMB.showResult({ filename, subfolder: parts.join("/") }); RMB.setView("studio");
     } else if (a === "up") RMB.openUpscale?.([relp]);
     else if (a === "v2v") RMB.useAsV2V?.(relp);
+    else if (a === "cmp") RMB.compare?.(b.dataset.cmp);
     else if (a === "story") RMB.toStoryFromOutput?.(relp, G.jobs.find((j) => j.id === card.dataset.id)?.prompt || "");
     else if (a === "reuse") RMB.reuseJob(card.dataset.id);
     else if (a === "del") {

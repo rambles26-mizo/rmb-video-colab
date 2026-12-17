@@ -39,6 +39,16 @@
 | 6 | คู่มือหน้าเว็บ |
 | 7 | ปิดทุกอย่างและซิงก์ Drive |
 
+## v2.11: ไอคอนเส้นบาง · ธีม Dark Neon
+- ไอคอนในปุ่ม เมนู หัวการ์ด และป้ายเป็น SVG เส้นบางปลายมน (`static/icons.js`) แทน emoji · ปิดเฉพาะเครื่องได้ด้วย `localStorage.rmbIcons = "emoji"`
+- ธีมมืดใหม่ (`static/theme-neon.css`): แสงนีออนชมพู → ม่วง → น้ำเงิน → แดง เฉพาะพื้นหลังและแถบบน กล่องงานทุกกล่องพื้นเข้มเรียบอ่านง่าย · ธีมสว่างเหมือนเดิม
+- ถอดกลับ: ลบ 2 บรรทัดที่มีหมายเหตุ v2.11 ใน `studio/static/index.html`
+
+## v2.10.1: ⇆ เทียบ Before / After
+- ปุ่ม **⇆** บนการ์ดคลังผลงาน (งานที่มีผลอัพสเกล และไฟล์ `_UP-`), ปุ่ม **⇆ เทียบ** ในรายการไฟล์หน้า Upscale และ **⇆ Before/After** ใต้จอผลลัพธ์เมื่อไฟล์บนจอเป็นผลอัพสเกล
+- ลากบนภาพหรือตัวเลื่อนเพื่อเลื่อนเส้นแบ่ง · ← → ทีละ 5% · Space เล่น/หยุดวิดีโอทั้งสองพร้อมกัน · แสดงขนาดจริงทั้งสองไฟล์
+- `GET /api/compare?file=<ไฟล์อัพสเกล>` หาไฟล์ต้นฉบับจากประวัติงานก่อน แล้วจากชื่อไฟล์ (ตัด `_UP-...`) · อ่านอย่างเดียว
+
 ## v2.10: Unified Shell เฟส 1 · เมนูซ้ายจาก Registry · หน้า Home
 - **เมนูซ้าย (จอ PC กว้าง ≥ 1181px)**: Home · Image Studio · Image Edit (เร็ว ๆ นี้) · Video Studio · Enhance / Upscale · Drama / Storyboard · Music Studio · 3D Scene · Gallery · Models / Flow Manager · ทุกเมนูเปิด **หน้าเดิม** (ไม่มีฟีเจอร์ไหนหาย): Image = โหมด Prompt → Image, Video = โหมด T2V/I2V/FL2V/V2V, Enhance = ✨ Upscale Video/Image, Drama = 🎞 สตอรี่บอร์ด, Flow Manager = 📊 Dashboard
 - **เพิ่มสตูดิโอใหม่ไม่ต้องแก้ HTML/JS**: เพิ่ม 1 รายการใน [`config/studios.yaml`](config/studios.yaml) (หรือ `WORK_DIR/studios.local.yaml` เฉพาะเครื่อง: ซ่อนด้วย `hidden: true`, ทับทีละฟิลด์) · สตูดิโอที่อยู่ Colab แยก (เช่น rmb-music-colab) ใส่ลิงก์ผ่าน `url_env` เช่น `RMB_MUSIC_STUDIO_URL` / `RMB_IMAGE_STUDIO_URL` ใน Colab Secrets · ไฟล์พิมพ์ผิด → รายการนั้นถูกข้ามพร้อมคำเตือนบนหน้า Home (`GET /api/studios`)

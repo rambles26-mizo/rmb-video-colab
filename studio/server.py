@@ -47,7 +47,7 @@ STATIC = os.path.join(HERE, "static")
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".webp")
 VIDEO_EXT = (".mp4", ".mov", ".webm", ".mkv")
 AUDIO_EXT = (".wav", ".mp3", ".flac", ".m4a", ".ogg", ".aac")
-UI_VERSION = "2.10.0"
+UI_VERSION = "2.11.0"
 DEFAULT_WORK_DIR = "/content/drive/MyDrive/ComfyUI/RMB_Video_Source"
 
 
@@ -1325,6 +1325,60 @@ async def api_upscale_sources(request):
                                 "mtime": os.path.getmtime(p), "size_mb": round(os.path.getsize(p) / 1024**2, 1)})
         return sorted(out, key=lambda x: -x["mtime"])[:300]
     return J({"files": await asyncio.to_thread(scan)})
+
+
+def compare_pair(ctx, rel: str) -> dict | None:
+    """หาไฟล์ Before ของไฟล์อัพสเกล (After) สำหรับตัวเทียบ Before/After · อ่านอย่างเดียว ไม่สร้าง/ย้ายไฟล์
+    1) ประวัติงาน: ผลที่ upscaled ตรงกับไฟล์นี้ → file ของผลเดียวกัน (แม่นที่สุด แม้ชื่อเปลี่ยน)
+    2) ชื่อไฟล์: ตัด _UP-... → ไฟล์ชนิดเดียวกัน (ภาพ/วิดีโอ) ชื่อเดียวกันในโฟลเดอร์เดียวกัน ใหม่สุดก่อน"""
+    rel = rel.replace("\\", "/").lstrip("/")
+    after = _safe(ctx.output_dir, rel)
+    if not after:
+        return None
+    image = rel.lower().endswith(IMAGE_EXT)
+    exts = IMAGE_EXT if image else VIDEO_EXT
+    before = None
+    for j in (ctx.jobs.jobs.values() if ctx.jobs else []):
+        for r in j.get("results") or []:
+            up, src = r.get("upscaled"), r.get("file")
+            if up and src and JobManager._rel(up) == rel and JobManager._rel(src) != rel \
+                    and _safe(ctx.output_dir, JobManager._rel(src)):
+                before = JobManager._rel(src)
+    how = "history"
+    if not before:
+        how = "name"
+        stems = naming.source_stems(rel)
+        if stems:
+            # โฟลเดอร์เดียวกันก่อน แล้วทั้ง outputs/ (เช่นไฟล์ใน uploads/ ที่ผลอัพสเกลไปอยู่ราก) · ไม่เข้าโฟลเดอร์ . / _
+            found: dict[str, list[tuple[int, float, str]]] = {st: [] for st in stems}
+            here = os.path.dirname(rel)
+            for root, dirs, files in os.walk(ctx.output_dir):
+                dirs[:] = [d for d in dirs if not d.startswith((".", "_"))]
+                sub = os.path.relpath(root, ctx.output_dir).replace("\\", "/")
+                sub = "" if sub == "." else sub
+                for f in files:
+                    st = os.path.splitext(f)[0]
+                    if st in found and f.lower().endswith(exts):
+                        found[st].append((sub != here, -os.path.getmtime(os.path.join(root, f)), "/".join(x for x in (sub, f) if x)))
+            for st in stems:
+                if found[st]:
+                    before = sorted(found[st])[0][2]
+                    break
+    if not before:
+        return None
+    sb, sa = naming.probe(os.path.join(ctx.output_dir, before)), naming.probe(after)
+    return {"before": before, "after": rel, "kind": "image" if image else "video", "how": how,
+            "before_size": list(sb) if sb else None, "after_size": list(sa) if sa else None}
+
+
+@routes.get("/api/compare")
+async def api_compare(request):
+    """⇆ Before/After: ?file=<ไฟล์อัพสเกลใน outputs/> → {before, after, kind, before_size, after_size}"""
+    rel = request.query.get("file") or ""
+    pair = await asyncio.to_thread(compare_pair, request.app["ctx"], rel)
+    if not pair:
+        return J({"error": "ไม่พบไฟล์ต้นฉบับของไฟล์นี้ (ต้องเป็นไฟล์อัพสเกล _UP- ที่ต้นฉบับยังอยู่ในโฟลเดอร์เดียวกัน)"}, 404)
+    return J(pair)
 
 
 @routes.get("/api/upscale/probe")

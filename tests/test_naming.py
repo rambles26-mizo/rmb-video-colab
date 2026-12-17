@@ -54,6 +54,11 @@ def main():
     ok(naming.upscaled_name(once, (2592, 1440), ["SeedVR2", "FlashVSR1.1"]) == once, "สูตรเดิมซ้ำ: ไม่ต่อ tag ซ้ำ")
     ok(naming.upscaled_name(once, (5184, 2880), ["FlashVSR1.1"]) == once[:-4] + "_UP-4K_FlashVSR1.1.mp4", "อัพสเกลต่อ: ต่อ tag ใหม่")
 
+    ok(naming.source_stems(src[:-4] + "_UP-1080p_SeedVR2_v2.mp4") == [src[:-4]], "⇆ source_stems: ตัด _UP-... (+ _v2) ได้ชื่อต้นฉบับ")
+    ok(naming.source_stems("a_UP-480p_X_UP-4x_UltraSharp.mp4") == ["a_UP-480p_X", "a"], "⇆ source_stems: อัพสเกลต่อ → ไฟล์ก่อนหน้าก่อน แล้วต้นฉบับ")
+    ok(naming.source_stems("b_UP_SeedVR2.png") == ["b"] and naming.source_stems(src) == [] and naming.source_stems("_UP-x.mp4") == [],
+       "⇆ source_stems: _UP_ (ไม่มีขนาด) ได้ · ไฟล์ที่ไม่ใช่ผลอัพสเกล → []")
+
     a = os.path.join(tmp, "x.mp4")
     open(a, "w").close()
     ok(naming.unique(a).endswith("x_v2.mp4"), "ชื่อชน: ต่อท้าย _v2 ไม่เขียนทับ")

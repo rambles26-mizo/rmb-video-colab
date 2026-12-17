@@ -29,12 +29,16 @@
         <input type="checkbox" ${U.sel.includes(f.file) ? "checked" : ""} tabindex="-1">
         ${IMG.test(f.file) ? `<img loading="lazy" src="${vurl(f.file)}" alt="">` : `<video preload="none" muted src="${vurl(f.file)}#t=0.3"></video>`}
         <div class="nm" title="${esc(f.file)}">${esc(f.file)}<br><small>${f.size_mb} MB · ${new Date(f.mtime * 1000).toLocaleString("th-TH", { dateStyle: "short", timeStyle: "short" })}</small></div>
-        <small>${/_UP-/.test(f.file) ? "อัพสเกลแล้ว" : ""}</small></div>`).join("")
+        ${/_UP[-_]/.test(f.file) ? `<button class="sm up-cmp" data-cmp="${esc(f.file)}" title="⇆ เทียบ Before / After กับไฟล์ต้นฉบับ">⇆ เทียบ</button>` : "<small></small>"}</div>`).join("")
       : `<div class="muted small">${U.files.length ? "ไม่พบไฟล์ที่ตรงกับคำค้น" : (isImg() ? "ยังไม่มีภาพใน outputs/" : "ยังไม่มีวิดีโอใน outputs/")}</div>`;
     // โหลดภาพตัวอย่างเฉพาะที่มองเห็น
     const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { e.target.preload = "metadata"; io.unobserve(e.target); } }));
     $$("#upList video").forEach((v) => io.observe(v));
-    $$("#upList .up-item").forEach((el) => el.onclick = () => toggle(el.dataset.f));
+    $$("#upList .up-item").forEach((el) => el.onclick = (e) => {
+      const c = e.target.closest("[data-cmp]");
+      if (c) { e.stopPropagation(); RMB.compare?.(c.dataset.cmp); return; }
+      toggle(el.dataset.f);
+    });
   }
 
   async function probe(rel) {
