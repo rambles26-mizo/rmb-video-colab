@@ -42,6 +42,8 @@ import userdata  # noqa: E402
 import music_bridge  # noqa: E402
 import studios  # noqa: E402
 import charsheet  # noqa: E402
+import pipeline_manifest as pm  # noqa: E402
+import pipeline_runner  # noqa: E402
 from cpp3d import Cpp3D, LICENSE_NOTE as CPP3D_LICENSE  # noqa: E402
 
 STATIC = os.path.join(HERE, "static")
@@ -1931,6 +1933,152 @@ async def api_music_migrate(request):
     return J({**r, "media": await asyncio.to_thread(ctx.ref_media)}, 500 if r.get("error") else 200)
 
 
+# ----------------------------------------------------------------------- ▶ Automate Flow (One-Click Pipeline)
+def _pipelines(app) -> pipeline_runner.PipelineManager:
+    """สร้างครั้งแรกที่ใช้ (ไม่เปิด = ไม่มีอะไรรันเพิ่ม) · manifest อยู่ใน RMB_AUTOFLOW_ROOT/_System/pipelines/"""
+    ctx = app["ctx"]
+    mgr = getattr(ctx, "pipelines", None)
+    if mgr is None:
+        presets, ups = pm.registry_keys(ctx.registry() or {})
+        store = pm.ManifestStore(os.environ.get("RMB_AUTOFLOW_ROOT") or pm.DEFAULT_AUTOFLOW_ROOT,
+                                 presets=presets or None, upscalers=ups or None)
+        base = os.environ.get("RMB_PIPELINE_API") or f"http://127.0.0.1:{getattr(ctx.args, 'port', 7860)}"
+        hook = getattr(ctx, "pipeline_on_event", None)     # PR D: webhook n8n / LINE OA
+
+        def on_event(kind, data, m):
+            ctx.slog.add(f"▶ Pipeline {data['pipeline_id']}: {kind} · {data.get('step', '')} · {data['status']}",
+                         "error" if kind == "error" else "info")
+            return hook(kind, data, m) if hook else None
+        runner = pipeline_runner.PipelineRunner(store, pipeline_runner.StudioAPI(base), input_dir=ctx.input_dir,
+                                                output_dir=ctx.output_dir, on_event=on_event)
+        mgr = ctx.pipelines = pipeline_runner.PipelineManager(runner)
+    return mgr
+
+
+def _pipe_summary(mgr, m: dict) -> dict:
+    return {"pipeline_id": m["pipeline_id"], "title": m["title"], "mode": m["mode"], "status": m["status"],
+            "auto_approve": m["options"]["auto_approve"], "updated_at": m["updated_at"], "progress": pm.progress(m),
+            "running": mgr.running(m["pipeline_id"])}
+
+
+async def _pipe_load(mgr, pid: str):
+    """(manifest, None) หรือ (None, response error)"""
+    try:
+        return await asyncio.to_thread(mgr.runner.store.load, pid), None
+    except FileNotFoundError:
+        return None, J({"error": f"ไม่พบ pipeline {pid}"}, 404)
+    except pm.ManifestError as e:
+        return None, J({"error": str(e), "errors": e.errors}, 400)
+
+
+@routes.get("/api/pipeline")
+async def api_pipeline_list(request):
+    mgr = _pipelines(request.app)
+    out = []
+    for pid in await asyncio.to_thread(mgr.runner.store.list):
+        try:
+            out.append(_pipe_summary(mgr, await asyncio.to_thread(mgr.runner.store.load, pid)))
+        except (OSError, pm.ManifestError) as e:
+            out.append({"pipeline_id": pid, "status": "invalid", "error": str(e)[:300], "running": False})
+    return J({"root": mgr.runner.store.root, "pipelines": out})
+
+
+@routes.post("/api/pipeline")
+async def api_pipeline_create(request):
+    """สร้าง job_manifest.json ใหม่จาก body (manifest) · ?run=1 = เริ่มรันทันที"""
+    mgr = _pipelines(request.app)
+    try:
+        body = await request.json()
+    except ValueError:
+        return J({"error": "ข้อมูลไม่ถูกต้อง (ต้องเป็น JSON)"}, 400)
+    try:
+        m = await asyncio.to_thread(mgr.runner.store.create, body)
+    except pm.ManifestError as e:
+        return J({"error": str(e), "errors": e.errors}, 400)
+    except FileExistsError as e:
+        return J({"error": str(e)}, 409)
+    started = request.query.get("run") == "1" and mgr.start(m["pipeline_id"])
+    return J({"ok": True, "manifest": m, "running": bool(started)})
+
+
+@routes.get("/api/pipeline/{pid}")
+async def api_pipeline_get(request):
+    mgr = _pipelines(request.app)
+    pid = request.match_info["pid"]
+    if not pm.valid_pipeline_id(pid):
+        return J({"error": "pipeline_id ไม่ถูกต้อง"}, 400)
+    m, err = await _pipe_load(mgr, pid)
+    if err:
+        return err
+    return J({"manifest": m, "running": mgr.running(pid), "current_job": mgr.runner.current_job.get(pid),
+              "progress": pm.progress(m)})
+
+
+@routes.post("/api/pipeline/{pid}/run")
+async def api_pipeline_run(request):
+    """▶ Run Full Pipeline (หรือทำต่อจาก checkpoint)"""
+    mgr = _pipelines(request.app)
+    pid = request.match_info["pid"]
+    if not pm.valid_pipeline_id(pid):
+        return J({"error": "pipeline_id ไม่ถูกต้อง"}, 400)
+    m, err = await _pipe_load(mgr, pid)
+    if err:
+        return err
+    if not mgr.start(pid):
+        return J({"error": "pipeline นี้กำลังรันอยู่", "running": True}, 409)
+    return J({"ok": True, "running": True, "pipeline_id": pid}, 202)
+
+
+async def _pipe_review(request, approve: bool):
+    mgr = _pipelines(request.app)
+    pid = request.match_info["pid"]
+    if not pm.valid_pipeline_id(pid):
+        return J({"error": "pipeline_id ไม่ถูกต้อง"}, 400)
+    try:
+        b = await request.json() if request.can_read_body else {}
+    except ValueError:
+        b = {}
+    b = b if isinstance(b, dict) else {}
+    if mgr.running(pid):
+        return J({"error": "pipeline กำลังรันอยู่ รอให้หยุดที่ขั้นรออนุมัติก่อน"}, 409)
+    want = b.get("shots")
+
+    def fn(m):
+        ids = pm.shots_in(m, "draft_done") if want is None and approve else [str(x) for x in (want or [])]
+        if not ids:
+            raise pm.TransitionError("ไม่มีช็อตให้" + ("อนุมัติ" if approve else "ส่งกลับไปเรนเดอร์ใหม่"))
+        for sid in ids:
+            pm.set_shot_state(m, sid, "approved" if approve else "pending")
+        return ids
+    try:
+        m, ids = await asyncio.to_thread(mgr.runner.store.update, pid, fn)
+    except FileNotFoundError:
+        return J({"error": f"ไม่พบ pipeline {pid}"}, 404)
+    except (pm.TransitionError, pm.ManifestError) as e:
+        return J({"error": str(e)}, 400)
+    started = bool(b.get("continue", True)) and mgr.start(pid)
+    return J({"ok": True, "shots": ids, "running": started, "progress": pm.progress(m)})
+
+
+@routes.post("/api/pipeline/{pid}/approve")
+async def api_pipeline_approve(request):
+    """✅ อนุมัติตัวร่าง {"shots": [...] (ไม่ส่ง = ทุกช็อตที่ draft_done), "continue": true = รันต่อทันที}"""
+    return await _pipe_review(request, True)
+
+
+@routes.post("/api/pipeline/{pid}/reject")
+async def api_pipeline_reject(request):
+    """🔄 ส่งช็อตกลับไปเรนเดอร์ตัวร่างใหม่ {"shots": [...], "continue": true}"""
+    return await _pipe_review(request, False)
+
+
+@routes.post("/api/pipeline/{pid}/cancel")
+async def api_pipeline_cancel(request):
+    mgr = _pipelines(request.app)
+    pid = request.match_info["pid"]
+    return J({"ok": True, "cancelling": mgr.cancel(pid)})
+
+
 async def on_startup(app):
     ctx: Ctx = app["ctx"]
     ctx.monitor.start()
@@ -2031,6 +2179,8 @@ async def on_cleanup(app):
     app["worker"].cancel()
     if app["ctx"].af_worker:
         await app["ctx"].af_worker.stop()
+    if getattr(app["ctx"], "pipelines", None):
+        await app["ctx"].pipelines.close()
     await app["proxy_session"].close()
     await app["ctx"].comfy.close()
 

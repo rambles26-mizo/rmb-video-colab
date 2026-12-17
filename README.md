@@ -477,4 +477,5 @@ python tests/test_autoflow.py                                    # ไฟ AutoFl
 python tests/test_music_bridge.py                                # ย้ายเพลง audio/ → refmods/from_music/ (ไม่ลบต้นฉบับ)
 python tests/test_studios.py                                     # Studio Registry ของเมนูซ้าย (config/studios.yaml + local + env URL)
 python tests/test_pipeline_manifest.py                           # Automate Flow: job_manifest.json (schema + Checkpoint + ล็อก)
+python tests/test_pipeline_runner.py                             # Automate Flow: ตัวคุมลำดับ + /api/pipeline/* (mock worker + Studio จริง)
 ```
