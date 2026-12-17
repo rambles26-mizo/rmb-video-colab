@@ -1,6 +1,6 @@
 # BUILD_STATUS
 
-**สถานะ: 🟡 IN_REVIEW · Studio v2.16.0 = เฟส 3b ลิงก์ Colab แจ้งผ่าน Drive (`/RMB_AutoFlow/_System/studios/<id>.json` → ลิงก์ + ไฟ เปิดอยู่/เงียบ/ปิด ในเมนูซ้าย ไม่ต้องใส่ Secret เอง) (branch `claude/project-thread-o24r8b`, คู่กับ PR rmb-music-colab ที่เขียนไฟล์แจ้งลิงก์ · ไม่แตะ Broker / worker / notebook) · เฟส 1, 2a–2d, 3a merge แล้ว (PR #12–#17) · Broker v1.4.0 · ยังไม่ได้ทดสอบบน Colab L4 จริง**
+**สถานะ: 🟡 IN_REVIEW · Automate Flow (One-Click Pipeline) PR A = `studio/pipeline_manifest.py` ไฟล์กลาง `/RMB_AutoFlow/_System/pipelines/<pipeline_id>/job_manifest.json` (โหลด/ตรวจ schema 1.0/บันทึก atomic + Checkpoint I/O) (branch `claude/project-thread-hojtsf` · ไฟล์ใหม่อย่างเดียว ยังไม่มีใครเรียกใช้ · ไม่แตะ Broker / worker / jobs / Manual) · PR B–D ตามมาทีละ PR · Studio v2.16.0 (PR #18) merge แล้ว · Broker v1.4.0 · ยังไม่ได้ทดสอบบน Colab L4 จริง**
 
 งาน: RMB AutoFlow ระบบผลิตวิดีโอ AI 2–5 นาทีอัตโนมัติ คู่ขนานกับโหมด Manual เดิม · เฟส 1 = Schema ไฟล์กลาง + State Broker + Claude Desktop · เฟส 2 = สคริปต์ฝั่ง Intel NUC · เฟส 3 = n8n workflows 3 ตัว + Skill `rmb-autoflow-director`
 
@@ -41,8 +41,29 @@ Branch: `feat/rmb-autoflow` · merge `main` (Studio v2.5 Live Log/ลบกา�
 | 30 | **Unified Shell เฟส 2b · Character Sheet (Studio v2.14.0)**: หน้าต่างต่อ 1 ตัวละคร (ปุ่ม 📋 Sheet ในแท็บ 👤 ตัวละคร) ซ้าย = คำบรรยาย (แก้/✨ บรรยายจากภาพ/💾) · กลาง = ภาพโปรไฟล์ · ขวา = Front / Back / Side / Face + Sheet (แผ่นรวม) · ภาพมุมหาอัตโนมัติจากชื่อไฟล์ใน `refmods/` (เน้น `from_image/<ชื่อ>_front.png` จาก rmb-image-colab) · เลือกเอง / ⬆ อัปโหลด / ล้าง ต่อมุม · ＋ ใส่ในช็อต · 🎨 เจน 4 มุม = ทางเลือก เปิดหน้าสร้างงานด้วย preset `h3_image_turnaround` · `studio_characters.json` มีฟิลด์ `views` ไม่บังคับ (ไฟล์เก่าอ่านได้, ฟอร์มเดิมไม่ลบ views) · `POST /api/characters/{name}/views` | `studio/charsheet.py` (ใหม่), `studio/server.py` (`/api/characters*`, UI_VERSION), `studio/static/charsheet.js` (ใหม่), `storytabs.js`, `index.html` (`#chsModal`), `style.css`, `README.md`, `tests/test_charsheet.py` (ใหม่), `tests/test_server.py` | ✅ merge แล้ว (PR #16) |
 | 31 | **Unified Shell เฟส 3a · Mini-Timeline (Studio v2.15.0)**: แท็บ ⏱ Timeline มี 4 แทร็ก 🎞 Video (Take ปัจจุบัน = ชุดเดียวกับรวม MP4) / 🎙 Voice / 🎵 BGM (`<Audio N>` ที่ Prompt อ้างถึง, `from_music/` = BGM) / 💬 Subtitle (บทพูดในเครื่องหมายคำพูด) แบบอ่านอย่างเดียว · ลากคลิปหรือ ‹ › เพื่อเรียงลำดับ (= ย้ายช็อตใน Storyboard) · Trim In/Out ต่อคลิป เก็บใน Take (`take.trim`) แล้วส่ง `trims` ไปกับ `/api/story/concat` เดิม · ไม่มี Trim = คำขอและผลเหมือนเดิม | `studio/server.py` (`concat_trims`, `/api/story/concat` รับ `trims` ไม่บังคับ, UI_VERSION), `studio/static/minitimeline.js` (ใหม่), `storypro.js` (ส่ง trims), `storytabs.js`, `icons.js` (💬), `index.html` (`#mtl`), `style.css`, `README.md`, `tests/test_server.py` | ✅ merge แล้ว (PR #17) |
 | 32 | **Unified Shell เฟส 3b · ลิงก์ Colab ผ่าน Drive (Studio v2.16.0)**: สตูดิโอภายนอก (เช่น 🎵 Music) อ่านไฟล์แจ้งลิงก์ `/RMB_AutoFlow/_System/studios/<id>.json` `{id, url, state, updated_at, ttl_s}` ที่ Colab ของสตูดิโอนั้นเขียนเอง → ลิงก์ขึ้นเองในเมนูซ้าย/การ์ด Home พร้อมไฟ 🟢 เปิดอยู่ / 🟡 เงียบ (เกิน TTL) / ⚪ ปิด · ลำดับ `url_env` (Secret) > ไฟล์แจ้งลิงก์ที่ยังสด > `url` · หน้าเว็บโหลดสถานะใหม่ทุก 60 วิ | `studio/studios.py` (`read_beacons`, `validate`/`load`), `studio/static/shell.js`, `style.css`, `config/studios.yaml` (ฟิลด์ `beacon`), `studio/server.py` (UI_VERSION), `README.md`, `tests/test_studios.py`, `tests/test_server.py` | 🟡 IN_REVIEW (PR) |
+| 33 | **Automate Flow PR A · `job_manifest.json` (ไฟล์ใหม่)**: schema 1.0 (mode `local_auto` / `cross_colab`, options, assets `refmods/from_image/` / `from_music/`, shots, webhooks, output, checkpoints) + ตรวจ + บันทึก atomic ใต้ไฟล์ล็อก + สถานะรายช็อต + Resume | `studio/pipeline_manifest.py`, `tests/test_pipeline_manifest.py` | 🟡 รอรีวิว |
 
-## Unified Shell เฟส 3b (รอบนี้ · Studio v2.16.0 · ลิงก์ Colab ผ่าน Drive)
+## Automate Flow · PR A (รอบนี้ · `pipeline_manifest.py` · ไฟล์ใหม่อย่างเดียว)
+One-Click Pipeline แบ่ง 4 PR: **A** ไฟล์กลาง + Checkpoint (รอบนี้) → B `pipeline_runner.py` + `/api/pipeline/*` → C `pipeline.js` + UI → D `pipeline_webhook.py`
+
+| ส่วน | ทำอย่างไร |
+|---|---|
+| ที่อยู่ไฟล์ | `/RMB_AutoFlow/_System/pipelines/<pipeline_id>/job_manifest.json` (Drive = ศูนย์กลาง, NAS ไม่เก็บไฟล์) · `pipeline_id` = `A-Z a-z 0-9 _ -` ยาว 3–64 (กัน path หลุด) |
+| schema 1.0 | `schema_version`, `pipeline_id`, `title`, `created_at`/`updated_at` (ISO 8601 UTC), `status` (queued → importing → drafting → awaiting_approval → upscaling → concatenating → done / failed / cancelled), `mode`, `options`, `assets`, `shots[]`, `webhooks`, `output`, `checkpoints` · ฟิลด์ที่ไม่รู้จัก (พิมพ์ผิด เช่น `auto_aprove`) = ผิด |
+| ค่าเริ่มต้น | `auto_approve` false (หยุดที่ awaiting_approval หลังตัวร่างครบ), `preset` `h3_ref2va_singularity_turbo`, `upscaler` `smart`, `aspect_ratio` 16:9 → ตัวร่าง 864x480 (9:16 → 480x864), `target_fps` 24, `resume_from_checkpoint` true · ช็อต `duration_sec` 6, `transition_next` cut · `output` → `/api/story/concat`, `pipelines/<id>/`, `<id>_final.mp4` |
+| ตรวจ | assets ต้องอยู่ใน `refmods/from_image/` / `refmods/from_music/` (ห้าม `..` / path เต็ม), `@tag` ไม่ซ้ำ, `refs[]` ต้องมีใน assets, `shot_id`/`order` ไม่ซ้ำ, ≤ 60 ช็อต (เท่าเพดาน concat), webhook ต้อง http(s) + header ห้ามขึ้นบรรทัดใหม่, preset/upscaler ตรวจกับ `models_registry.yaml` ได้ (`registry_keys`) |
+| mode | `local_auto` ไม่ยิง webhook เสมอ (`webhooks_active()`) · `cross_colab` ยิงเมื่อ `enabled` + `missing_assets()` บอกไฟล์ required ที่ยังไม่มาใน refmods/ |
+| Checkpoint | ต่อช็อต `state`, `draft_path`, `upscaled_path`, `error`, `attempts`, `updated_at` · เปลี่ยนสถานะตามตาราง (pending → draft_running → draft_done → approved → upscaling → upscaled, failed; ข้ามลำดับ = `TransitionError`) · upscaler `off` → approved → upscaled ใช้ตัวร่าง · `set_concat_done` ต้องอัปสเกลครบ · ทำช็อตใหม่ → ล้าง `concat_done`/`final_path` |
+| Resume | `recover_interrupted()` หลัง Colab ล่ม: draft_running → pending, upscaling → approved (ตัวร่างยังอยู่ ไม่เรนเดอร์ซ้ำ) · `resume_from_checkpoint` false → เริ่มใหม่หมด |
+| เขียนไฟล์ | `ManifestStore`: อ่าน-แก้-เขียนใต้ `.lock` (O_EXCL, ล็อกค้าง > 30 วิ = ตาย) + `.tmp` → fsync → `os.replace` · ตรวจไม่ผ่าน = ไฟล์เดิมไม่ถูกแตะ · stdlib อย่างเดียว ไม่เพิ่ม dependency |
+
+- ไฟล์ใหม่ 2 ไฟล์ ยังไม่มีโค้ดเดิมเรียกใช้ · ไม่แตะ `autoflow_broker.py` (v1.4.0) / `autoflow_worker.py` / `jobs.py` / server / หน้าเว็บ / notebook / โหมด Manual
+- ถอดกลับ: ลบ 2 ไฟล์นี้
+
+### ผลทดสอบรอบนี้
+`test_pipeline_manifest` 130 checks ผ่าน (schema + ค่าเริ่มต้น, ข้อผิดพลาด 50+ แบบ, ลำดับสถานะช็อต, upscaler off, concat_done, Resume, โหลด/บันทึก/JSON เสีย/ไฟล์ใหญ่/`pipeline_id` ไม่ตรงโฟลเดอร์, ล็อกค้าง/timeout, เขียนพร้อมกัน 3 เธรด ไม่มีข้อมูลหาย) · upscaler ในตัวตรงกับ `config/models_registry.yaml` · ยังไม่ได้ทดสอบบน Colab L4 จริง (PR นี้ไม่ใช้ GPU)
+
+## Unified Shell เฟส 3b (Studio v2.16.0 · ลิงก์ Colab ผ่าน Drive)
 ตามการตัดสินใจข้อ 5: ลิงก์ Music Studio มาจาก `_System/studios/<id>.json` ที่ Colab เขียนลง Drive เอง ไม่ต้องใส่ Secret ด้วยมือ (Drive เป็นศูนย์กลาง NAS ไม่เก็บอะไร)
 
 | ส่วน | ทำอย่างไร |
