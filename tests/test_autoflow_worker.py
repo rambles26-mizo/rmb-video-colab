@@ -606,7 +606,7 @@ async def test_worker(tmp):
                "upscale patch มี content_hash, probe, vram_freed")
             runs = [i for i, e in enumerate(fake.order) if e[0] == "run"][-2:]
             ok(all(fake.order[i - 1][0] == "free" and fake.order[i + 1][0] == "free" for i in runs),
-               "ล้าง VRAM ก่อนและหลังทุกรอบอัพสเกล")
+               "ล้าง VRAM ก่อนและหลังทุกรอบโมเดล (S01 FlashVSR / S06 SeedVR2 คนละรอบ)")
 
             # ---------------- SeedVR2 → FlashVSR + ไม่มีโหนด Advanced (ถอยกลับ)
             fb.shot("S05")["status"] = "pending_upscale"
@@ -624,15 +624,142 @@ async def test_worker(tmp):
             fb.jobs.append(job("J8", "upscale", pid, ["S05"], upscale_recipe="seedvr2_flashvsr"))
             await w.tick()
             ok(len(fake.prompts) == n0 and fb.shot("S05")["status"] == "done", "อัพสเกลซ้ำด้วย content_hash เดิม → ข้าม")
-            # อัพสเกลล้มกลางทาง (ไม่มีโหนด FlashVSR) → ไม่ทิ้งตัวร่างที่คัดลอกไว้ใน outputs/autoflow/ ให้โผล่ในแกลเลอรี Manual
+            # อัพสเกลล้มรอบที่ 2 (ไม่มีโหนด FlashVSR) → fallback ใช้ผล SeedVR2 รอบก่อนหน้า ไม่ทิ้งไฟล์ชั่วคราวใน outputs/autoflow/
             fb.shot("S03")["status"] = "pending_upscale"
             fake.missing_nodes.update({"AILab_FlashVSR_Advanced", "AILab_FlashVSR"})
             fb.jobs.append(job("J8b", "upscale", pid, ["S03"], upscale_recipe="seedvr2_flashvsr"))
             await w.tick()
+            left = [f for f in glob.glob(os.path.join(out, "autoflow", pid, "**", "*"), recursive=True) if os.path.isfile(f)]
+            u3 = fb.shot("S03")["upscale"]
+            tr = [c for c in fb.actions("transition") if c[1]["shot_id"] == "S03" and c[1]["to"] == "done"][-1][1]
+            ok(fb.shot("S03")["status"] == "done" and u3["path"].endswith("_864x480_UP-1080p_SeedVR2.mp4")
+               and os.path.exists(os.path.join(pdir, u3["path"])) and "fallback" in (tr.get("reason") or "")
+               and u3["vram_freed"] is True and not left,
+               f"รอบ 2 (FlashVSR) ล้ม → fallback ใช้ไฟล์ SeedVR2 รอบก่อนหน้า (done + เหตุผลใน history) ลบไฟล์ชั่วคราว ({len(left)} ค้าง)")
+            ok(fb.actions("job_done")[-1][1]["result"]["done_shot_ids"] == ["S03"] and w.stats["upscale_fallbacks"] >= 1,
+               "fallback ไม่ทำให้งานทั้งคิวล้ม (job_done นับเป็นช็อตสำเร็จ)")
+            # ล้มตั้งแต่รอบแรก → ไม่มีไฟล์รอบก่อนให้ใช้ → คืน pending_upscale (retry ตามเพดาน) และลบไฟล์ชั่วคราว
+            fb.shot("S03")["status"] = "pending_upscale"
+            fb.jobs.append(job("J8c", "upscale", pid, ["S03"], upscale_recipe="flashvsr"))
+            await w.tick()
             fake.missing_nodes.difference_update({"AILab_FlashVSR_Advanced", "AILab_FlashVSR"})
             left = [f for f in glob.glob(os.path.join(out, "autoflow", pid, "**", "*"), recursive=True) if os.path.isfile(f)]
-            ok(fb.shot("S03")["status"] == "pending_upscale" and not left,
-               f"อัพสเกลล้ม → คืน pending_upscale และลบไฟล์ชั่วคราวใน outputs/autoflow/ ({len(left)} ไฟล์ค้าง)")
+            ok(fb.shot("S03")["status"] == "pending_upscale" and fb.shot("S03")["error"]["code"] == "COMFY_ERROR" and not left,
+               f"อัพสเกลล้มรอบแรก → คืน pending_upscale และลบไฟล์ชั่วคราวใน outputs/autoflow/ ({len(left)} ไฟล์ค้าง)")
+
+            # ---------------- Batch Upscale: Smart + ช็อตเด่น หลายช็อต โหลดโมเดลรอบละครั้ง
+            shutil.rmtree(os.path.join(pdir, "06_Final", "upscaled_6s", ".cache"), ignore_errors=True)
+            for sid in ("S01", "S03", "S05", "S06"):
+                fb.shot(sid).update(status="pending_upscale", lease=None, error=None)
+            orig_hero = w._hero_shots
+            w._hero_shots = lambda _pid: {"S05"}
+            orig_comfy_run = w._comfy_run
+
+            async def oom_once(prompt, yield_to_manual=False):
+                pre = next(n["inputs"]["filename_prefix"] for n in prompt.values() if n["class_type"] == "SaveVideo")
+                if "/S01_up1_flashvsr" in pre:
+                    await asyncio.sleep(0.05)
+                    raise RuntimeError("CUDA out of memory. Tried to allocate 2.00 GiB")
+                return await orig_comfy_run(prompt, yield_to_manual=yield_to_manual)
+            w._comfy_run = oom_once
+            fake.order.clear()
+            n0, p0 = len(fake.prompts), w.stats["upscale_passes"]
+            hb0 = len(fb.actions("heartbeat"))
+            fb.jobs.append(job("J10", "upscale", pid, ["S01", "S03", "S05", "S06"], upscale_recipe="smart"))
+            await w.tick()
+            w._comfy_run, w._hero_shots = orig_comfy_run, orig_hero
+            ups = list(fake.prompts.values())[n0:]
+            seq = ["seedvr2" if any("SeedVR2" in n["class_type"] for n in p.values()) else "flashvsr" for p in ups]
+            ok(seq == ["seedvr2", "seedvr2", "flashvsr", "flashvsr"] and w.stats["upscale_passes"] - p0 == 2,
+               f"Batch: SeedVR2 ทุกช็อตก่อน แล้ว FlashVSR ทุกช็อต = 2 รอบโมเดลต่อชุด ({seq})")
+            runs = [i for i, e in enumerate(fake.order) if e[0] == "run"]
+            ok(fake.order[runs[0] + 1][0] == "run" and fake.order[runs[0] - 1][0] == "free"
+               and fake.order[runs[1] + 1][0] == "free" and fake.order[-1][0] == "free",
+               f"ไม่ล้าง VRAM ระหว่างช็อตในรอบเดียวกัน ล้างก่อนรอบแรกและหลังจบแต่ละรอบ ({[e[0] for e in fake.order]})")
+            ok(fb.shot("S05")["status"] == "done" and fb.shot("S05")["upscale"]["path"].endswith("_SeedVR2-FlashVSR1.1.mp4")
+               and fb.shot("S06")["upscale"]["path"].endswith("_UP-1080p_SeedVR2.mp4")
+               and fb.shot("S03")["upscale"]["path"].endswith("_UP-1080p_FlashVSR1.1.mp4"),
+               "Smart: ช็อตเด่น (upscale_hero) → SeedVR2 → FlashVSR, VOCAL → SeedVR2, B-ROLL → FlashVSR 1.1")
+            ok(fb.shot("S01")["status"] == "pending_upscale" and fb.shot("S01")["error"]["code"] == "OOM"
+               and fb.shot("S03")["status"] == "done",
+               "ช็อตเดียว OOM กลางรอบ → คืน pending_upscale (OOM) ช็อตอื่นในรอบเดียวกันทำต่อจนเสร็จ")
+            jd = fb.actions("job_done")[-1][1]["result"]
+            ok(sorted(jd["done_shot_ids"]) == ["S03", "S05", "S06"] and jd["failed_shot_ids"] == ["S01"] and "error" not in fb.actions("job_done")[-1][1],
+               "job_done: งานทั้งคิวไม่ล้มเพราะช็อตเดียว")
+            hbs = [c[1] for c in fb.actions("heartbeat")[hb0:] if c[1].get("shot_ids")]
+            ok(hbs and max(len(h["shot_ids"]) for h in hbs) >= 2 and len({h["shot_id"] for h in hbs}) >= 2,
+               "heartbeat ส่ง shot_ids ของทุกช็อตที่ถืออยู่ และหมุน shot_id ให้ Broker เก่าต่ออายุครบทุกช็อต")
+            left = [f for f in glob.glob(os.path.join(out, "autoflow", pid, "**", "*"), recursive=True) if os.path.isfile(f)]
+            ok(not left and not w.held, f"จบชุดแล้วไม่มีไฟล์ชั่วคราวค้าง และไม่ถือ lease ช็อตใดค้าง ({len(left)})")
+            # ชุดละ N ช็อต (RMB_AUTOFLOW_UPSCALE_BATCH) + lease ของช็อตหนึ่งหลุด (Broker v1.3.1 lost_shot_ids) → ข้ามเฉพาะช็อตนั้น
+            shutil.rmtree(os.path.join(pdir, "06_Final", "upscaled_6s", ".cache"), ignore_errors=True)
+            for sid in ("S01", "S03", "S06"):
+                fb.shot(sid).update(status="pending_upscale", lease=None, error=None)
+            w.upscale_batch = 2
+            fb.hb_reply = {"lost_shot_ids": ["S03"]}
+            orig_run = fake.run
+
+            async def slow_up(pid_, prompt):
+                await asyncio.sleep(0.15)
+                await orig_run(pid_, prompt)
+            fake.run = slow_up
+            n0, p0 = len(fake.prompts), w.stats["upscale_passes"]
+            fb.jobs.append(job("J11", "upscale", pid, ["S06", "S03", "S01"], upscale_recipe="smart"))
+            await w.tick()
+            fake.run, fb.hb_reply, w.upscale_batch = orig_run, {}, 8
+            ok(w.stats["upscale_passes"] - p0 == 2 and fb.shot("S06")["status"] == "done" and fb.shot("S01")["status"] == "done"
+               and len(fake.prompts) - n0 == 2,
+               f"แบ่งชุดละ 2 ช็อต: ชุดแรก SeedVR2 (S06) ชุดสอง FlashVSR (S01) ({w.stats['upscale_passes'] - p0} รอบโมเดล)")
+            ok(fb.shot("S03")["status"] == "upscaling" and not any(c[1]["shot_id"] == "S03" and c[1]["to"] in ("done", "pending_upscale")
+                                                                   for c in fb.actions("transition")[-6:]),
+               "Broker ตอบ lost_shot_ids → ข้ามเฉพาะช็อตนั้น (ไม่ส่งผลทับ reconcile) ช็อตอื่นทำต่อ")
+            fb.shot("S03").update(status="done", lease=None)
+            # งาน Manual เข้าคิวระหว่างรอบอัพสเกล (ไม่ล้าง VRAM ระหว่างช็อต) → ล้าง VRAM ก่อนปล่อย GPU ให้ Manual
+            shutil.rmtree(os.path.join(pdir, "06_Final", "upscaled_6s", ".cache"), ignore_errors=True)
+            for sid in ("S01", "S03"):
+                fb.shot(sid).update(status="pending_upscale", lease=None, error=None)
+            fake.order.clear()
+            orig_run = fake.run
+
+            async def manual_arrives(pid_, prompt):
+                if not fake.order.count(("manual", None)):
+                    fake.order.append(("manual", None))
+                    ctx.jobs.current = {"id": "manual-job"}
+
+                    async def done_later():
+                        await asyncio.sleep(0.3)
+                        ctx.jobs.current = None
+                    asyncio.create_task(done_later())
+                await orig_run(pid_, prompt)
+            fake.run = manual_arrives
+            fb.jobs.append(job("J12", "upscale", pid, ["S01", "S03"], upscale_recipe="flashvsr"))
+            await w.tick()
+            fake.run = orig_run
+            ev = [e[0] for e in fake.order]
+            r1 = ev.index("run")
+            ok(ev[r1 + 1] == "free" and ev.count("run") == 2 and fb.shot("S01")["status"] == "done" and fb.shot("S03")["status"] == "done"
+               and any("งาน Manual รอ GPU" in x for x in w.log[-20:]),
+               f"งาน Manual รอ GPU กลางรอบ → ล้าง VRAM ก่อนปล่อย gpu_lock แล้วทำช็อตที่เหลือต่อหลัง Manual ({ev})")
+            # หน่วยย่อย: ลำดับรอบโมเดล + ช็อตเด่นจาก storyboard
+            st = lambda *ks: [{"key": k} for k in ks]  # noqa: E731
+            ok(AutoflowWorker._pick_pass([{"stages": st("flashvsr"), "next": 0}, {"stages": st("seedvr2", "flashvsr"), "next": 0},
+                                          {"stages": st("seedvr2"), "next": 0}]) == "seedvr2",
+               "เลือก SeedVR2 ก่อนเมื่อมีช็อต 2 ต่อ (FlashVSR โหลดครั้งเดียวรวมกับรอบที่ 2)")
+            hero_dir = os.path.join(tmp, "hero", "Projects", "P1", "02_Storyboard")
+            os.makedirs(hero_dir)
+            json.dump({"shots": [{"shot_id": "S01", "upscale_hero": True}, {"shot_id": "S02"}, {"shot_id": "S03", "upscale_hero": "yes"}]},
+                      open(os.path.join(hero_dir, "storyboard.json"), "w"))
+            w_root = w.root
+            w.root = os.path.join(tmp, "hero")
+            ok(w._hero_shots("P1") == {"S01"} and w._hero_shots("missing") == set(),
+               "ช็อตเด่นอ่านจาก storyboard upscale_hero: true (ไม่มีไฟล์ = ไม่มีช็อตเด่น ไม่ล้ม)")
+            w.root = w_root
+            import workflow_builder as wbm  # noqa: E402
+            regu = ctx.registry()["upscalers"]
+            ok(wbm.resolve_smart(regu, "smart", "B-ROLL", hero=True) == "seedvr2_flashvsr"
+               and wbm.resolve_smart(regu, "smart", None) == "flashvsr"
+               and wbm.resolve_smart(regu, "seedvr2", "VOCAL", hero=True) == "seedvr2",
+               "resolve_smart: hero ใช้ได้เฉพาะสูตร smart · Manual (ไม่รู้ชนิดช็อต) ยังใช้ default เดิม")
 
             # ---------------- vram_freed จริง: ComfyUI ล้างไม่ได้ / VRAM ไม่คืน → ไม่รายงาน vram_freed=true ให้ Broker
             import comfy_client  # noqa: E402

@@ -1274,6 +1274,11 @@
           "minimum": 0,
           "maximum": 3,
           "description": "ตัดความเงียบท้ายไฟล์เสียงพากย์ของช็อตนี้ (วินาที) ก่อนวางบนเส้นเวลา ใช้กับ timing_mode = speech_driven (null = ไม่ตัด / ให้ auto_trim_silence ตัดเอง)"
+        },
+        "upscale_hero": {
+          "type": "boolean",
+          "default": false,
+          "description": "ช็อตเด่น (hook / ท่อนฮุก / ภาพปิด): เมื่อสูตรอัพสเกลเป็น smart ใช้ smart.hero ของ models_registry.yaml (ค่าเริ่มต้น SeedVR2 → FlashVSR 2K) เฉพาะช็อตนี้ ช็อตอื่นยังเลือกตามป้าย (VOCAL/DIALOGUE → SeedVR2, B-ROLL → FlashVSR 1.1)"
         }
       },
       "allOf": [

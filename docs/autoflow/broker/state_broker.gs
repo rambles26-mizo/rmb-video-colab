@@ -29,7 +29,7 @@
  * schema: docs/autoflow/schemas/*.schema.json (rmb-autoflow/*@1)
  */
 
-var VERSION = '1.3.0';
+var VERSION = '1.3.1';
 var TZ = 'Asia/Bangkok';
 var LOCK_WAIT_MS = 30000;
 var MAX_APPLIED_KEYS = 500;
@@ -541,7 +541,9 @@ function actUnregisterWorker_(actor, a) {
   });
 }
 
-/** args: { worker_id, status?, job_id?, project_id?, shot_id? } ต่ออายุ lease ของงานและช็อต */
+/** args: { worker_id, status?, job_id?, project_id?, shot_id?, shot_ids? } ต่ออายุ lease ของงานและช็อต
+ *  shot_ids (v1.3.1): Batch Upscale ถือหลายช็อตพร้อมกัน (สถานะ upscaling ระหว่างรอรอบโมเดลถัดไป) ต่ออายุทุกช็อตในคำขอเดียว
+ *  ตอบ lost_shot_ids = ช็อตที่ไม่ได้เป็นเจ้าของ lease แล้ว (worker ข้ามเฉพาะช็อตนั้น ไม่ต้องหยุดทั้งงาน) */
 function actHeartbeat_(actor, a) {
   need_(actor, ['colab_video', 'colab_image']);
   var res = mutateQueue_(actor, function (q) {
@@ -563,16 +565,24 @@ function actHeartbeat_(actor, a) {
     }
     return { paused: q.paused, lease_lost: lost, settings: q.settings };
   });
-  if (a.project_id && a.shot_id && !res.data.lease_lost) {
+  var multi = Array.isArray(a.shot_ids);
+  var ids = multi ? a.shot_ids.filter(function (x) { return typeof x === 'string' && x; }).slice(0, 60) : [];
+  if (a.shot_id && ids.indexOf(a.shot_id) < 0) ids.push(a.shot_id);
+  if (a.project_id && ids.length && !res.data.lease_lost) {
     var r2 = mutateManifest_(a.project_id, actor, null, null, function (m) {
-      var s = shotById_(m, a.shot_id);
-      if (!s.lease || s.lease.owner !== a.worker_id) return { shot_lease_lost: true };
-      s.lease.heartbeat_at = now_();
-      var q2 = loadQueue_().data;
-      s.lease.until = addSec_(q2.settings.lease_seconds);
-      return { shot_lease_lost: false };
+      var t2 = now_();
+      var until = addSec_(loadQueue_().data.settings.lease_seconds);
+      var gone = [];
+      ids.forEach(function (id) {
+        var s = m.shots.filter(function (x) { return x.shot_id === id; })[0];
+        if (!s || !s.lease || s.lease.owner !== a.worker_id) { gone.push(id); return; }
+        s.lease.heartbeat_at = t2;
+        s.lease.until = until;
+      });
+      return { shot_lease_lost: a.shot_id ? gone.indexOf(a.shot_id) >= 0 : false, lost_shot_ids: gone };
     });
     res.data.shot_lease_lost = r2.data.shot_lease_lost;
+    if (multi) res.data.lost_shot_ids = r2.data.lost_shot_ids;
   }
   return res;
 }

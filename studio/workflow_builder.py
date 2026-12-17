@@ -430,12 +430,15 @@ def add_audio_guide(wf: dict, audio_file: str, frame_idx: int = 0) -> str:
     return g
 
 
-def resolve_smart(upscalers: dict, key: str, label: str | None = None) -> str:
-    """สูตร Smart: เลือกตัวอัพสเกลตามชนิดช็อต (by_label) ถ้าไม่รู้ชนิด (โหมด Manual) ใช้ default"""
+def resolve_smart(upscalers: dict, key: str, label: str | None = None, hero: bool = False) -> str:
+    """สูตร Smart: เลือกตัวอัพสเกลตามชนิดช็อต (by_label) ถ้าไม่รู้ชนิด (โหมด Manual) ใช้ default
+    hero=True (ช็อตเด่นที่ storyboard ติด upscale_hero) ใช้สูตร smart.hero เช่น SeedVR2 → FlashVSR 2K"""
     up = (upscalers or {}).get(key) or {}
     sm = up.get("smart")
     if not sm:
         return key
+    if hero and sm.get("hero") in (upscalers or {}) and sm.get("hero") != key:
+        return sm["hero"]
     pick = (sm.get("by_label") or {}).get(label or "", sm.get("default"))
     return pick if pick in upscalers and pick != key else sm.get("default", "flashvsr")
 

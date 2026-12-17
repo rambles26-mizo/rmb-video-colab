@@ -452,6 +452,10 @@ async def main():
                               "flashvsr" if any(n["class_type"].startswith("AILab_FlashVSR") for n in p.values()) else "gen")
             ok([kind(p) for p in new] == ["gen", "gen", "seedvr2", "seedvr2", "flashvsr", "flashvsr"] and fake.freed >= 2,
                "ลำดับ: H3/Wan ทุกช็อต → ล้าง VRAM → SeedVR2 ทุกช็อต → ล้าง VRAM → FlashVSR ทุกช็อต")
+            crfs = {kind(p): [n["inputs"].get("format.codec.encoding.crf") for n in p.values() if n["class_type"] == "SaveVideo"]
+                    for p in new if kind(p) != "gen"}
+            ok(crfs["seedvr2"] == [12.0] and crfs["flashvsr"] == [None],
+               f"Manual 2 ต่อ: รอบกลาง (SeedVR2) บันทึกไฟล์กลาง CRF 12 รอบสุดท้ายใช้ค่าบันทึกเดิม ({crfs})")
             sv = next(p for p in new if kind(p) == "seedvr2")
             ch = next((n for n in sv.values() if n["class_type"] == "SeedVR2TemporalChunk"), None)
             ok(ch is None or 2 <= ch["inputs"].get("temporal_overlap", 0) <= 4,
@@ -551,6 +555,29 @@ async def main():
                and any("ไม่มีโหนด AILab_FlashVSR" in l for l in j["log"]),
                "ไม่มี custom node FlashVSR: ข้ามอัพสเกล แจ้งวิธีแก้ และงานยังเสร็จ")
             fake.missing_nodes = set()
+
+            # ---------------- อัพสเกลช็อตหนึ่งล้ม (OOM) → ใช้ไฟล์เดิม + ล้าง VRAM ก่อนช็อตถัดไป (ไม่ลามทั้งรอบ)
+            orig_run = fake.run
+            failed_once = []
+
+            async def oom_first(pid_, prompt):
+                if not failed_once and any("SeedVR2" in n["class_type"] for n in prompt.values()):
+                    failed_once.append(pid_)
+                    await asyncio.sleep(0.05)
+                    await fake.emit("execution_error", {"prompt_id": pid_, "node_type": "KSampler",
+                                                        "exception_message": "CUDA out of memory"})
+                    return
+                await orig_run(pid_, prompt)
+            fake.run = oom_first
+            fake.freed = 0
+            req.update(name="oom up", upscale="seedvr2", shots=[{"prompt": "a dog", "seconds": 3}, {"prompt": "a cat", "seconds": 3}])
+            async with s.post(f"{base}/api/jobs", json=req) as r:
+                job = await r.json()
+            j = await wait_job(s, base, job["id"])
+            fake.run = orig_run
+            ok(j["status"] == "done" and j["results"][0]["upscaled"] is None and j["results"][1]["upscaled"]
+               and any("อัพสเกลไม่ผ่าน ใช้ไฟล์ต้นฉบับแทน" in l for l in j["log"]) and fake.freed >= 3,
+               f"Manual: อัพสเกลช็อตแรกล้ม → ใช้ไฟล์ต้นฉบับ ล้าง VRAM แล้วช็อตถัดไปอัพสเกลได้ ({fake.freed} ครั้ง)")
 
             # ---------------- workflow บน Drive รุ่นเก่า (ไม่มีทางเลือก flashvsr) → ใช้ไฟล์ใน repo
             old = json.load(open(os.path.join(ROOT, "workflows", "upscale_video.json")))

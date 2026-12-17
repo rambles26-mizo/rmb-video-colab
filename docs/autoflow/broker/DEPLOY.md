@@ -5,7 +5,7 @@ State Broker เป็นผู้เขียนคนเดียวของ 
 ## ขั้นตอน (ประมาณ 10 นาที)
 
 1. เปิด [script.google.com](https://script.google.com) ด้วยบัญชีที่เป็นเจ้าของโฟลเดอร์ `RMB_AutoFlow` → **New project** → ตั้งชื่อ `RMB AutoFlow Broker`
-2. ลบโค้ดเดิมใน `Code.gs` แล้ววางเนื้อหาทั้งหมดจาก [`state_broker.gs`](state_broker.gs) (v1.3.0) → กด 💾 (ชื่อไฟล์ใน Apps Script เป็นอะไรก็ได้)
+2. ลบโค้ดเดิมใน `Code.gs` แล้ววางเนื้อหาทั้งหมดจาก [`state_broker.gs`](state_broker.gs) (v1.3.1) → กด 💾 (ชื่อไฟล์ใน Apps Script เป็นอะไรก็ได้)
 3. ⚙ **Project Settings**
    - Time zone: `(GMT+07:00) Bangkok`
    - **Script properties** → Add: `ROOT_FOLDER_ID` = id ของโฟลเดอร์ `RMB_AutoFlow` (ส่วนท้ายของ URL `https://drive.google.com/drive/folders/<id>`)
@@ -31,6 +31,7 @@ State Broker เป็นผู้เขียนคนเดียวของ 
 
 อัปเดตจากเวอร์ชันก่อน: วางโค้ด `state_broker.gs` ใหม่ → รัน `setupTokens` อีกครั้ง (ได้ `TOKEN_COLAB_MUSIC`) → **Deploy → Manage deployments → Edit → New version** (URL เดิม)
 v1.3.0 ไม่ต้องเพิ่ม token หรือ Script property ใหม่ (manifest เดิมใช้ต่อได้ ช็อตที่ไม่มี `takes[]` / `shot_type` ทำงานแบบเดิม)
+v1.3.1 (Batch Upscale): `heartbeat` รับ `shot_ids` ต่ออายุ lease ทุกช็อตที่ worker ถือไว้ในคำขอเดียว และตอบ `lost_shot_ids` · ไม่มี token/property ใหม่ แค่ Deploy → New version (URL เดิม) · ถ้ายังไม่อัปเดต Colab ใช้ได้ต่อ: worker หมุนต่ออายุทีละช็อตแทน และจำกัดชุดอัพสเกลไว้ 8 ช็อต (lease 600 วิ ยังไม่หมด)
 
 7. ทดสอบ: เปิด `{Web app URL}?action=health` ในเบราว์เซอร์ ต้องได้ `{"ok":true,...}` และจาก NUC: `python nuc/nuc_worker.py check`
 

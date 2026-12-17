@@ -172,10 +172,28 @@ function renderAspect() {
 }
 
 // ---------------------------------------------------------------- duration
+// ช่วงแนะนำของ H3 (17k+5 ที่ 24 fps) จาก registry video.recommended_seconds / max_recommended_seconds
+// คืน "" = อยู่ในช่วง, "soft" = เกินช่วงแนะนำแต่ไม่เกินสูงสุด, "out" = นอกช่วง (เตือนอย่างเดียว ไม่ล็อก)
+function durLevel(sec) {
+  const v = RMB.state?.video || {}, fr = curPreset().frames || {};
+  if (fr.rule && fr.rule !== "h3") return "";
+  const [lo, hi] = v.recommended_seconds || [5, 8], mx = Number(v.max_recommended_seconds || 10);
+  sec = Number(sec);
+  if (sec >= lo && sec <= hi) return "";
+  return sec > hi && sec <= mx ? "soft" : "out";
+}
+function durWarn(sec) {
+  const v = RMB.state?.video || {}, lvl = durLevel(sec);
+  const [lo, hi] = v.recommended_seconds || [5, 8], mx = v.max_recommended_seconds || 10;
+  if (!lvl) return "";
+  return lvl === "soft" ? ` · ℹ️ เกินช่วงแนะนำ ${lo}–${hi} วิ (สูงสุด ${mx} วิ)`
+    : ` · ⚠️ นอกช่วงแนะนำของ H3 ${lo}–${hi} วิ (สูงสุด ${mx} วิ) ภาพ/ลิปซิงก์อาจเพี้ยน`;
+}
 function renderDuration() {
   const v = RMB.state?.video || {};
   const std = v.durations || [3, 4, 5, 6, 8, 10, 12, 15], long = v.long_takes || [20, 30, 45, 60];
-  const btn = (s) => `<button data-s="${s}" class="${+S.seconds === s ? "on" : ""}">${s}s</button>`;
+  const btn = (s) => `<button data-s="${s}" class="${+S.seconds === s ? "on" : ""}${durLevel(s) === "out" && s <= Number(v.max_segment || 15) ? " warn" : ""}"`
+    + `${durLevel(s) === "out" && s <= Number(v.max_segment || 15) ? ' title="นอกช่วงแนะนำของ H3"' : ""}>${s}s</button>`;
   $("#durStd").innerHTML = std.map(btn).join(""); $("#durLong").innerHTML = long.map(btn).join("");
   $("#durStd").style.gridTemplateColumns = `repeat(${Math.min(std.length, 8)}, 1fr)`;
   const fr = curPreset().frames || { fps: 24, rule: "h3" };
@@ -185,7 +203,8 @@ function renderDuration() {
   const per = sec / parts, f = framesFor(per, fr);
   $("#durCard").classList.toggle("story", S.storyboard);
   if (S.storyboard) return setText("#durInfo", "ตั้งความยาวในแต่ละช็อต");
-  setText("#durInfo", parts > 1 ? `${sec} s → ${parts} ช่วง × ${f} frames` : `${sec} s → ${f} frames (${(f / fr.fps).toFixed(2)}s)`);
+  setText("#durInfo", (parts > 1 ? `${sec} s → ${parts} ช่วง × ${f} frames` : `${sec} s → ${f} frames (${(f / fr.fps).toFixed(2)}s)`)
+    + durWarn(per));
 }
 
 // ---------------------------------------------------------------- LoRA
@@ -383,7 +402,8 @@ function renderShots() {
   S.shots.forEach((s, i) => {
     const el = $("#tplShot").content.firstElementChild.cloneNode(true);
     $(".num", el).textContent = `${isImage() ? "ภาพ" : "ช็อต"} ${i + 1}`;
-    $(".dur", el).innerHTML = durs.map((d) => `<option value="${d}">${d} วิ</option>`).join("");
+    $(".dur", el).innerHTML = durs.map((d) => `<option value="${d}">${d} วิ${durLevel(d) === "out" ? " ⚠️" : ""}</option>`).join("");
+    $(".dur", el).title = durWarn(s.seconds).replace(/^ · /, "") || "อยู่ในช่วงแนะนำของ H3";
     $(".dur", el).value = s.seconds; $(".chain", el).checked = !!s.chain && i > 0; $(".prompt", el).value = s.prompt;
     const imgs = RMB.state?.media?.images || [];
     $(".ff", el).innerHTML = `<option value="">🖼 ภาพเริ่มช็อต: ไม่ใช้</option>` + imgs.map((f) => `<option ${f === s.first_frame ? "selected" : ""}>${esc(f)}</option>`).join("");
@@ -391,7 +411,7 @@ function renderShots() {
     const ffShow = () => { $(".ffthumb", el).innerHTML = s.first_frame ? `<img loading="lazy" src="${refUrl(s.first_frame)}" alt="">` : ""; };
     ffShow();
     $(".ff", el).onchange = (e) => { s.first_frame = e.target.value; ffShow(); save(); };
-    $(".dur", el).onchange = (e) => { s.seconds = +e.target.value; queueInfo(); save(); };
+    $(".dur", el).onchange = (e) => { s.seconds = +e.target.value; e.target.title = durWarn(s.seconds).replace(/^ · /, "") || "อยู่ในช่วงแนะนำของ H3"; queueInfo(); save(); };
     $(".chain", el).onchange = (e) => { s.chain = e.target.checked; applyPresetLight(); save(); };
     $(".prompt", el).oninput = (e) => { s.prompt = e.target.value; updatePromptInfo(); queueInfo(); save(); };
     $(".del", el).onclick = () => { if (S.shots.length > 1) { S.shots.splice(i, 1); RMB.queue = null; renderShots(); save(); } };

@@ -4,8 +4,10 @@
   render_drafts  ตัวร่าง 6 วินาที 864x480 / 480x864 ด้วย MiniMax H3 Ref2VA ยาว render_frames (กริด 17k+5 ที่ 24fps)
   upscale        Upscale Only ของตัวร่างที่ผ่าน Gate 3 (SeedVR2 / FlashVSR 1.1 / SeedVR2 → FlashVSR / Smart)
 
-ทุกช็อต:  transition (lease) → ประกอบ prompt (look_bible + ฉาก/prompt_override + camera_movement) → ComfyUI →
+ตัวร่าง ทุกช็อต: transition (lease) → ประกอบ prompt (look_bible + ฉาก/prompt_override + camera_movement) → ComfyUI →
           ล้าง VRAM (/free) → เขียน Drive แบบ .part → transition พร้อม content_hash, probe, model_load_s, render_s, CU
+อัพสเกล (Batch Upscale): ชุดละ ≤ 8 ช็อต โหลดโมเดลรอบละครั้ง SeedVR2 ทุกช็อต → /free → FlashVSR 1.1 ทุกช็อต → /free
+          (ไม่ล้าง VRAM ระหว่างช็อตในรอบเดียวกัน) ช็อตล้มกลางทางใช้ไฟล์จากรอบก่อนหน้า ล้มรอบแรกคืน pending_upscale
 ข้ามช็อตที่ content_hash ตรงกับผลเดิม, heartbeat ต่ออายุ lease ทุก 60 วินาที, งานโหมด Manual ได้คิวก่อนเสมอ
 คิวว่างเกิน 10 นาทีและทุกโปรเจกต์รอคนอนุมัติ → flush Drive แจ้ง Broker แล้วขอให้ notebook เรียก runtime.unassign()
   (ไม่นับเป็นว่างถ้ามีงาน Manual: GPU, 🧊 C++ 3D ในคิว CPU หรือผู้ใช้เพิ่งพิมพ์/คลิกในหน้า Studio เช่นแก้ Storyboard)
@@ -16,6 +18,8 @@
   RMB_AUTOFLOW             1 = เปิด worker ตั้งแต่เริ่ม Studio (ค่าเริ่มต้นปิด เปิดจากสวิตช์ในหน้าเว็บได้)
   RMB_AUTOFLOW_AUDIO_MODE  fully_copy (ค่าเริ่มต้น: ยึดเสียงร้องลงแทร็กเสียงของช็อต) | reference (ใช้เป็นเสียงอ้างอิง)
   RMB_AUTOFLOW_IDLE_MIN    นาทีที่คิวว่างก่อน Auto-Unassign (ค่าเริ่มต้น 10, 0 = ปิด)
+  RMB_AUTOFLOW_UPSCALE_BATCH  ช็อตต่อชุดของ Batch Upscale (ค่าเริ่มต้น 8, 1 = ทีละช็อตแบบเดิม, 0 = ทั้งงานในชุดเดียว
+                           ใช้ 0 ได้เมื่อ Broker เป็น v1.3.1 ขึ้นไปที่ต่อ lease ทุกช็อตด้วย heartbeat shot_ids)
 """
 from __future__ import annotations
 
@@ -34,10 +38,11 @@ import naming
 import workflow_builder as wb
 from autoflow_broker import BrokerClient, BrokerError, copy_atomic, ikey, now_iso, sha256_file, write_atomic
 
-VERSION = "1.0.1"
+VERSION = "1.1.0"
 HEARTBEAT_S = 60
 POLL_S = 20
 CRF_INTERMEDIATE = 12
+UPSCALE_BATCH = 8          # ช็อตต่อชุดของ Batch Upscale (lease 600 วิ ยังพอแม้ Broker เก่าต่ออายุทีละช็อตแบบหมุนเวียน)
 WAITING_STAGES = {"gate1_storyboard", "gate2_references", "gate3_drafts", "gate4_final"}
 TERMINAL_STAGES = {"done", "failed", "cancelled", "paused"}
 UNASSIGN_FLAG = "/content/.rmb_autoflow_unassign"
@@ -112,7 +117,12 @@ class AutoflowWorker:
         self.registered = False
         self.log: list[str] = []
         self.stats = {"shots_rendered": 0, "shots_skipped": 0, "shots_upscaled": 0, "shots_failed": 0, "jobs": 0,
-                      "unassigned": None}
+                      "upscale_passes": 0, "upscale_fallbacks": 0, "unassigned": None}
+        # Batch Upscale: จำนวนช็อตต่อชุด (0 = ทั้งงานในชุดเดียว เหมาะกับ Broker v1.3.1 ที่ต่อ lease ด้วย shot_ids)
+        self.upscale_batch = int(e.get("RMB_AUTOFLOW_UPSCALE_BATCH", UPSCALE_BATCH) or 0)
+        self.held: set[str] = set()          # ช็อตที่ worker ถือ lease อยู่ (upscaling รอรอบโมเดลถัดไป) ต่ออายุทุก heartbeat
+        self.lost_shots: set[str] = set()    # Broker ตอบว่า lease หลุด (lost_shot_ids) → ข้ามเฉพาะช็อตนั้น
+        self._hb_n = 0
         self._sha_cache: dict[str, tuple[float, str]] = {}
         self.last_free: dict | None = None
 
@@ -270,11 +280,25 @@ class AutoflowWorker:
 
     async def _heartbeat(self):
         c = self.current
+        args = {"worker_id": self.worker_id, "status": "busy", "job_id": c["job_id"], "project_id": c["project_id"],
+                "shot_id": c["shot_id"]}
+        held = sorted(self.held)
+        if held:
+            # Batch Upscale ถือหลายช็อตพร้อมกัน: Broker v1.3.1 ต่ออายุทุกช็อตจาก shot_ids ในคำขอเดียว
+            # Broker เก่าอ่านแค่ shot_id → หมุนช็อตที่ต่ออายุทุก heartbeat (ชุด ≤ 8 ช็อต × 60 วิ < lease 600 วิ)
+            args["shot_ids"] = held
+            if len(held) > 1:
+                self._hb_n += 1
+                args["shot_id"] = held[self._hb_n % len(held)]
         try:
-            r = await self._b("heartbeat", {"worker_id": self.worker_id, "status": "busy", "job_id": c["job_id"],
-                                            "project_id": c["project_id"], "shot_id": c["shot_id"]})
+            r = await self._b("heartbeat", args)
             d = r.get("data") or {}
-            if d.get("lease_lost") or d.get("shot_lease_lost"):
+            lost = d.get("lost_shot_ids")
+            if isinstance(lost, list) and not d.get("lease_lost"):
+                if set(lost) - self.lost_shots:
+                    self._log(f"⚠️ lease ของช็อต {', '.join(sorted(set(lost) - self.lost_shots))} หลุด (reconcile คืนคิวแล้ว) ข้ามช็อตนั้น")
+                self.lost_shots.update(lost)
+            elif d.get("lease_lost") or d.get("shot_lease_lost"):
                 self.lease_lost = True
                 self._log(f"⚠️ lease ของ {c['job_id']} {c['shot_id'] or ''} หลุด (reconcile คืนงานแล้ว) จะหยุดหลังช็อตนี้")
         except Exception as e:  # noqa: BLE001
@@ -354,8 +378,10 @@ class AutoflowWorker:
             await self._sleep(5)
         self.state = "busy"
 
-    async def _comfy_run(self, prompt: dict) -> tuple[dict, float, float]:
-        """ส่ง prompt เข้า ComfyUI คืน (outputs, model_load_s, render_s) load = ตั้งแต่ส่งจนสเต็ปแรกของ sampler"""
+    async def _comfy_run(self, prompt: dict, yield_to_manual: bool = False) -> tuple[dict, float, float]:
+        """ส่ง prompt เข้า ComfyUI คืน (outputs, model_load_s, render_s) load = ตั้งแต่ส่งจนสเต็ปแรกของ sampler
+        yield_to_manual (Batch Upscale ที่ไม่ล้าง VRAM ระหว่างช็อต): ถ้างาน Manual รอ GPU อยู่ ล้าง VRAM ก่อนปล่อย gpu_lock
+        ให้งาน Manual เริ่มบน VRAM ว่างเหมือนเดิม (ช็อตถัดไปของชุดโหลดโมเดลใหม่)"""
         t0 = time.time()
         first = {"t": None}
 
@@ -368,6 +394,9 @@ class AutoflowWorker:
             async with lock:
                 pid = await self.ctx.comfy.submit(prompt)
                 outputs = await self.ctx.comfy.wait(pid, on_event)
+                if yield_to_manual and self._manual_busy():
+                    self._log("⏸ งาน Manual รอ GPU: ล้าง VRAM ของโมเดลอัพสเกลก่อนหลีกทาง")
+                    await self._free_vram()
         else:
             pid = await self.ctx.comfy.submit(prompt)
             outputs = await self.ctx.comfy.wait(pid, on_event)
@@ -612,32 +641,96 @@ class AutoflowWorker:
                 self._log(f"{sid}: ⚠️ แจ้งผลล้มไม่ผ่าน {be}")
             return {"ok": False, "cu": (time.time() - t_start) / 3600 * self._cu_rate()}
 
-    # ------------------------------------------------------------------ upscale
+    # ------------------------------------------------------------------ upscale (Batch Upscale)
     async def upscale(self, job: dict, m: dict) -> tuple[list, list, float]:
+        """Batch Upscale: แบ่งช็อตของงานเป็นชุดละ upscale_batch ช็อต แต่ละชุดโหลดโมเดลรอบละครั้ง
+        (เช่น SeedVR2 ทุกช็อตในชุด → /free → FlashVSR 1.1 ทุกช็อต → /free) แทนการโหลด/ล้างโมเดลทุกช็อต
+        ชุดเล็กพอให้ lease ของช็อตที่รอรอบถัดไปไม่หมดอายุ แม้ Broker ยังไม่รองรับ heartbeat แบบ shot_ids"""
         pid = job["project_id"]
         recipe = (job.get("params") or {}).get("upscale_recipe") or m["settings"]["upscale"]["recipe"]
+        hero = await asyncio.to_thread(self._hero_shots, pid)
+        sids = list(job["targets"]["shot_ids"])
+        n = self.upscale_batch if self.upscale_batch > 0 else max(1, len(sids))
         done, failed, cu = [], [], 0.0
-        for sid in job["targets"]["shot_ids"]:
+        for i in range(0, len(sids), n):
             if self.lease_lost or not self.enabled:
                 break
-            await self._wait_manual(job)
-            self.current["shot_id"] = sid
-            try:
-                res = await self.upscale_shot(job, pid, sid, recipe)
-            except BrokerError as e:
-                if e.code in ("CONFLICT", "MAX_ATTEMPTS"):
-                    self._log(f"{sid}: ข้าม ({e.message})")
-                    continue
-                raise
-            if res is None:
-                continue
-            (done if res["ok"] else failed).append(sid)
-            cu += res.get("cu", 0.0)
+            d, f, c = await self._upscale_batch(job, pid, sids[i:i + n], recipe, hero)
+            done += d
+            failed += f
+            cu += c
         self.current["shot_id"] = None
+        self.lost_shots.clear()
         return done, failed, cu
 
-    async def upscale_shot(self, job, pid, sid, recipe) -> dict | None:
-        m = (await self._b("get_manifest", {"project_id": pid}))["data"]
+    def _hero_shots(self, pid: str) -> set:
+        """ช็อตเด่นจาก storyboard ("upscale_hero": true) ใช้กับสูตร Smart เท่านั้น อ่านไม่ได้ = ไม่มีช็อตเด่น (ไม่ทำให้งานล้ม)"""
+        sb = self._read_json(os.path.join(self.pdir(pid), "02_Storyboard", "storyboard.json")) or {}
+        return {s.get("shot_id") for s in sb.get("shots") or [] if isinstance(s, dict) and s.get("upscale_hero") is True}
+
+    @staticmethod
+    def _pick_pass(pending: list[dict]) -> str:
+        """เลือกโมเดลของรอบถัดไป: โมเดลที่ไม่มีช็อตไหนต้องใช้ "ทีหลัง" ก่อน (SeedVR2 ก่อน FlashVSR เมื่อมีช็อต 2 ต่อ)
+        เพื่อให้แต่ละโมเดลโหลดครั้งเดียวต่อชุด ถ้าเลือกไม่ได้ใช้โมเดลที่มีช็อตรอมากสุด"""
+        nexts = [it["stages"][it["next"]]["key"] for it in pending]
+        later = {st["key"] for it in pending for st in it["stages"][it["next"] + 1:]}
+        order = list(dict.fromkeys(nexts))
+        cands = [k for k in order if k not in later] or order
+        return max(cands, key=nexts.count)
+
+    async def _upscale_batch(self, job: dict, pid: str, sids: list, recipe: str, hero: set) -> tuple[list, list, float]:
+        done, failed, cu = [], [], 0.0
+        items: list[dict] = []
+        reg = self.ctx.registry()
+        stage_cache: dict = {}
+
+        def record(res):
+            nonlocal cu
+            if res is None:
+                return
+            (done if res["ok"] else failed).append(res["sid"])
+            cu += res.get("cu", 0.0)
+
+        try:
+            m = (await self._b("get_manifest", {"project_id": pid}))["data"]
+            for sid in sids:
+                if self.lease_lost or not self.enabled:
+                    break
+                self.current["shot_id"] = sid
+                try:
+                    it = await self._upscale_prepare(job, pid, m, sid, recipe, sid in hero, reg, stage_cache)
+                except BrokerError as e:
+                    if e.code in ("CONFLICT", "MAX_ATTEMPTS"):
+                        self._log(f"{sid}: ข้าม ({e.message})")
+                        continue
+                    raise
+                if it and "result" in it:
+                    record(it["result"])
+                elif it:
+                    items.append(it)
+            first, freed = True, True
+            while not (self.lease_lost or not self.enabled):
+                pending = [it for it in items if not it["fail"] and not it["final"] and it["sid"] not in self.lost_shots
+                           and it["next"] < len(it["stages"])]
+                if not pending:
+                    break
+                key = self._pick_pass(pending)
+                batch = [it for it in pending if it["stages"][it["next"]]["key"] == key]
+                await self._upscale_pass(job, pid, key, batch, need_free=first or not freed)
+                first = False
+                freed = await self._free_vram()                 # ล้าง VRAM หลังจบรอบของโมเดลนี้ (ทั้งชุด) ครั้งเดียว
+                for res in await self._upscale_settle(job, pid, items, freed):   # หยุดกลางรอบ: ช็อตที่เสร็จแล้วยังส่งผลได้
+                    record(res)
+        finally:
+            for it in items:
+                self._cleanup_temps(it)
+                self.held.discard(it["sid"])
+            self.current["shot_id"] = None
+        return done, failed, cu
+
+    async def _upscale_prepare(self, job, pid, m, sid, recipe, hero, reg, stage_cache) -> dict | None:
+        """claim ช็อต (pending_upscale → upscaling) ตรวจตัวร่าง/แคช แล้วคืนรายการงานของช็อต
+        คืน {"result": ...} เมื่อจบได้ทันที (อัพสเกลเดิมตรง content_hash หรือเตรียมไม่ผ่าน) คืน None เมื่อช็อตเสร็จไปแล้ว"""
         ms = next(s for s in m["shots"] if s["shot_id"] == sid)
         if ms["status"] == "done":
             return None
@@ -645,102 +738,203 @@ class AutoflowWorker:
             await self._b("transition", {"project_id": pid, "shot_id": sid, "from": "pending_upscale", "to": "upscaling",
                                          "worker_id": self.worker_id, "job_id": job["job_id"]},
                           ikey(job["job_id"], sid, "claim", ms["upscale"]["attempt"] + 1))
-        t_start = time.time()
-        reg = self.ctx.registry()
-        key = wb.resolve_smart(reg.get("upscalers", {}), recipe, ms.get("label"))
+        self.held.add(sid)
+        it = {"sid": sid, "ms": ms, "t_start": time.time(), "temps": [], "up_s": 0.0, "next": 0, "done_keys": [],
+              "fail": None, "final": False, "rel": None, "stages": [], "hero": hero}
         try:
+            key = wb.resolve_smart(reg.get("upscalers", {}), recipe, ms.get("label"), hero=hero)
+            it["key"] = key
             src_rel = ms["draft"]["path"]
             src = os.path.join(self.pdir(pid), src_rel or "")
             if not src_rel or not os.path.exists(src):
                 raise ShotError("MISSING_FILE", f"ไม่พบตัวร่าง {src_rel}")
-            stages = self.ctx.jobs._upscale_stages(reg, key)
-            tools = [str(st["cfg"].get("tag") or st["key"]) for st in stages]
-            uhash = ap.upscale_hash(ms["draft"]["content_hash"] or self._sha(src), key)
-            cache = os.path.join(self.pdir(pid), "06_Final", "upscaled_6s", ".cache", f"{uhash}.json")
-            hit = await asyncio.to_thread(self._read_json, cache)
-            up_s = 0.0
-            freed = True
+            if key not in stage_cache:
+                stage_cache[key] = self.ctx.jobs._upscale_stages(reg, key)
+            it["stages"] = stage_cache[key]
+            if not it["stages"]:
+                raise ShotError("BAD_INPUT", f"สูตรอัพสเกล {key} ไม่มีขั้นตอน")
+            it["src"] = src
+            it["draft_hash"] = ms["draft"]["content_hash"] or await asyncio.to_thread(self._sha, src)
+            it["uhash"] = ap.upscale_hash(it["draft_hash"], key)
+            it["cache"] = os.path.join(self.pdir(pid), "06_Final", "upscaled_6s", ".cache", f"{it['uhash']}.json")
+            hit = await asyncio.to_thread(self._read_json, it["cache"])
             if hit and os.path.exists(os.path.join(self.pdir(pid), hit["path"])):
-                rel = hit["path"]
+                it["rel"] = hit["path"]
+                it["next"] = len(it["stages"])
                 self.stats["shots_skipped"] += 1
-                self._log(f"{sid}: อัพสเกลเดิมตรง content_hash ({rel}) ข้าม")
-            else:
-                # วางตัวร่างในโฟลเดอร์ output ของ ComfyUI ให้ LoadVideo อ่าน ("autoflow/<pid>/x.mp4 [output]")
-                cur = os.path.join(self.ctx.output_dir, "autoflow", pid, os.path.basename(src))
-                temps = [cur]
-                try:
-                    rel, up_s = await self._upscale_stages(pid, sid, ms, src, cur, stages, tools, temps)
-                finally:
-                    for f in temps:                                  # ล้างไฟล์ชั่วคราวใน outputs/autoflow/ ทั้งสำเร็จและล้ม
-                        try:                                         # (ไม่ให้ค้างบน Drive และโผล่ในแกลเลอรี Manual)
-                            os.remove(f)
-                        except OSError:
-                            pass
-                write_atomic(cache, json.dumps({"path": rel, "recipe": key, "at": now_iso()}).encode())
-                self.stats["shots_upscaled"] += 1
-            dst = os.path.join(self.pdir(pid), rel)
-            probe = await asyncio.to_thread(probe_full, dst)
-            patch = {"upscale": {"path": rel, "content_hash": uhash, "probe": probe, "finished_at": now_iso(),
-                                 "upscale_s": round(up_s, 2), "vram_freed": freed}}
-            await self._b("transition", {"project_id": pid, "shot_id": sid, "from": "upscaling", "to": "done",
-                                         "worker_id": self.worker_id, "patch": patch, "cu_rate": self._cu_rate()},
-                          ikey(job["job_id"], sid, "updone"), outbox=True)
-            cu = up_s / 3600 * self._cu_rate()
-            self._log(f"{sid}: ✅ อัพสเกล {rel} ({key}, {up_s:.0f}s)")
-            return {"ok": True, "cu": cu}
+                self._log(f"{sid}: อัพสเกลเดิมตรง content_hash ({it['rel']}) ข้าม")
+                return {"result": await self._upscale_finish(job, pid, it, freed=True)}
+            # วางตัวร่างในโฟลเดอร์ output ของ ComfyUI ให้ LoadVideo อ่าน ("autoflow/<pid>/x.mp4 [output]")
+            it["cur"] = os.path.join(self.ctx.output_dir, "autoflow", pid, os.path.basename(src))
+            it["temps"].append(it["cur"])
+            await asyncio.to_thread(copy_atomic, src, it["cur"])
+            if hero:
+                self._log(f"{sid}: ⭐ ช็อตเด่น ใช้สูตร {key}")
         except BrokerError:
             raise
         except Exception as e:  # noqa: BLE001
-            code = self._err_code(e)
-            self.stats["shots_failed"] += 1
-            self._log(f"{sid}: ❌ อัพสเกล {code} {e}")
-            await self._free_vram()
-            try:
-                await self._b("transition", {"project_id": pid, "shot_id": sid, "from": "upscaling", "to": "pending_upscale",
-                                             "worker_id": self.worker_id, "reason": f"{code}: {str(e)[:300]}",
-                                             "patch": {"error": self._shot_error("upscale", code, str(e))}},
-                              ikey(job["job_id"], sid, "upfail"), outbox=True)
-            except BrokerError as be:
-                self._log(f"{sid}: ⚠️ แจ้งผลล้มไม่ผ่าน {be}")
-            return {"ok": False, "cu": (time.time() - t_start) / 3600 * self._cu_rate()}
+            it["final"] = True
+            res = await self._upscale_fail(job, pid, it, self._err_code(e), str(e))
+            self._cleanup_temps(it)
+            return {"result": res}
+        return it
 
-    async def _upscale_stages(self, pid, sid, ms, src, cur, stages, tools, temps) -> tuple[str, float]:
-        """อัพสเกล 1 ช็อตทีละรอบ (stage) คืน (path สัมพัทธ์ในโปรเจกต์, วินาทีที่ใช้กับ GPU) ไฟล์ชั่วคราวทุกไฟล์ถูกเพิ่มใน temps ให้ผู้เรียกลบ
-        ตอนนี้ยังล้าง VRAM ทุกรอบของทุกช็อต รอบถัดไปจะเปลี่ยนเป็น Batch Upscale (โหลดโมเดลครั้งเดียวต่อรอบหลายช็อต)
-        แบบ JobManager._upscale ของโหมด Manual โดยใช้ฟังก์ชันนี้เป็นหน่วยย่อย"""
-        up_s = 0.0
-        await asyncio.to_thread(copy_atomic, src, cur)
-        for si, st in enumerate(stages):
+    async def _upscale_pass(self, job, pid, key, batch, need_free: bool):
+        """1 รอบของโมเดล key กับทุกช็อตในชุดที่ถึงขั้นนี้ ไม่ล้าง VRAM ระหว่างช็อต (ComfyUI ใช้โมเดลที่โหลดไว้ต่อ)
+        ช็อตที่ล้มถูกทำเครื่องหมาย fail (ล้าง VRAM ทันทีกัน OOM ลาม) แล้วทำช็อตถัดไปต่อ งานทั้งคิวไม่ล้ม"""
+        self.stats["upscale_passes"] += 1
+        it0 = batch[0]
+        cfg0 = it0["stages"][it0["next"]]["cfg"]
+        use_adv = bool(cfg0.get("advanced"))
+        err = None
+        if use_adv and await self.ctx.comfy.has_node(cfg0.get("advanced_node", "")) is False:
+            use_adv = False
+            self._log(f"ℹ️ ไม่มีโหนด {cfg0.get('advanced_node')} ใช้ FlashVSR แบบ preset แทน")
+        if cfg0.get("node") and await self.ctx.comfy.has_node(cfg0["node"]) is False:
+            err = ShotError("COMFY_ERROR", f"ComfyUI ยังไม่มีโหนด {cfg0['node']} ({key})")
+        # ล้าง VRAM ก่อนรอบแรกของชุด (โมเดลตัวร่าง/งานก่อนหน้าอาจค้าง) รอบถัดไปไม่ต้องล้างซ้ำ เพราะหลังจบทุกรอบ
+        # ล้างและยืนยันด้วย /system_stats แล้ว (ล้างซ้ำเฉพาะเมื่อรอบก่อนล้างไม่ผ่าน)
+        if not err and need_free and not await self._free_vram():
+            err = ShotError("OOM", "ล้าง VRAM ก่อนอัพสเกลไม่สำเร็จ")
+        if err:
+            for it in batch:
+                it["fail"] = (it["next"], err.code, str(err))
+            self._log(f"❌ รอบ {key}: {err} ({len(batch)} ช็อตใช้ไฟล์จากรอบก่อนหน้า/คืนคิว)")
+            return
+        self._log(f"🔁 รอบอัพสเกล {key}: {len(batch)} ช็อต ({', '.join(it['sid'] for it in batch)}) โหลดโมเดลครั้งเดียว")
+        for i, it in enumerate(batch):
+            if self.lease_lost or not self.enabled:
+                break
+            if it["sid"] in self.lost_shots:
+                continue
+            await self._wait_manual(job)
+            sid, si = it["sid"], it["next"]
+            st = it["stages"][si]
+            self.current["shot_id"] = sid
             cfg = dict(st["cfg"], crf=CRF_INTERMEDIATE)
-            if cfg.get("advanced") and await self.ctx.comfy.has_node(cfg.get("advanced_node", "")) is False:
+            if not use_adv:
                 cfg.pop("advanced", None)
-            if cfg.get("node") and await self.ctx.comfy.has_node(cfg["node"]) is False:
-                raise ShotError("COMFY_ERROR", f"ComfyUI ยังไม่มีโหนด {cfg['node']} ({st['key']})")
-            # ล้าง VRAM ก่อนรอบแรก (โมเดลตัวร่าง/งานก่อนหน้าอาจค้าง) รอบถัดไปไม่ต้องล้างซ้ำ เพราะหลังจบทุกรอบ
-            # ล้างและยืนยันด้วย /system_stats แล้ว (ประหยัดเวลา/CU รอบละหลายวินาที)
-            if si == 0 and not await self._free_vram():
-                raise ShotError("OOM", "ล้าง VRAM ก่อนอัพสเกลไม่สำเร็จ")
-            relin = os.path.relpath(cur, self.ctx.output_dir).replace(os.sep, "/")
-            up = wb.build_upscale(st["wf"], cfg, video_file=f"{relin} [output]", seed=int(ms["draft"].get("seed") or 1),
-                                  filename_prefix=f"autoflow/{pid}/{sid}_up{si + 1}_{st['key']}")
-            self._log(f"{sid}: อัพสเกลรอบ {si + 1}/{len(stages)} {st['key']}")
+            relin = os.path.relpath(it["cur"], self.ctx.output_dir).replace(os.sep, "/")
+            t0 = time.time()
             try:
-                outputs, load_s, run_s = await self._comfy_run(up)
-            finally:
-                freed = await self._free_vram()
-            up_s += load_s + run_s
-            item = ((outputs.get(wb.find(up, "RMB:save")) or {}).get("images") or [None])[0]
-            if not item:
-                raise ShotError("COMFY_ERROR", f"อัพสเกล {st['key']} ไม่ได้ไฟล์ผลลัพธ์")
-            cur = self._output_path(item)
-            temps.append(cur)
-            if not freed:
-                raise ShotError("OOM", "ล้าง VRAM หลังอัพสเกลไม่สำเร็จ")
-        size = await asyncio.to_thread(naming.probe, cur)
-        name = naming.upscaled_name(os.path.basename(src), size, tools, ".mp4")
+                up = wb.build_upscale(st["wf"], cfg, video_file=f"{relin} [output]",
+                                      seed=int(it["ms"]["draft"].get("seed") or 1),
+                                      filename_prefix=f"autoflow/{pid}/{sid}_up{si + 1}_{st['key']}")
+                self._log(f"{sid}: อัพสเกลรอบ {si + 1}/{len(it['stages'])} {key} (ช็อต {i + 1}/{len(batch)} ของรอบ)")
+                outputs, load_s, run_s = await self._comfy_run(up, yield_to_manual=True)
+                it["up_s"] += load_s + run_s
+                item = ((outputs.get(wb.find(up, "RMB:save")) or {}).get("images") or [None])[0]
+                if not item:
+                    raise ShotError("COMFY_ERROR", f"อัพสเกล {st['key']} ไม่ได้ไฟล์ผลลัพธ์")
+            except Exception as e:  # noqa: BLE001
+                it["up_s"] += max(0.0, time.time() - t0)
+                it["fail"] = (si, self._err_code(e), str(e))
+                self._log(f"{sid}: ❌ อัพสเกลรอบ {si + 1} {key} {it['fail'][1]} {e}")
+                await self._free_vram()                       # OOM/ค้าง: ล้างก่อนช็อตถัดไป (ช็อตถัดไปโหลดโมเดลใหม่)
+                continue
+            it["cur"] = self._output_path(item)
+            it["temps"].append(it["cur"])
+            it["next"] += 1
+            it["done_keys"].append(st["key"])
+            if it["next"] == len(it["stages"]):              # ขั้นสุดท้าย: เขียน Drive + แคชทันที (Colab ดับกลางชุดก็ไม่เสียงาน)
+                try:
+                    it["rel"] = await self._upscale_save(pid, it, it["done_keys"])
+                    await asyncio.to_thread(write_atomic, it["cache"],
+                                            json.dumps({"path": it["rel"], "recipe": it["key"], "at": now_iso()}).encode())
+                except Exception as e:  # noqa: BLE001  เขียน Drive ไม่ได้: คืนคิว (ไม่ใช่ fallback)
+                    it["fail"], it["done_keys"] = (si, "DRIVE_SYNC", f"{type(e).__name__}: {e}"), []
+                    self._log(f"{sid}: ❌ เขียนผลอัพสเกลขึ้น Drive ไม่ได้ {e}")
+
+    async def _upscale_save(self, pid: str, it: dict, keys: list) -> str:
+        """คัดลอกผล (ไฟล์กลาง CRF 12 ใน outputs/autoflow/) ขึ้น Drive 06_Final/upscaled_6s/ ตั้งชื่อตามขนาดจริง + เครื่องมือที่ใช้จริง"""
+        tools = [str(st["cfg"].get("tag") or st["key"]) for st in it["stages"] if st["key"] in keys][:len(keys)]
+        size = await asyncio.to_thread(naming.probe, it["cur"])
+        name = naming.upscaled_name(os.path.basename(it["src"]), size, tools, ".mp4")
         rel = f"06_Final/upscaled_6s/{name}"
-        await asyncio.to_thread(copy_atomic, cur, os.path.join(self.pdir(pid), rel))
-        return rel, up_s
+        await asyncio.to_thread(copy_atomic, it["cur"], os.path.join(self.pdir(pid), rel))
+        return rel
+
+    async def _upscale_settle(self, job, pid, items, freed: bool) -> list[dict]:
+        """ส่งผลช็อตที่จบแล้ว (ครบทุกขั้น / ล้มกลางทาง) ให้ Broker หลังล้าง VRAM ของรอบ (vram_freed เป็นค่าจริง)
+        - ครบทุกขั้น → done
+        - ล้มที่ขั้น 2 ขึ้นไป → fallback ใช้ไฟล์จากรอบก่อนหน้า (เช่น SeedVR2 1080p แทน 2K) → done พร้อมเหตุผลใน history
+        - ล้มที่ขั้นแรก → pending_upscale (retry ตามเพดาน attempt ของ Broker) ไฟล์ชั่วคราวถูกลบทันที"""
+        ready = [it for it in items if not it["final"] and it["sid"] not in self.lost_shots
+                 and (it["fail"] or it["next"] == len(it["stages"]))]
+        if not ready:
+            return []
+        if not freed:
+            freed = await self._free_vram()                   # ลองอีกครั้งก่อนตัดสินว่า VRAM ไม่คืน
+        out = []
+        for it in ready:
+            it["final"] = True
+            sid = it["sid"]
+            try:
+                if not freed:
+                    res = await self._upscale_fail(job, pid, it, "OOM", "ล้าง VRAM หลังอัพสเกลไม่สำเร็จ (ผลที่เสร็จแล้วอยู่ในแคช รอบหน้าข้ามได้)")
+                elif it["fail"] and not it["done_keys"]:
+                    res = await self._upscale_fail(job, pid, it, it["fail"][1], it["fail"][2])
+                elif it["fail"]:
+                    si, code, msg = it["fail"]
+                    it["rel"] = await self._upscale_save(pid, it, it["done_keys"])
+                    it["uhash"] = ap.upscale_hash(it["draft_hash"], f"{it['key']}@{'+'.join(it['done_keys'])}")
+                    reason = (f"fallback: อัพสเกลรอบ {si + 1} {it['stages'][si]['key']} ล้ม ({code}) "
+                              f"ใช้ผลรอบ {'+'.join(it['done_keys'])} แทน: {msg[:200]}")
+                    self._log(f"{sid}: ⚠️ {reason}")
+                    self.stats["upscale_fallbacks"] += 1
+                    res = await self._upscale_finish(job, pid, it, freed=True, reason=reason)
+                else:
+                    res = await self._upscale_finish(job, pid, it, freed=True)
+            except BrokerError as e:
+                if e.code not in ("CONFLICT", "LEASE_LOST"):
+                    raise
+                self._log(f"{sid}: ข้าม ({e.message})")
+                res = None
+            except Exception as e:  # noqa: BLE001  เช่น คัดลอกขึ้น Drive ไม่ได้
+                res = await self._upscale_fail(job, pid, it, self._err_code(e), str(e))
+            self._cleanup_temps(it)
+            out.append(res)
+        return out
+
+    async def _upscale_finish(self, job, pid, it, *, freed: bool, reason: str | None = None) -> dict:
+        sid = it["sid"]
+        probe = await asyncio.to_thread(probe_full, os.path.join(self.pdir(pid), it["rel"]))
+        patch = {"upscale": {"path": it["rel"], "content_hash": it["uhash"], "probe": probe, "finished_at": now_iso(),
+                             "upscale_s": round(it["up_s"], 2), "vram_freed": freed}}
+        args = {"project_id": pid, "shot_id": sid, "from": "upscaling", "to": "done", "worker_id": self.worker_id,
+                "patch": patch, "cu_rate": self._cu_rate()}
+        if reason:
+            args["reason"] = reason
+        await self._b("transition", args, ikey(job["job_id"], sid, "updone"), outbox=True)
+        self.held.discard(sid)
+        if it["up_s"]:
+            self.stats["shots_upscaled"] += 1
+        self._log(f"{sid}: ✅ อัพสเกล {it['rel']} ({'+'.join(it['done_keys']) or it.get('key')}, {it['up_s']:.0f}s)")
+        return {"sid": sid, "ok": True, "cu": it["up_s"] / 3600 * self._cu_rate()}
+
+    async def _upscale_fail(self, job, pid, it, code: str, msg: str) -> dict:
+        sid = it["sid"]
+        self.stats["shots_failed"] += 1
+        self._log(f"{sid}: ❌ อัพสเกล {code} {msg}")
+        try:
+            await self._b("transition", {"project_id": pid, "shot_id": sid, "from": "upscaling", "to": "pending_upscale",
+                                         "worker_id": self.worker_id, "reason": f"{code}: {msg[:300]}",
+                                         "patch": {"error": self._shot_error("upscale", code, msg)}},
+                          ikey(job["job_id"], sid, "upfail"), outbox=True)
+        except BrokerError as be:
+            self._log(f"{sid}: ⚠️ แจ้งผลล้มไม่ผ่าน {be}")
+        self.held.discard(sid)
+        return {"sid": sid, "ok": False, "cu": it["up_s"] / 3600 * self._cu_rate()}
+
+    @staticmethod
+    def _cleanup_temps(it: dict):
+        """ลบไฟล์ชั่วคราวใน outputs/autoflow/ ทั้งสำเร็จและล้ม (ไม่ให้ค้างบน Drive และโผล่ในแกลเลอรี Manual)"""
+        for f in it.get("temps") or []:
+            try:
+                os.remove(f)
+            except OSError:
+                pass
+        it["temps"] = []
 
     # ------------------------------------------------------------------ Auto-Unassign
     def projects_waiting_for_human(self) -> tuple[bool, list[str]]:
