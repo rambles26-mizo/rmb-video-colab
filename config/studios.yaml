@@ -1,0 +1,105 @@
+# RMB Studio · Studio Registry (แถบเมนูซ้าย + การ์ดหน้า Home)
+#
+# เพิ่มสตูดิโอใหม่ = เพิ่ม 1 รายการใน items: ไม่ต้องแก้ HTML/JS
+# ทับค่าเฉพาะเครื่องได้ที่ WORK_DIR/studios.local.yaml (รูปแบบเดียวกัน รายการ id เดียวกันจะถูกแทนที่ทีละฟิลด์,
+# ใส่ hidden: true เพื่อซ่อน) · ลิงก์ Colab อื่นที่เปลี่ยนทุกเซสชันให้ใส่ใน Colab Secrets / env ตามชื่อ url_env
+#
+# ฟิลด์ของแต่ละรายการ
+#   id        ชื่อสั้น a-z0-9_ (ไม่ซ้ำ)
+#   label     ชื่อที่แสดง · icon อีโมจิ 1 ตัว · desc คำอธิบายบนการ์ด Home
+#   group     id ของกลุ่มใน groups (ลำดับเมนูตาม groups แล้วตาม order)
+#   view      หน้าที่มีอยู่แล้วใน Studio: home | studio | story | tools | gallery | dashboard
+#   sub       (เฉพาะ view: tools) up = Upscale Video/Image · c3 = C++ 3D Scene
+#   in_modes  (เฉพาะ view: studio) โหมดอินพุตที่ถือว่าเป็นสตูดิโอนี้ ตัวแรก = ค่าที่สลับไปเมื่อโหมดปัจจุบันไม่อยู่ในรายการ
+#             p2i | t2v | i2v | i2s | v2x | fl2v
+#   url / url_env  ลิงก์ภายนอก (http/https) เช่นหน้าเว็บของ rmb-music-colab · env ชนะ url
+#             ไม่มี view = สตูดิโอภายนอก เปิดแท็บใหม่ · มี view ด้วย = ปุ่มลิงก์เสริมบนการ์ด Home
+#   order     ตัวเลขเรียงในกลุ่ม (ค่าเริ่มต้น = ลำดับในไฟล์ 0, 1, 2, … · แทรกระหว่างได้ด้วยทศนิยม เช่น 6.5)
+#   status    ready (ค่าเริ่มต้น) | soon (แสดงแต่ยังกดไม่ได้) · badge ข้อความเล็กข้างชื่อ
+version: 1
+
+groups:
+  - id: main
+    label: RMB Studio
+  - id: create
+    label: สร้างงาน
+  - id: production
+    label: โปรดักชัน
+  - id: library
+    label: คลัง & ระบบ
+
+items:
+  - id: home
+    label: Home
+    icon: "🏠"
+    group: main
+    view: home
+    desc: การ์ดทางลัดเลือกสตูดิโอ
+
+  - id: image
+    label: Image Studio
+    icon: "🖼"
+    group: create
+    view: studio
+    in_modes: [p2i]
+    url_env: RMB_IMAGE_STUDIO_URL
+    desc: สร้างภาพหลักจากข้อความ (Flux / H3 Image) แล้วแตกเป็น Storyboard · ภาพจาก rmb-image-colab อยู่ใน refmods/from_image/
+
+  - id: image_edit
+    label: Image Edit
+    icon: "🖌"
+    group: create
+    status: soon
+    desc: แก้ไขภาพ (เปลี่ยนชุด / ฉาก / รีทัช) · รอ workflow แก้ภาพใน registry
+
+  - id: video
+    label: Video Studio
+    icon: "🎬"
+    group: create
+    view: studio
+    in_modes: [i2v, t2v, fl2v, v2x, i2s]
+    desc: T2V / I2V / Ref2VA / FL2V / V2V รายช็อต พร้อม @ อ้างอิงภาพ-เสียง
+
+  - id: enhance
+    label: Enhance / Upscale
+    icon: "✨"
+    group: create
+    view: tools
+    sub: up
+    desc: อัพสเกลไฟล์ที่มีอยู่ SeedVR2 / FlashVSR 1.1 / Smart (Batch Upscale ฝั่ง AutoFlow ใช้สูตรเดียวกัน)
+
+  - id: drama
+    label: Drama / Storyboard
+    icon: "🎞"
+    group: production
+    view: story
+    desc: แตกสคริปต์เป็นช็อต · Draft → Approve → Final Upscale · Timeline รวม MP4
+
+  - id: music
+    label: Music Studio
+    icon: "🎵"
+    group: production
+    url_env: RMB_MUSIC_STUDIO_URL
+    desc: เปิดหน้า rmb-music-colab (Colab แยก กัน OOM บน L4) · เพลงที่เสร็จเข้า refmods/from_music/ และเมนู @ เอง
+
+  - id: cpp3d
+    label: 3D Scene
+    icon: "🧊"
+    group: production
+    view: tools
+    sub: c3
+    desc: เรนเดอร์ฉาก 3 มิติด้วยโค้ด C++ (คิว CPU ไม่แย่ง GPU)
+
+  - id: gallery
+    label: Gallery
+    icon: "📁"
+    group: library
+    view: gallery
+    desc: คลังผลงาน + ประวัติการ์ดทั้งหมด
+
+  - id: flow
+    label: Models / Flow Manager
+    icon: "📊"
+    group: library
+    view: dashboard
+    desc: AutoFlow, CU, สุขภาพเครื่อง, โมเดลที่ขาด, สถิติ

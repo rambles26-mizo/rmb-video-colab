@@ -40,13 +40,14 @@ import naming  # noqa: E402
 import workflow_builder as wb  # noqa: E402
 import userdata  # noqa: E402
 import music_bridge  # noqa: E402
+import studios  # noqa: E402
 from cpp3d import Cpp3D, LICENSE_NOTE as CPP3D_LICENSE  # noqa: E402
 
 STATIC = os.path.join(HERE, "static")
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".webp")
 VIDEO_EXT = (".mp4", ".mov", ".webm", ".mkv")
 AUDIO_EXT = (".wav", ".mp3", ".flac", ".m4a", ".ogg", ".aac")
-UI_VERSION = "2.9.2"
+UI_VERSION = "2.10.0"
 DEFAULT_WORK_DIR = "/content/drive/MyDrive/ComfyUI/RMB_Video_Source"
 
 
@@ -120,6 +121,7 @@ class Ctx:
         self.story_takes = userdata.StoryTakes(self.work_dir)  # Take ของ Pro Storyboard (รูปแบบ takes[] ของ AutoFlow)
         self._registry = None
         self._registry_at = 0
+        self._studios = (0.0, None)   # (เวลาอ่าน, ผล) ของ config/studios.yaml แคช 30 วิ เหมือน registry
         self.gemini = Gemini((self.registry() or {}).get("gemini"))
         self.cpp3d = Cpp3D(getattr(args, "cpp3d_dir", None), (self.registry() or {}).get("cpp3d"))   # 🧊 C++ 3D Scene
         self.eleven = ElevenLabs(self.work_dir)
@@ -149,6 +151,13 @@ class Ctx:
                     reg = _merge(reg, yaml.safe_load(fh) or {})
             self._registry, self._registry_at = reg, time.time()
         return self._registry
+
+    def studios(self, force=False) -> dict:
+        at, data = self._studios
+        if data is None or force or time.time() - at > 30:
+            data = studios.load(self.repo_dir, self.work_dir)
+            self._studios = (time.time(), data)
+        return data
 
     def workflow_path(self, name: str) -> str:
         for base in (os.path.join(self.work_dir, "workflows"), os.path.join(self.repo_dir, "workflows")):
@@ -394,6 +403,13 @@ async def index(request):
 @routes.get("/api/state")
 async def api_state(request):
     return J(await asyncio.to_thread(ui_state, request.app["ctx"]))
+
+
+@routes.get("/api/studios")
+async def api_studios(request):
+    """เมนูซ้าย + การ์ด Home ของ Unified Shell (config/studios.yaml) · ?force=1 อ่านไฟล์ใหม่ทันที"""
+    data = await asyncio.to_thread(request.app["ctx"].studios, request.query.get("force") == "1")
+    return J({**data, "ui_version": UI_VERSION})
 
 
 @routes.get("/api/autoflow")
@@ -1420,6 +1436,7 @@ async def api_git_pull(request):
     r, changed = await asyncio.to_thread(pull)
     ctx.git = ctx._git_info()
     ctx.registry(force=True)
+    ctx._studios = (0.0, None)
     if any(f.startswith("studio/") and f.endswith(".py") for f in changed):
         ctx.needs_restart = True
     out = (r.stdout + r.stderr).strip()

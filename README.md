@@ -39,6 +39,12 @@
 | 6 | คู่มือหน้าเว็บ |
 | 7 | ปิดทุกอย่างและซิงก์ Drive |
 
+## v2.10: Unified Shell เฟส 1 · เมนูซ้ายจาก Registry · หน้า Home
+- **เมนูซ้าย (จอ PC กว้าง ≥ 1181px)**: Home · Image Studio · Image Edit (เร็ว ๆ นี้) · Video Studio · Enhance / Upscale · Drama / Storyboard · Music Studio · 3D Scene · Gallery · Models / Flow Manager · ทุกเมนูเปิด **หน้าเดิม** (ไม่มีฟีเจอร์ไหนหาย): Image = โหมด Prompt → Image, Video = โหมด T2V/I2V/FL2V/V2V, Enhance = ✨ Upscale Video/Image, Drama = 🎞 สตอรี่บอร์ด, Flow Manager = 📊 Dashboard
+- **เพิ่มสตูดิโอใหม่ไม่ต้องแก้ HTML/JS**: เพิ่ม 1 รายการใน [`config/studios.yaml`](config/studios.yaml) (หรือ `WORK_DIR/studios.local.yaml` เฉพาะเครื่อง: ซ่อนด้วย `hidden: true`, ทับทีละฟิลด์) · สตูดิโอที่อยู่ Colab แยก (เช่น rmb-music-colab) ใส่ลิงก์ผ่าน `url_env` เช่น `RMB_MUSIC_STUDIO_URL` / `RMB_IMAGE_STUDIO_URL` ใน Colab Secrets · ไฟล์พิมพ์ผิด → รายการนั้นถูกข้ามพร้อมคำเตือนบนหน้า Home (`GET /api/studios`)
+- **แถบบน**: `RMB Studio v2.10.0` · 💾 `free_gb` ของ Drive (ส้มเมื่อต่ำกว่า `guard.drive_min_gb`) · 🧩 Models (ไปที่ตรวจโมเดลใน Dashboard) · ไฟ ComfyUI/Drive/Gemini/AutoFlow และปุ่ม AutoFlow เดิมครบ
+- **กลับไปแบบเดิมได้**: ปุ่ม ☰ แท็บแบบเดิม ใต้เมนู หรือ ⚙ ตั้งค่า → 🧭 เมนูซ้าย · มือถือ/จอแคบใช้แท็บด้านบนเหมือนเดิม (มีแท็บ 🏠 เพิ่ม) · ⇤ ย่อเมนูเหลือไอคอน · `Alt+H` = Home
+
 ## v2.9.2: เพลงจาก `refmods/from_music/` · เมนู @ สด · ชื่อซ้ำไม่ชน
 - **เพลงจาก rmb-music-colab** อยู่ที่ `RMB_Video_Source/refmods/from_music/` (มาตรฐานเดียวกับภาพ `refmods/from_image/`) Studio สแกนเห็นเอง และ `LoadAudio` อ่านได้ (อยู่ใน input ของ ComfyUI) · สัญญา path/ชื่อไฟล์ที่ music-colab ต้องทำตาม: [`docs/MUSIC_HANDOFF.md`](docs/MUSIC_HANDOFF.md)
 - **ย้ายเพลงเดิมอัตโนมัติ (ไม่ลบต้นฉบับ)**: ตอนเปิด Studio คัดลอกไฟล์เสียง + `.json` จาก `RMB_Video_Source/audio/` → `refmods/from_music/` ครั้งเดียวต่อไฟล์ (จำใน `.migrated_from_audio.json`) ชื่อชนแต่เนื้อหาต่าง → เติม `_from_audio` ไม่เขียนทับ · ปิดด้วย `RMB_MUSIC_MIGRATE=0` · สั่งซ้ำ `POST /api/music/migrate`
@@ -432,4 +438,5 @@ python tests/test_cu_ledger.py                                   # บัญช�
 python tests/test_autoflow_worker.py                             # AutoFlow worker กับ Broker + ComfyUI จำลอง
 python tests/test_autoflow.py                                    # ไฟ AutoFlow (Broker จำลอง: ok / 302 / error / timeout)
 python tests/test_music_bridge.py                                # ย้ายเพลง audio/ → refmods/from_music/ (ไม่ลบต้นฉบับ)
+python tests/test_studios.py                                     # Studio Registry ของเมนูซ้าย (config/studios.yaml + local + env URL)
 ```

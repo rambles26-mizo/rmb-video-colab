@@ -241,6 +241,21 @@ async def main():
             ok(ss["comfy"]["online"] and ss["comfy"]["ws"], "system-status: ComfyUI online + WebSocket ต่อแล้ว")
             ok({"gpu", "system", "drive", "render", "git", "uptime_s"} <= set(ss), "system-status มีครบทุกโซน")
 
+            # ---------------- 🧭 Unified Shell: Studio Registry + หน้าเว็บเดิม
+            async with s.get(f"{base}/api/studios") as r:
+                sd = await r.json()
+            sid = {x["id"]: x for x in sd["items"]}
+            ok(r.status == 200 and sd["errors"] == [] and sd["ui_version"] == server.UI_VERSION
+               and {"home", "image", "video", "enhance", "drama", "music", "gallery", "flow", "cpp3d"} <= set(sid),
+               "/api/studios: เมนูซ้ายครบ (Home, Image, Video, Enhance, Drama, Music, Gallery, Flow, 3D)")
+            ok(sid["enhance"]["sub"] == "up" and sid["drama"]["view"] == "story" and sid["music"]["kind"] == "external",
+               "/api/studios: ชี้ไปหน้าเดิม (Upscale / Storyboard) และ Music เป็นลิงก์ Colab แยก")
+            async with s.get(f"{base}/") as r:
+                html = await r.text()
+            ok(all(k in html for k in ('id="sideNav"', 'id="homeView"', 'data-view="studio"', 'id="viewTabs"', "static/shell.js",
+                                       'id="upGo"', 'id="spUpAppr"', 'id="afPill"', 'id="pillAuto"')),
+               "index.html: มีเมนูซ้าย + Home และยังมีแท็บเดิม / Upscale / Upscale Approved / ปุ่ม AutoFlow ครบ")
+
             # ---------------- logs
             await asyncio.sleep(1.2)
             async with s.get(f"{base}/api/logs?level=error") as r:
