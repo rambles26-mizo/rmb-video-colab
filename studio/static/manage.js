@@ -147,7 +147,10 @@
       (expanded && editing && hiddenN ? `<button class="ctl" data-act="restore">↺ คืนปุ่มที่ซ่อน (${hiddenN})</button>` : "") + `</span>`;
     layout();
   }
-  RMB.Chips = { render: () => render(), load };
+  RMB.Chips = { render: () => render(), load,
+    // v2.13 Shot Editor (🎥 Camera Templates): อ่านรายการเดียวกัน + แทรกแบบเดียวกับคลิกปุ่มคีย์ลัด (นับสถิติการใช้)
+    list: () => sorted().filter((c) => !c.hidden),
+    pick: (id) => { const c = chips.find((x) => x.id === id); if (c) { insertChip(c.text); use(c); } } };
 
   function layout() {   // ย่อ = แสดง 2 บรรทัดแรก ปุ่ม ▾ ทั้งหมด อยู่ท้ายบรรทัดที่ 2
     const btns = $$(".chip", box), ctl = $(".chip-ctl", box), more = $(".more", box);
