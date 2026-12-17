@@ -430,7 +430,7 @@
   }
   function refCards(files) {
     $("#refCards").innerHTML = files.length
-      ? files.map((f) => `<figure><img loading="lazy" src="api/refmods/${f.split("/").map(encodeURIComponent).join("/")}" alt=""><button class="rmx" data-f="${esc(f)}" title="🗑 ลบภาพนี้ออกจาก refmods/" aria-label="ลบภาพ">✕</button><figcaption title="${esc(f)}">@${esc(f.split("/").pop().replace(/\.[^.]+$/, ""))}</figcaption></figure>`).join("")
+      ? files.map((f) => `<figure><img loading="lazy" src="api/refmods/${f.split("/").map(encodeURIComponent).join("/")}" alt=""><button class="rmx" data-f="${esc(f)}" title="🗑 ลบภาพนี้ออกจาก refmods/" aria-label="ลบภาพ">✕</button><figcaption title="${esc(f)}">@${esc(RMB.mention?.mentionOf?.(f) || f.split("/").pop().replace(/\.[^.]+$/, ""))}</figcaption></figure>`).join("")
       : '<div class="empty">โฟลเดอร์ refmods/ ยังว่าง วางภาพ Character Sheet ลงใน Google Drive หรืออัปโหลดจากหน้า Studio</div>';
   }
   $("#refCards").addEventListener("click", (e) => { const b = e.target.closest(".rmx"); if (b) RMB.askRefDelete?.(b.dataset.f); });

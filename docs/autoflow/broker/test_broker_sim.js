@@ -371,6 +371,62 @@ ok(manifest().settings.subtitle_enabled === false && manifest().shots.every(s =>
 ok(manifest().shots.every(s => s.shot_type === (s.label === 'B-ROLL' ? 'B_ROLL' : 'VOCAL_SYNC') && s.selected_take_id === null && Array.isArray(s.takes)), 'init_shots ตั้ง shot_type จาก label และ takes[]');
 ok(manifest().shots[11].takes.length === 2 && manifest().shots[11].draft.attempt === 3 && manifest().shots[11].draft.max_attempts === 6, 'init_shots force เก็บเทคเก่าและตัวนับ attempt ไว้ (ไฟล์ไม่ชนกัน)', manifest().shots[11].draft);
 
+// --- v1.4.0 ลำดับคิวข้ามโปรเจกต์: upscale ก่อนเมื่อ priority เท่ากัน + aging
+{
+  const NOW = Date.parse('2026-12-17T12:00:00+07:00');
+  const ago = (min) => fmt(new Date(NOW - min * 60000));
+  const J = (id, kind, priority, min, pid) => ({ job_id: id, kind, priority, created_at: ago(min), project_id: pid || 'P' });
+  const ids = (rows) => rows.map(x => x.job.job_id).join(',');
+  let o = sandbox.queueOrder_([J('A', 'render_drafts', 4, 5, 'P1'), J('B', 'upscale', 4, 1, 'P2')], {}, NOW);
+  ok(ids(o) === 'B,A' && o[0].upscale_first === true, 'priority เท่ากัน: upscale (โปรเจกต์อื่น เข้าคิวทีหลัง) ได้ก่อน render_drafts', o);
+  o = sandbox.queueOrder_([J('A', 'render_drafts', 2, 1), J('B', 'upscale', 4, 1)], {}, NOW);
+  ok(ids(o) === 'A,B', 'priority ต่างกันยังตาม priority (retry = 2 ก่อน upscale = 4)', o);
+  o = sandbox.queueOrder_([J('A', 'gen_references', 4, 9), J('B', 'render_drafts', 4, 9), J('C', 'upscale', 4, 1)], {}, NOW);
+  ok(ids(o) === 'C,B,A', 'ชนิดงานเมื่อเท่ากัน: upscale → render_drafts → gen_references', o);
+  o = sandbox.queueOrder_([J('A', 'render_drafts', 5, 65), J('B', 'upscale', 4, 0)], {}, NOW);
+  ok(ids(o) === 'A,B' && o[0].boost === 2 && o[0].effective_priority === 3 && o[0].waited_min === 65,
+    'aging: render_drafts priority 5 รอ 65 นาที → ดีขึ้น 2 ขั้น (3) แซง upscale ใหม่ priority 4', o);
+  o = sandbox.queueOrder_([J('A', 'render_drafts', 5, 35), J('B', 'upscale', 4, 0)], {}, NOW);
+  ok(ids(o) === 'B,A' && o[1].effective_priority === 4, 'aging 1 ขั้นแล้วเท่ากัน → upscale ยังมาก่อน', o);
+  o = sandbox.queueOrder_([J('A', 'render_drafts', 5, 600)], {}, NOW);
+  ok(o[0].boost === 2 && o[0].effective_priority === 3, 'aging ดีขึ้นได้สูงสุด 2 ขั้น (ค่าเริ่มต้น)', o);
+  o = sandbox.queueOrder_([J('A', 'render_drafts', 2, 600)], {}, NOW);
+  ok(o[0].effective_priority === 1 && o[0].boost === 1, 'aging ไม่ดันต่ำกว่า priority 1', o);
+  o = sandbox.queueOrder_([J('A', 'render_drafts', 5, 600), J('B', 'upscale', 4, 0)], { aging_minutes: 0 }, NOW);
+  ok(ids(o) === 'B,A' && o[1].boost === 0, 'settings.aging_minutes = 0 ปิด aging', o);
+  o = sandbox.queueOrder_([J('A', 'render_drafts', 5, 50), J('B', 'upscale', 4, 0)], { aging_minutes: 10, aging_max_boost: 3 }, NOW);
+  ok(ids(o) === 'A,B' && o[0].boost === 3, 'ปรับ aging_minutes / aging_max_boost ได้จาก active_queue.settings', o);
+  o = sandbox.queueOrder_([J('B', 'upscale', 4, 3), J('A', 'upscale', 4, 3)], {}, NOW);
+  ok(ids(o) === 'A,B', 'เท่ากันทุกอย่าง: เรียงตาม job_id (ผลคงที่)', o);
+
+  // claim จริงผ่าน Broker: เขียนคิวจำลอง 3 งานจาก 2 โปรเจกต์
+  const qp = path.join(ROOT, '_System', 'active_queue.json');
+  const saved = fs.readFileSync(qp, 'utf8');
+  const q = JSON.parse(saved);
+  const W2 = 'colab_video-L4-ccccdddd';
+  const base = q.jobs[0] || q.history[0];
+  const mk = (id, kind, priority, min, pid) => Object.assign(JSON.parse(JSON.stringify(base)), {
+    job_id: id, idempotency_key: 'order:' + id, project_id: pid, kind, priority, status: 'queued', lease: null, attempts: 0,
+    result: null, error: null, created_at: fmt(new Date(Date.now() - min * 60000)) });
+  q.jobs = [mk('J20261217-0901', 'render_drafts', 5, 20, PID), mk('J20261217-0902', 'upscale', 5, 2, '20261216_LastTrainHome'),
+    mk('J20261217-0903', 'render_drafts', 5, 1, '20261216_LastTrainHome')];
+  q.workers = q.workers.filter(w => w.worker_id !== W2);
+  fs.writeFileSync(qp, JSON.stringify(q, null, 2));
+  r = call(VID, 'register_worker', { worker: { worker_id: W2, kind: 'colab_video', gpu: 'NVIDIA L4', boot_id: 'ccccdddd-0000-0000-0000-000000000000', cu_rate_per_hr: 1.8, accepts: ['render_drafts', 'upscale'], status: 'idle' } });
+  ok(r.ok, 'ลงทะเบียน worker ตัวที่ 2 สำหรับทดสอบลำดับคิว', r);
+  r = call(N8N, 'queue_order', {});
+  ok(r.ok && r.data.map(x => x.job_id).join(',') === 'J20261217-0902,J20261217-0901,J20261217-0903' && r.data[0].rank === 1,
+    'queue_order แสดงลำดับที่ claim จะเลือก (upscale ก่อน แล้วตาม created_at)', r);
+  r = call(VID, 'claim', { worker_id: W2 });
+  ok(r.ok && r.data.job.job_id === 'J20261217-0902' && r.data.order.upscale_first === true && r.data.order.effective_priority === 5,
+    'claim: upscale ของอีกโปรเจกต์ได้ก่อน render_drafts priority เท่ากันที่เข้าคิวก่อน (ตอบ order ให้ worker)', r);
+  r = call(VID, 'job_done', { worker_id: W2, job_id: 'J20261217-0902' });
+  ok(r.ok, 'จบงาน upscale', r);
+  r = call(VID, 'claim', { worker_id: W2 });
+  ok(r.ok && r.data.job.job_id === 'J20261217-0901', 'claim ถัดไป: render_drafts ที่รอนานกว่าได้ก่อน', r);
+  fs.writeFileSync(qp, saved);
+}
+
 // --- BROKER_SECRET (ชั้นที่สอง)
 sandbox.PropertiesService.getScriptProperties().setProperty('BROKER_SECRET', 'broker-secret-test-0123456789');
 r = call(N8N, 'get_queue', {});

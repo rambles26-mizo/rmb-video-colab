@@ -130,7 +130,7 @@ pending_draft ──(Broker claim: lease, attempt+1, seed ใหม่)──▶
 ## คิวงาน (`_System/active_queue.json`)
 
 1. n8n เรียก `enqueue` เพิ่มงาน `queued` (ชนิด `render_drafts`, `upscale`, `gen_references`) พร้อม `idempotency_key`, `manifest_rev` และ `params.storyboard_rev`
-2. Colab ลงทะเบียน (`register_worker`) แล้วเรียก `claim` Broker เลือกงานตาม priority แล้ว created_at และให้ `lease` ภายใต้ล็อกเดียว ไม่มีการจองซ้อน
+2. Colab ลงทะเบียน (`register_worker`) แล้วเรียก `claim` Broker เลือกงานข้ามโปรเจกต์ (v1.4.0) ตามลำดับ: **priority หลังบวก aging** (รอครบทุก `aging_minutes` = 30 นาที ดีขึ้น 1 ขั้น สูงสุด `aging_max_boost` = 2 ขั้น ไม่ต่ำกว่า 1, ตั้งใน `active_queue.settings`) → **priority เท่ากัน `upscale` มาก่อน** `render_drafts` มาก่อน `gen_references` → `created_at` เก่าก่อน แล้วให้ `lease` ภายใต้ล็อกเดียว ไม่มีการจองซ้อน · `claim` ตอบ `order` (effective_priority, boost, waited_min, upscale_first) ให้ worker เขียน log · ดูลำดับปัจจุบันได้ด้วย action `queue_order` (อ่านอย่างเดียว) · `priority` ในไฟล์ไม่ถูกแก้
 3. ก่อนทำแต่ละช็อต Colab เรียก `transition pending_draft → rendering_draft` (ได้ lease ของช็อต) แล้วตรวจ `content_hash` ถ้ามีผลเดิมที่ตรงกันข้ามการเรนเดอร์ได้
 4. ระหว่างเรนเดอร์ส่ง `heartbeat` ทุก 60 วินาที หลังจบทุกช็อต: `/free` ของ ComfyUI (`unload_models` + `free_memory`) + `torch.cuda.empty_cache()` แล้วส่ง `transition → review` พร้อม `vram_freed: true` (Broker ไม่รับถ้าไม่ล้าง VRAM ตามกฎ L4 24GB)
 5. `reconcile` ของ n8n คืนงาน/ช็อตที่ lease หมดอายุ ลบ worker ที่เงียบเกิน 15 นาที และปลดสถานะ worker ที่ค้างงานที่ถูกคืนไปแล้ว

@@ -91,6 +91,18 @@
           "minimum": 0,
           "maximum": 120,
           "description": "worker ปิด Colab เอง (google.colab.runtime.unassign) เมื่อคิวว่างเกินกี่นาที (0 = ไม่ปิดเอง)"
+        },
+        "aging_minutes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1440,
+          "description": "(ไม่บังคับ, Broker v1.4.0) งานที่รอครบทุกกี่นาทีได้ priority ดีขึ้น 1 ขั้นตอน claim (ไม่ตั้ง = 30, 0 = ปิด aging) priority ในไฟล์ไม่เปลี่ยน"
+        },
+        "aging_max_boost": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 8,
+          "description": "(ไม่บังคับ, Broker v1.4.0) priority ดีขึ้นจาก aging ได้สูงสุดกี่ขั้น (ไม่ตั้ง = 2) และไม่ต่ำกว่า 1 · priority เท่ากันหลังบวกแล้ว: upscale ก่อน render_drafts ก่อน gen_references แล้วจึงตาม created_at"
         }
       }
     },
@@ -203,7 +215,7 @@
     "jobs": {
       "type": "array",
       "maxItems": 200,
-      "description": "งานที่ยังไม่จบ (queued / leased / running) worker เลือกงานตาม priority น้อยไปมาก แล้วตาม created_at เก่าไปใหม่",
+      "description": "งานที่ยังไม่จบ (queued / leased / running) Broker เลือกงานให้ worker ตาม priority (หลังบวก aging) น้อยไปมาก → upscale ก่อน render_drafts ก่อน gen_references → created_at เก่าไปใหม่",
       "items": {
         "$ref": "#/$defs/job"
       }

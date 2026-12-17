@@ -877,6 +877,8 @@ body.view-cpp3d:not(.view-dashboard) .modes { visibility: visible; }
 .at-it small { font-size: 10.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .at-it i { font-style: normal; font-size: 10.5px; padding: 1px 5px; border-radius: 5px; background: rgba(139,108,255,.25); }
 .at-it i.add { background: transparent; color: var(--accent2); }
+.at-it .at-ico { font-style: normal; width: 34px; height: 34px; display: grid; place-items: center; border-radius: 6px; background: rgba(78,205,196,.14); flex: none; font-size: 17px; }
+.at-chip.aud { background: rgba(78,205,196,.14); }
 .at-chips { margin-top: 5px; font-size: 11.5px; line-height: 1.9; color: var(--muted); overflow-wrap: anywhere; }
 .at-chip { display: inline-flex; align-items: center; gap: 4px; vertical-align: middle; margin: 0 2px; padding: 1px 3px 1px 2px; border-radius: 999px;
   background: rgba(139,108,255,.2); border: 1px solid rgba(139,108,255,.45); color: var(--text); line-height: 1.3; }
