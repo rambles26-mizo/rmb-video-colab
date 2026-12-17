@@ -44,6 +44,7 @@ import studios  # noqa: E402
 import charsheet  # noqa: E402
 import pipeline_manifest as pm  # noqa: E402
 import pipeline_runner  # noqa: E402
+import pipeline_webhook  # noqa: E402
 from cpp3d import Cpp3D, LICENSE_NOTE as CPP3D_LICENSE  # noqa: E402
 
 STATIC = os.path.join(HERE, "static")
@@ -1943,7 +1944,10 @@ def _pipelines(app) -> pipeline_runner.PipelineManager:
         store = pm.ManifestStore(os.environ.get("RMB_AUTOFLOW_ROOT") or pm.DEFAULT_AUTOFLOW_ROOT,
                                  presets=presets or None, upscalers=ups or None)
         base = os.environ.get("RMB_PIPELINE_API") or f"http://127.0.0.1:{getattr(ctx.args, 'port', 7860)}"
-        hook = getattr(ctx, "pipeline_on_event", None)     # PR D: webhook n8n / LINE OA
+        hook = getattr(ctx, "pipeline_on_event", None)
+        if hook is None:   # webhook n8n / LINE OA: เฉพาะ cross_colab + enabled, non-blocking, ล้มก็ไม่หยุด pipeline
+            ctx.pipeline_webhook = pipeline_webhook.PipelineWebhook(log_fn=lambda t: ctx.slog.add(t, "warn"))
+            hook = ctx.pipeline_webhook.on_event
 
         def on_event(kind, data, m):
             ctx.slog.add(f"▶ Pipeline {data['pipeline_id']}: {kind} · {data.get('step', '')} · {data['status']}",
@@ -2211,6 +2215,8 @@ async def on_cleanup(app):
         await app["ctx"].af_worker.stop()
     if getattr(app["ctx"], "pipelines", None):
         await app["ctx"].pipelines.close()
+    if getattr(app["ctx"], "pipeline_webhook", None):
+        await app["ctx"].pipeline_webhook.close()
     await app["proxy_session"].close()
     await app["ctx"].comfy.close()
 

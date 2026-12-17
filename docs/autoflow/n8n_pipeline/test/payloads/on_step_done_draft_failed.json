@@ -1,0 +1,29 @@
+{
+  "sent_at": "2026-12-17T12:00:00Z",
+  "pipeline_id": "20261217_RainyBangkok",
+  "title": "Rainy Bangkok MV",
+  "mode": "cross_colab",
+  "auto_approve": false,
+  "event": "step_done",
+  "event_id": "22222222222222222222222222222222",
+  "status": "drafting",
+  "step": "draft",
+  "shot_id": "S03",
+  "ok": false,
+  "error": "CUDA out of memory",
+  "progress": {
+    "total": 4,
+    "states": {
+      "pending": 1,
+      "draft_running": 0,
+      "draft_done": 2,
+      "approved": 0,
+      "upscaling": 0,
+      "upscaled": 0,
+      "failed": 1
+    },
+    "assets_ready": true,
+    "concat_done": false,
+    "final_path": null
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "sent_at": "2026-12-17T12:00:00Z",
+  "pipeline_id": "20261217_RainyBangkok",
+  "title": "Rainy Bangkok MV",
+  "mode": "cross_colab",
+  "auto_approve": false,
+  "event": "step_done",
+  "event_id": "11111111111111111111111111111111",
+  "status": "upscaling",
+  "step": "upscale",
+  "progress": {
+    "total": 4,
+    "states": {
+      "pending": 0,
+      "draft_running": 0,
+      "draft_done": 0,
+      "approved": 0,
+      "upscaling": 0,
+      "upscaled": 4,
+      "failed": 0
+    },
+    "assets_ready": true,
+    "concat_done": true,
+    "final_path": null
+  },
+  "shots": [
+    "S01",
+    "S02",
+    "S03",
+    "S04"
+  ],
+  "job_status": "done"
+}
