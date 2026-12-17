@@ -115,10 +115,13 @@
     $("#stCharList").innerHTML = chars.length ? chars.map((c, i) => `<div class="st-char${c.image === lock ? " locked" : ""}">
         <img loading="lazy" src="${refUrl(c.image)}" alt="">
         <div class="st-cbody"><b>${esc(c.name)}</b><small>${esc(c.desc || "ไม่มีคำบรรยาย")}</small>
-          <div class="row wrap gap"><button class="sm" data-use="${i}" title="ใส่ภาพในช่อง <Picture N> และแทรกแท็กในช็อตที่คลิกล่าสุด">＋ ใส่ในช็อต</button>
+          ${c.sheet ? `<div class="st-views" title="Character Sheet: Front / Back / Side / Face">${["front", "back", "side", "face"].map((v) => c.sheet[v]
+            ? `<img loading="lazy" src="${refUrl(c.sheet[v])}" alt="${v}" title="${v}">` : `<i title="${v}: ยังไม่มีภาพ">${v[0].toUpperCase()}</i>`).join("")}</div>` : ""}
+          <div class="row wrap gap">${RMB.charSheet ? `<button class="sm" data-sheet="${i}" title="Character Sheet: ภาพโปรไฟล์ + 4 มุม (Front / Back / Side / Face)">📋 Sheet</button>` : ""}<button class="sm" data-use="${i}" title="ใส่ภาพในช่อง <Picture N> และแทรกแท็กในช็อตที่คลิกล่าสุด">＋ ใส่ในช็อต</button>
             <button class="sm" data-lock="${i}" title="ใช้เป็นภาพหลักตอนแตกบท (ล็อกตัวละคร + สไตล์)">🔒 ภาพหลัก</button></div></div></div>`).join("")
       : '<div class="empty">ยังไม่มีโปรไฟล์ตัวละคร · กด ⚙ จัดการโปรไฟล์ แล้วกด + บันทึกตัวละคร ในหน้าสร้างงาน</div>';
     $$("[data-use]", $("#stCharList")).forEach((b) => b.onclick = () => useCharacter(chars[+b.dataset.use]));
+    $$("[data-sheet]", $("#stCharList")).forEach((b) => b.onclick = () => RMB.charSheet?.(chars[+b.dataset.sheet].name));
     $$("[data-lock]", $("#stCharList")).forEach((b) => b.onclick = () => setLock(chars[+b.dataset.lock].image));
     const imgs = (RMB.state?.media?.images || []).filter((f) => f.startsWith("from_image/"));
     setText("#stFromImgN", String(imgs.length));
@@ -128,6 +131,7 @@
       : '<div class="empty">ยังไม่มีภาพจาก Image Studio · ภาพที่ rmb-image-colab ส่งเข้า <code>refmods/from_image/</code> บน Drive จะแสดงที่นี่ (กด ⟳ รีเฟรช)</div>';
     $$("[data-img]", $("#stFromImg")).forEach((b) => b.onclick = () => setLock(b.dataset.img));
   }
+  RMB.storyCharsReload = () => { charsAt = 0; return loadChars(); };   // v2.14: Character Sheet แก้แล้วให้การ์ดอัปเดต
   $("#stCharRefresh").onclick = (e) => RMB.busy ? RMB.busy(e.currentTarget, () => loadChars(true)) : loadChars(true);
   $("#stCharManage").onclick = () => {
     RMB.setView("studio");

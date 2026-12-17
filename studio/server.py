@@ -41,13 +41,14 @@ import workflow_builder as wb  # noqa: E402
 import userdata  # noqa: E402
 import music_bridge  # noqa: E402
 import studios  # noqa: E402
+import charsheet  # noqa: E402
 from cpp3d import Cpp3D, LICENSE_NOTE as CPP3D_LICENSE  # noqa: E402
 
 STATIC = os.path.join(HERE, "static")
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".webp")
 VIDEO_EXT = (".mp4", ".mov", ".webm", ".mkv")
 AUDIO_EXT = (".wav", ".mp3", ".flac", ".m4a", ".ogg", ".aac")
-UI_VERSION = "2.13.0"
+UI_VERSION = "2.14.0"
 DEFAULT_WORK_DIR = "/content/drive/MyDrive/ComfyUI/RMB_Video_Source"
 
 
@@ -735,9 +736,15 @@ def _save_chars(ctx, data: list[dict]) -> None:
     os.replace(tmp, _chars_path(ctx))
 
 
+def _chars_out(ctx, data: list[dict]) -> list[dict]:
+    """v2.14 Character Sheet: เติม views_auto / sheet (ภาพ 4 มุมจากชื่อไฟล์ใน refmods/) ให้หน้าเว็บ · ไฟล์บน Drive ไม่เปลี่ยน"""
+    return charsheet.enrich(data, ctx.refmods(IMAGE_EXT))
+
+
 @routes.get("/api/characters")
 async def api_characters(request):
-    return J(await asyncio.to_thread(_load_chars, request.app["ctx"]))
+    ctx = request.app["ctx"]
+    return J(await asyncio.to_thread(lambda: _chars_out(ctx, _load_chars(ctx))))
 
 
 @routes.post("/api/characters")
@@ -748,11 +755,46 @@ async def api_characters_save(request):
     image = str(b.get("image", ""))
     if not name or not _safe(ctx.input_dir, image):
         return J({"error": "ใส่ชื่อตัวละครและเลือกภาพใน refmods/ ก่อน"}, 400)
+    old = next((c for c in _load_chars(ctx) if c.get("name") == name), {})
     data = [c for c in _load_chars(ctx) if c["name"] != name]
-    data.append({"name": name, "image": image, "desc": str(b.get("desc", "")).strip()[:300], "saved_at": time.time()})
+    item = {"name": name, "image": image, "desc": str(b.get("desc", "")).strip()[:300], "saved_at": time.time()}
+    # views (ไม่บังคับ): ส่งมา = แทนที่ · ไม่ส่ง (ฟอร์มเดิมในหน้าสร้างงาน) = เก็บค่าเดิมไว้
+    views = charsheet.clean_views(b["views"] if isinstance(b.get("views"), dict) else old.get("views"),
+                                  lambda rel: bool(_safe(ctx.input_dir, rel)))
+    if views:
+        item["views"] = views
+    data.append(item)
     data.sort(key=lambda c: c["name"].lower())
     await asyncio.to_thread(_save_chars, ctx, data)
-    return J(data)
+    return J(_chars_out(ctx, data))
+
+
+@routes.post("/api/characters/{name}/views")
+async def api_characters_view(request):
+    """ตั้ง / ล้างภาพ 1 มุมของ Character Sheet {"view": "front|back|side|face|sheet", "image": "<refmods>" | ""}"""
+    ctx = request.app["ctx"]
+    b = await request.json()
+    view = charsheet.ALIAS.get(str(b.get("view", "")).lower(), str(b.get("view", "")).lower())
+    image = str(b.get("image") or "")
+    if view not in charsheet.SLOTS:
+        return J({"error": f"มุมภาพต้องเป็น {' / '.join(charsheet.SLOTS)}"}, 400)
+    if image and not _safe(ctx.input_dir, image):
+        return J({"error": "เลือกภาพที่อยู่ใน refmods/ เท่านั้น"}, 400)
+    data = _load_chars(ctx)
+    c = next((x for x in data if x.get("name") == request.match_info["name"]), None)
+    if c is None:
+        return J({"error": "ไม่พบโปรไฟล์ตัวละครนี้"}, 404)
+    views = dict(c.get("views") or {})
+    if image:
+        views[view] = image
+    else:
+        views.pop(view, None)
+    if views:
+        c["views"] = views
+    else:
+        c.pop("views", None)
+    await asyncio.to_thread(_save_chars, ctx, data)
+    return J(_chars_out(ctx, data))
 
 
 @routes.delete("/api/characters/{name}")
@@ -760,7 +802,7 @@ async def api_characters_delete(request):
     ctx = request.app["ctx"]
     data = [c for c in _load_chars(ctx) if c["name"] != request.match_info["name"]]
     await asyncio.to_thread(_save_chars, ctx, data)
-    return J(data)
+    return J(_chars_out(ctx, data))
 
 
 _PROBE: dict = {}
