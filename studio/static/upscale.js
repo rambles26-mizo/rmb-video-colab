@@ -5,9 +5,11 @@
   const ORDER = ["seedvr2", "flashvsr", "seedvr2_flashvsr", "ultrasharp", "relayvsr"];
   const NOTE = { seedvr2: "≈1080p · ผิว/เส้นผมสมจริง", flashvsr: "≈1080p · คมชัดเร็ว", seedvr2_flashvsr: "2K · 2 ต่อ ล้าง VRAM ทุกขั้น",
     ultrasharp: "×2 · เร็วมาก", relayvsr: "×2 · เร็ว (LightX2V)" };
-  const U = { files: [], sel: [], probes: {}, key: localStorage.rmbUpKey || "seedvr2", search: "" };
+  const U = { files: [], sel: [], probes: {}, key: localStorage.rmbUpKey || "seedvr2", search: "", kind: "video" };
+  const IMG = /\.(png|jpe?g|webp)$/i;
+  const isImg = () => U.kind === "image";
 
-  const ups = () => (RMB.state?.upscalers || []).filter((u) => u.key !== "off" && u.tools?.length)
+  const ups = () => (RMB.state?.upscalers || []).filter((u) => u.key !== "off" && u.tools?.length && (!isImg() || u.image))
     .sort((a, b) => (ORDER.indexOf(a.key) + 99) % 99 - (ORDER.indexOf(b.key) + 99) % 99);
   const vurl = (rel) => "api/outputs/" + rel.split("/").map(encodeURIComponent).join("/");
   const fmtS = (s) => s == null ? "" : `${Number(s).toFixed(1)}s`;
@@ -16,7 +18,7 @@
     const list = ups();
     if (!list.some((u) => u.key === U.key) && list[0]) U.key = list[0].key;
     $("#upOpts").innerHTML = list.map((u) => `<button class="up-opt ${u.key === U.key ? "on" : ""}" data-k="${esc(u.key)}">
-      <b>${esc(u.label)}</b><small>${esc(NOTE[u.key] || `×${u.factor}`)}${u.missing?.length ? ` · <span class="miss">⚠ ขาดไฟล์ ${u.missing.length}</span>` : ""}</small></button>`).join("");
+      <b>${esc(u.label)}</b><small>${esc(isImg() ? `ภาพนิ่ง ×${u.image_factor}` : (NOTE[u.key] || `×${u.factor}`))}${u.missing?.length ? ` · <span class="miss">⚠ ขาดไฟล์ ${u.missing.length}</span>` : ""}</small></button>`).join("");
     $$("#upOpts .up-opt").forEach((b) => b.onclick = () => { U.key = b.dataset.k; localStorage.rmbUpKey = U.key; renderOpts(); renderSel(); });
   }
 
@@ -25,10 +27,10 @@
     const items = U.files.filter((f) => !q || f.file.toLowerCase().includes(q)).slice(0, 120);
     $("#upList").innerHTML = items.length ? items.map((f) => `<div class="up-item ${U.sel.includes(f.file) ? "on" : ""}" data-f="${esc(f.file)}">
         <input type="checkbox" ${U.sel.includes(f.file) ? "checked" : ""} tabindex="-1">
-        <video preload="none" muted src="${vurl(f.file)}#t=0.3"></video>
+        ${IMG.test(f.file) ? `<img loading="lazy" src="${vurl(f.file)}" alt="">` : `<video preload="none" muted src="${vurl(f.file)}#t=0.3"></video>`}
         <div class="nm" title="${esc(f.file)}">${esc(f.file)}<br><small>${f.size_mb} MB · ${new Date(f.mtime * 1000).toLocaleString("th-TH", { dateStyle: "short", timeStyle: "short" })}</small></div>
         <small>${/_UP-/.test(f.file) ? "อัพสเกลแล้ว" : ""}</small></div>`).join("")
-      : `<div class="muted small">${U.files.length ? "ไม่พบไฟล์ที่ตรงกับคำค้น" : "ยังไม่มีวิดีโอใน outputs/"}</div>`;
+      : `<div class="muted small">${U.files.length ? "ไม่พบไฟล์ที่ตรงกับคำค้น" : (isImg() ? "ยังไม่มีภาพใน outputs/" : "ยังไม่มีวิดีโอใน outputs/")}</div>`;
     // โหลดภาพตัวอย่างเฉพาะที่มองเห็น
     const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { e.target.preload = "metadata"; io.unobserve(e.target); } }));
     $$("#upList video").forEach((v) => io.observe(v));
@@ -60,7 +62,7 @@
       if (p.error) return `<div class="up-row"><div class="nm">${esc(rel)}</div><button class="x" data-rm="${esc(rel)}">✕</button><div class="out" style="color:var(--danger)">${esc(p.error)}</div></div>`;
       const t = p.targets?.[U.key];
       if (gu.warn_px && p.size[0] * p.size[1] >= gu.warn_px) warn.push(gu.warn);
-      eta += (p.size[0] * p.size[1] / 1e6) * (p.seconds || 5) * (gu.s_per_unit || 20);
+      eta += p.image ? 20 : (p.size[0] * p.size[1] / 1e6) * (p.seconds || 5) * (gu.s_per_unit || 20);
       return `<div class="up-row"><div class="nm" title="${esc(rel)}">${esc(rel.split("/").pop())}</div><button class="x" data-rm="${esc(rel)}" title="เอาออก">✕</button>
         <div class="res">${p.size[0]}×${p.size[1]} (${p.level}) → ${t ? `${t.size[0]}×${t.size[1]} (${t.level})` : "?"} · ${fmtS(p.seconds)}</div>
         <div class="out" title="${esc(t?.name || "")}">💾 ${esc(t?.name || "")}</div></div>`;
@@ -76,7 +78,7 @@
   }
 
   async function loadFiles() {
-    try { U.files = (await api("api/upscale/sources")).files || []; } catch (e) { U.files = []; toast("โหลดรายการไฟล์ไม่ได้: " + e.message); }
+    try { U.files = (await api("api/upscale/sources" + (isImg() ? "?kind=image" : ""))).files || []; } catch (e) { U.files = []; toast("โหลดรายการไฟล์ไม่ได้: " + e.message); }
     renderList();
   }
 
@@ -113,7 +115,7 @@
     const u = ups().find((x) => x.key === U.key);
     if (u?.missing?.length && !confirm(`สูตร ${u.label} ยังขาดไฟล์โมเดล ${u.missing.length} ไฟล์ งานจะข้ามการอัพสเกล ส่งงานต่อหรือไม่?`)) return;
     try {
-      const job = await api("api/upscale", { files: U.sel, upscale: U.key, name: "upscale" });
+      const job = await api("api/upscale", { files: U.sel, upscale: U.key, name: isImg() ? "upscale_img" : "upscale" });
       RMB.queue = null; watchJob(job.id); renderJob(job);
       toast(`✨ ส่งงานอัพสเกลแล้ว ${job.shots} ไฟล์ · ${u?.label || U.key} · ดูความคืบหน้าที่แถบขั้นตอนด้านบน`, 5000);
       U.sel = []; renderList(); renderSel();
@@ -121,9 +123,17 @@
   }
 
   // v2.7: แผงอัพสเกลอยู่ในแท็บ ✨ เครื่องมือเสริม (ไม่ใช่หน้าต่างลอยแล้ว)
-  RMB.upscaleShown = async () => { renderOpts(); renderSel(); await loadFiles(); };
+  function setKind(k) {
+    if (U.kind !== k) { U.kind = k; U.sel = U.sel.filter((f) => IMG.test(f) === (k === "image")); }
+    $$("#upKind button").forEach((b) => b.classList.toggle("on", b.dataset.k === k));
+    $("#upFile").accept = k === "image" ? "image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" : "video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm,.mkv";
+    setText("#upDropT", k === "image" ? "⬆ ลากไฟล์ภาพ .png / .jpg / .webp มาวาง หรือคลิกเลือกจากเครื่อง" : "⬆ ลากไฟล์ .mp4 มาวาง หรือคลิกเลือกจากเครื่อง");
+    setText("#upGo", k === "image" ? "🖼 เริ่มอัพสเกลภาพ" : "✨ เริ่มอัพสเกล");
+  }
+  $$("#upKind button").forEach((b) => b.onclick = async () => { setKind(b.dataset.k); renderOpts(); renderSel(); await loadFiles(); });
+  RMB.upscaleShown = async () => { setKind(U.kind); renderOpts(); renderSel(); await loadFiles(); };
   RMB.openUpscale = (preselect) => {
-    if (Array.isArray(preselect)) U.sel = [...new Set(preselect)];
+    if (Array.isArray(preselect)) { U.sel = [...new Set(preselect)]; if (U.sel.length) setKind(IMG.test(U.sel[0]) ? "image" : "video"); }
     RMB.setView("tools"); RMB.toolsSub("up");
   };
   $("#upOnlyBtn").onclick = () => RMB.openUpscale();
@@ -135,7 +145,7 @@
   ["dragenter", "dragover"].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.add("over"); }));
   ["dragleave", "drop"].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.remove("over"); }));
   drop.addEventListener("drop", (e) => {
-    const fs = [...(e.dataTransfer?.files || [])].filter((f) => /\.(mp4|mov|webm|mkv)$/i.test(f.name));
-    if (fs.length) uploadMany(fs); else toast("รองรับเฉพาะไฟล์วิดีโอ .mp4 .mov .webm .mkv");
+    const fs = [...(e.dataTransfer?.files || [])].filter((f) => (isImg() ? IMG : /\.(mp4|mov|webm|mkv)$/i).test(f.name));
+    if (fs.length) uploadMany(fs); else toast(isImg() ? "รองรับไฟล์ภาพ .png .jpg .webp" : "รองรับเฉพาะไฟล์วิดีโอ .mp4 .mov .webm .mkv");
   });
 })();

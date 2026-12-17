@@ -47,6 +47,8 @@ const DEFAULTS = {
   sampler: "", scheduler: "", crf: "", jobName: "", concat: true,
   // v2.7 · โหมดอินพุต 6 แบบ + V2I / V2V + ภาพหลักของสตอรี่บอร์ด
   inMode: "i2v", v2xSub: "v2v", ctrlVideo: "", v2vType: "canny", v2vStrength: 1, v2vRef: "", storyLock: "",
+  // v2.9 · โหมดเรนเดอร์ของ Storyboard: normal (ตามค่าที่ตั้ง) / draft (⚡ เร็ว + ประหยัด CU) / final (💎 อัพสเกลเฉพาะ Approved)
+  spMode: "normal",
 };
 let S = structuredClone(DEFAULTS);
 let activeTextarea = null;
@@ -212,16 +214,21 @@ function renderRefmods() {
   const files = RMB.state?.media?.images || [];
   setText("#refmodCount", String(files.length));
   $("#refmodEmpty").hidden = files.length > 0;
-  $("#refmodGrid").innerHTML = files.map((f) => `<img loading="lazy" draggable="true" src="${refUrl(f)}" title="${esc(f)}" data-f="${esc(f)}">`).join("");
+  $("#refmodGrid").innerHTML = files.map((f) => `<span class="rm-cell"><img loading="lazy" draggable="true" src="${refUrl(f)}" title="${esc(f)}" data-f="${esc(f)}"><button class="rmx" data-f="${esc(f)}" title="🗑 ลบภาพนี้ออกจาก refmods/" aria-label="ลบภาพ">✕</button></span>`).join("");
   $$("#refmodGrid img").forEach((img) => {
     img.onclick = () => addPicture(img.dataset.f);
     img.ondragstart = (e) => e.dataTransfer.setData("text/rmb-ref", img.dataset.f);
   });
+  $$("#refmodGrid .rmx").forEach((b) => b.onclick = (e) => { e.stopPropagation(); askRefDelete(b.dataset.f); });
   const opts = `<option value="">— ไม่ใช้ —</option>` + files.map((f) => `<option>${esc(f)}</option>`).join("");
   $("#firstFrame").innerHTML = opts; $("#lastFrame").innerHTML = opts;
   $("#firstFrame").value = S.firstFrame; $("#lastFrame").value = S.lastFrame;
   window.RMBDash?.refCards(files);
 }
+function askRefDelete(f) {
+  RMB.askDelete?.({ kind: "refmod", file: f, name: f.split("/").pop(), url: refUrl(f), img: true });
+}
+RMB.askRefDelete = askRefDelete;
 function addPicture(file) {
   const max = RMB.state?.video?.max_refs || 9;
   const empty = S.pictures.findIndex((p) => !p.file);
@@ -448,26 +455,29 @@ async function busy(btn, fn) {
   const old = btn.innerHTML; btn.disabled = true; btn.textContent = "⏳ กำลังทำ...";
   try { return await fn(); } catch (e) { toast(e.message, 7000); } finally { btn.disabled = false; btn.innerHTML = old; }
 }
-$("#translateBtn").onclick = (e) => busy(e.currentTarget, async () => {
+$("#translateBtn").onclick = (ev) => { const e = { currentTarget: ev.currentTarget }; return busy(ev.currentTarget, async () => {
   const preset = curPreset().key;
   if (S.storyboard) {
     undoText = JSON.stringify(S.shots);
-    let n = 0;
-    for (const s of S.shots) {
-      if (!s.prompt.trim()) continue;
-      const r = await api("api/translate", { text: s.prompt, preset, characters: refNames(), seconds: s.seconds });
-      s.prompt = r.prompt; n++;
+    let n = 0, last = null;
+    const todo = S.shots.filter((x) => x.prompt.trim());
+    if (!todo.length) return toast("ยังไม่มีข้อความในช็อตไหนเลย พิมพ์คำบรรยายก่อน");
+    for (const s of todo) {
+      e.currentTarget && (e.currentTarget.textContent = `⏳ กำลังแปลง ${n + 1}/${todo.length}...`);
+      last = await api("api/translate", { text: s.prompt, preset, characters: refNames(), seconds: s.seconds });
+      s.prompt = last.prompt; n++;
     }
-    renderShots(); toast(`แปลง ${n} ช็อตแล้ว`);
+    renderShots();
+    toast(last.engine === "gemini" ? `✨ เขียน Prompt ${n} ช็อตด้วย Gemini (${last.model}) แล้ว` : `🌐 แปล ${n} ช็อตแล้ว · ${last.note || "Google Translate"}`, 6000);
   } else {
     if (!S.prompt.trim()) return toast("พิมพ์คำบรรยายก่อน");
     undoText = S.prompt;
     const r = await api("api/translate", { text: S.prompt, preset, characters: refNames(), seconds: +S.seconds });
     S.prompt = r.prompt; $("#prompt").value = r.prompt;
-    toast(r.engine === "gemini" ? "✨ เขียน Prompt ด้วย Gemini แล้ว (กด ↶ เพื่อคืนค่า)" : (r.note || "แปลแบบธรรมดาแล้ว (ใส่ GEMINI_API_KEY เพื่อให้เรียบเรียงตามโมเดล)"), 5000);
+    toast(r.engine === "gemini" ? `✨ เขียน Prompt ด้วย Gemini (${r.model}) แล้ว (กด ↶ เพื่อคืนค่า)` : `🌐 ${r.note || "แปลด้วย Google Translate แล้ว"}`, 6500);
   }
   $("#undoBtn").disabled = false; updatePromptInfo(); save();
-});
+}); };
 $("#splitBtn").onclick = (e) => {
   if (!RMB.state.ai.enabled) return toast(RMB.state.ai.hint, 6000);
   const script = $("#script").value.trim();
@@ -694,9 +704,14 @@ async function loadFolder() {
     $("#folderFiles").innerHTML = r.items.length ? r.items.map((it) => {
       const url = "api/outputs/" + it.path.split("/").map(encodeURIComponent).join("/");
       const media = /\.(png|jpe?g|webp)$/i.test(it.path) ? `<img loading="lazy" src="${url}">` : `<video preload="metadata" muted src="${url}#t=0.5"></video>`;
-      return `<figure data-path="${esc(it.path)}">${media}<figcaption>${esc(it.path)} · ${it.size_mb} MB</figcaption></figure>`;
+      return `<figure data-path="${esc(it.path)}">${media}<button class="fdel" title="🗑 ลบไฟล์นี้ออกจาก outputs/ (ยืนยัน 2 สเตป)" aria-label="ลบไฟล์">🗑</button><figcaption>${esc(it.path)} · ${it.size_mb} MB</figcaption></figure>`;
     }).join("") : '<div class="empty">ยังไม่มีไฟล์ใน outputs/</div>';
-    $$("#folderFiles figure").forEach((fg) => fg.onclick = () => {
+    $$("#folderFiles figure").forEach((fg) => fg.onclick = (e) => {
+      if (e.target.closest(".fdel")) {
+        e.stopPropagation();
+        const rel = fg.dataset.path, url = "api/outputs/" + rel.split("/").map(encodeURIComponent).join("/");
+        return RMB.askDelete({ kind: "output", file: rel, name: rel.split("/").pop(), url, img: /\.(png|jpe?g|webp)$/i.test(rel) });
+      }
       const parts = fg.dataset.path.split("/"); const filename = parts.pop();
       showResult({ filename, subfolder: parts.join("/") }); $("#folderModal").hidden = true;
     });
@@ -963,7 +978,7 @@ async function loadHistoryStrip() {
     const media = img ? `<img loading="lazy" src="${url}" alt="">` : `<video preload="metadata" muted src="${url}#t=0.4"></video>`;
     return `<div class="hcard" data-id="${j.id}" data-url="${url}" data-name="${esc(j.name)}" data-img="${img ? 1 : ""}" data-f="${esc(JSON.stringify(f))}" title="${esc(j.name)} · ${esc(j.preset_label)}">${media}
       <button class="hdel" title="🗑 ลบการ์ดนี้ (เลือกได้ว่าจะซ่อนจากหน้าเว็บ หรือลบไฟล์ใน Drive ด้วย)" aria-label="ลบการ์ด">✕</button>
-      <div class="hb"><span class="${j.status === "done" ? "" : "st-err"}">${esc(j.name.replace(/_\d{8}_\d{6}$/, ""))}</span>${img ? "" : `<button class="upx" title="✨ อัพสเกลวิดีโอนี้ (เลือกสูตรได้ ไม่ต้องเจนใหม่)">✨</button>`}${j.mode === "cpp3d" ? `<button class="c3ref" title="🎥 ใช้เป็นวิดีโอต้นแบบ (V2V โคลนการเคลื่อนไหว)">🎥</button>` : ""}${j.mode === "upscale" || j.mode === "cpp3d" ? "" : `<button class="reuse" title="♻ ดึง Prompt, Seed, Aspect และภาพอ้างอิงของงานนี้กลับมา">${img ? "♻ ดึงค่าเดิม" : "♻"}</button>`}</div></div>`;
+      <div class="hb"><span class="${j.status === "done" ? "" : "st-err"}">${esc(j.name.replace(/_\d{8}_\d{6}$/, ""))}</span><button class="upx" title="${img ? "🖼 Upscale Image (4x-UltraSharp / SeedVR2)" : "✨ อัพสเกลวิดีโอนี้ (เลือกสูตรได้ ไม่ต้องเจนใหม่)"}">✨</button>${j.mode === "cpp3d" ? `<button class="c3ref" title="🎥 ใช้เป็นวิดีโอต้นแบบ (V2V โคลนการเคลื่อนไหว)">🎥</button>` : ""}${j.mode === "upscale" || j.mode === "cpp3d" ? "" : `<button class="reuse" title="♻ ดึง Prompt, Seed, Aspect และภาพอ้างอิงของงานนี้กลับมา">${img ? "♻ ดึงค่าเดิม" : "♻"}</button>`}</div></div>`;
   }).join("");
   $$("#histStrip .hcard").forEach((c) => {
     c.onclick = (e) => {
@@ -1080,7 +1095,7 @@ function insertChip(text) {
   }
 }
 
-Object.assign(RMB, { setView, showResult, reuseJob, applyUI, applyPreset, renderShots, renderSlots, renderRefmods, curPreset,
+Object.assign(RMB, { loadFolder, setView, showResult, reuseJob, applyUI, applyPreset, renderShots, renderSlots, renderRefmods, curPreset,
   presetsForMode, buildRequestFull, render, guardUpdate, save: () => save(), busy, insertAtCursor });
 
 // ====================================================================== boot

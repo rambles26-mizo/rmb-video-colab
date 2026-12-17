@@ -1,10 +1,10 @@
 # BUILD_STATUS
 
-**สถานะ: 🟢 IN_REVIEW (รวม PR #1 AutoFlow เฟส 1–4 กับ Studio v2.5–v2.7 บน `main` แล้ว · PR #1 `feat/rmb-autoflow` → `main`)**
+**สถานะ: 🟢 IN_REVIEW (รวม PR #1 AutoFlow เฟส 1–4 กับ Studio v2.5–v2.9 แล้ว · PR #1 `feat/rmb-autoflow` → `main`)**
 
 งาน: RMB AutoFlow ระบบผลิตวิดีโอ AI 2–5 นาทีอัตโนมัติ คู่ขนานกับโหมด Manual เดิม · เฟส 1 = Schema ไฟล์กลาง + State Broker + Claude Desktop · เฟส 2 = สคริปต์ฝั่ง Intel NUC · เฟส 3 = n8n workflows 3 ตัว + Skill `rmb-autoflow-director`
 
-Branch: `feat/rmb-autoflow` (merge `main` เข้ามาแล้ว: Studio v2.5 Live Log/ลบการ์ด/คีย์ลัด, v2.6 C++ 3D Scene, v2.7 แท็บ/6 โหมด/V2V/ไฟ AutoFlow) → PR เข้า `main` · v2.8.0 และ v2.9.0 (PR #5, #6) ยังรอเข้า `main` ผ่าน PR #8
+Branch: `feat/rmb-autoflow` · merge `main` (Studio v2.5 Live Log/ลบการ์ด/คีย์ลัด, v2.6 C++ 3D Scene, v2.7 แท็บ/6 โหมด/V2V/ไฟ AutoFlow) และ v2.8–v2.9 (PR #5, #6 ผ่าน PR #8) เข้ามาแล้ว → PR เข้า `main`
 
 | # | ส่วน | ไฟล์หลัก | สถานะ |
 |---|---|---|---|
@@ -32,7 +32,7 @@ Branch: `feat/rmb-autoflow` (merge `main` เข้ามาแล้ว: Studio
 | 21 | NUC `config.yaml` จุดเดียว (env ทับได้ ความลับอยู่ `.env` เท่านั้น) + Feature Flags ปิดเป็นค่าเริ่มต้น (`enable_auto_silence_trim`, `enable_asr_qc`, `enable_audio_spike_check`) + `nuc/hooks/` (post_render_hooks: `audio_spike_check`, `asr_qc` faster-whisper, ปลั๊กอิน `โมดูล:ฟังก์ชัน`) + งาน `take_qc` | `nuc/config.yaml`, `nuc/hooks/`, `nuc/nuc_worker.py` (2.1.0), `nuc_worker_patch.py` (1.1.0), `requirements.txt` (+pyyaml) | ✅ เสร็จ |
 
 
-## รวม PR #1 กับ `main` (แก้ conflict 8 ไฟล์)
+## รวม PR #1 กับ Studio v2.5–v2.9 (แก้ conflict 8 ไฟล์ + 5 ไฟล์รอบ v2.8–v2.9)
 | ไฟล์ | วิธีรวม |
 |---|---|
 | `studio/server.py` | import ครบทั้งสองฝั่ง (`workflow_builder`, `userdata`, `cpp3d`) · ชื่อชนกัน: `ctx.autoflow` = ไฟสถานะ Broker/Webhook ของ v2.7 (`studio/autoflow.py`) ส่วน AutoFlow Background Worker ของเฟส 4 เปลี่ยนเป็น `ctx.af_worker` (`/api/autoflow` GET/POST, startup/cleanup) · เริ่ม `cpu_worker` + `cpp3d_probe` และ worker AutoFlow ทั้งคู่ |
@@ -42,11 +42,21 @@ Branch: `feat/rmb-autoflow` (merge `main` เข้ามาแล้ว: Studio
 | `rmb_video_studio.ipynb` | ขั้นที่ 5: env ของ AutoFlow worker (`RMB_AUTOFLOW` จากช่องติ๊ก, `RMB_AUTOFLOW_IDLE_MIN`, `RMB_AUTOFLOW_ROOT`) + Secrets `RMB_BROKER_*` / `RMB_WEBHOOK_URL` · แสดงทั้งสถานะ worker, ตัวเฝ้า Auto-Unassign และไฟ AutoFlow |
 | `README.md` | ตาราง Secrets: `RMB_BROKER_*` ใช้ร่วมกันทั้ง worker และไฟสถานะ · รายการทดสอบมีทั้ง `test_autoflow_worker.py` และ `test_autoflow.py` |
 | `tests/test_autoflow_worker.py` | ใช้ `ctx.af_worker` ตามชื่อใหม่ |
+| รอบ v2.8–v2.9: `config/models_registry.yaml` | SeedVR2 คงทั้ง `temporal_overlap` / `frames_per_chunk` / `lab` (AutoFlow) และ `image: true` (Upscale Image) |
+| รอบ v2.8–v2.9: `studio/jobs.py` | `_upscale_stages(reg, key, label=None, image=False)` รองรับทั้งสูตร Smart ตามชนิดช็อต และ workflow ภาพนิ่ง · `free_vram_each_shot` ของ Draft Mode อยู่ครบ |
+| รอบ v2.8–v2.9: `studio/server.py`, `index.html` | import `is_image` / `image_capable` + `AutoflowWorker` · แถบบนมีทั้งปุ่ม 🤖 AutoFlow และ RAM/VRAM HUD · โหลดสคริปต์ v2.8–v2.9 (`cardots`, `storypro`, `storymode`, `mention`) และ `autoflow.js` |
 | `BUILD_STATUS.md` | ไฟล์นี้ · Gemini ฝั่ง n8n = Paid Tier 1 ตามคีย์ที่ใช้งานจริง (ผู้ใช้ยืนยัน) |
 
 ### ผลทดสอบหลังรวม
-RESULTS_PLACEHOLDER
+- `test_server` ALL OK (186) · `test_workflows` ALL OK · `test_autoflow` 24 · `test_autoflow_worker` 60 · `test_cpp3d` 45 · `test_naming` 16 · `test_cu_ledger` 14
+- `test_autoflow_schemas` 71 · `test_broker_sim.js` 95 · n8n `test_lib.js` 62 · `test_nuc_worker` 106 (ไฟล์ NUC ไม่ถูกแก้ในการรวม)
+- Playwright หน้าเว็บที่รวมแล้ว: ไม่มี JS error, ปุ่ม 🤖 AutoFlow + `/api/autoflow` ของ worker, RAM/VRAM HUD และแถบโหมด Storyboard แสดงครบ
+- ยังไม่ได้ทดสอบบน Colab L4 / Apps Script จริงหลังรวม
 
+
+## Studio v2.8–v2.9 ที่รวมเข้ามา
+- v2.8 (PR #5): Gemini สำรองรุ่น + แปลสำรอง, จุดสีหัวการ์ด, ลบไฟล์ outputs/refmods 2 สเตป, Upscale Image, Pro Storyboard (Take / Approve / Timeline / รวม MP4 / AI Fix), RAM/VRAM HUD
+- v2.9 (PR #6): ไฟ Gemini ตามผลเรียกจริง, ⚡ Draft Mode / 💎 Final Upscale (ล้าง VRAM หลังทุกช็อตใน Draft), `@` Autocomplete + Visual Chips, Take ของ Storyboard บน Drive `story_takes/` รูปแบบ `takes[]`
 ## สรุปเฟส 1 (Schema v1)
 - ไม่แก้โค้ด Studio เดิม (`studio/`, notebook, workflows) โหมด Manual ทำงานเหมือนเดิม
 - เวลาทุกช่องนับเป็นเฟรมที่ 24 fps: `trim_frames` 120–175 (เป้าหมาย 144, ช็อตสุดท้าย 24–175), `render_frames` = 17k+5 ที่เล็กที่สุดที่ครอบ (124/141/158/175), ตัวร่าง 864x480 / 480x864, ปิดอัพสเกลในขั้นร่าง, `free_vram_after_each_shot: true` และ `vram_freed` ทุกช็อต (Broker ไม่รับผลที่ไม่ได้ล้าง VRAM)

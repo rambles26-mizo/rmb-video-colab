@@ -42,6 +42,7 @@
     const b = [];
     if (o.url) b.push(`<button data-a="open" title="เปิดในจอผลลัพธ์ของหน้าสร้างงาน">▶ เปิด</button>`);
     if (o.url && !o.img) b.push(`<button data-a="up" title="✨ อัพสเกลไฟล์นี้ (ไม่เจนใหม่)">✨</button>`, `<button data-a="v2v" title="🎥 ใช้เป็นวิดีโอต้นแบบ (V2V โคลนการเคลื่อนไหว)">🎥</button>`);
+    else if (o.url && o.img) b.push(`<button data-a="up" title="🖼 Upscale Image (4x-UltraSharp / SeedVR2)">✨</button>`);
     if (o.url && o.img) b.push(`<button data-a="story" title="🎬 ใช้ภาพนี้ล็อกตัวละคร + สไตล์ แล้วแตกเป็น Storyboard">🎬</button>`);
     if (o.reuse) b.push(`<button data-a="reuse" title="♻ ดึง Prompt, Seed, Aspect และภาพอ้างอิงของงานนี้กลับมา">♻</button>`);
     if (o.dl) b.push(`<a class="btnlike" href="${o.url}" download title="ดาวน์โหลด">⬇</a>`);
