@@ -44,7 +44,11 @@
     mark();
   }
 
+  // v2.16 เฟส 3b: ไฟสถานะ Colab แยก จากไฟล์แจ้งลิงก์ _System/studios/<id>.json (on = เปิดอยู่, stale = เงียบ, off = ปิด)
+  const LIVE = { on: ["เปิดอยู่", "Colab เปิดอยู่"], stale: ["เงียบ", "ไม่มีสัญญาณจาก Colab"], off: ["ปิด", "Colab ปิดอยู่"] };
+  const ago = (s) => s == null ? "" : s < 90 ? ` · ${s} วินาทีที่แล้ว` : ` · ${Math.round(s / 60)} นาทีที่แล้ว`;
   const tag = (it) => it.status === "soon" ? `<em class="sn-tag">เร็ว ๆ นี้</em>`
+    : it.kind === "external" && it.live ? `<em class="sn-tag ext live-${it.live}" title="${LIVE[it.live][1]}${ago(it.live_age_s)}${it.source === "env" ? " · ใช้ลิงก์จาก Secret" : ""}"><i></i>${LIVE[it.live][0]}</em>`
     : it.kind === "external" ? `<em class="sn-tag ext">${it.url ? "↗" : "ตั้งค่า"}</em>`
     : it.badge ? `<em class="sn-tag">${esc(it.badge)}</em>` : "";
 
@@ -113,4 +117,5 @@
   });
 
   load(false);
+  setInterval(() => { if (!document.hidden) load(false); }, 60000);   // ไฟสถานะ Colab แยก อัปเดตทุก 1 นาที (เซิร์ฟเวอร์แคช 30 วิ)
 })();

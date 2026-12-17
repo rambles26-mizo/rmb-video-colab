@@ -39,6 +39,11 @@
 | 6 | คู่มือหน้าเว็บ |
 | 7 | ปิดทุกอย่างและซิงก์ Drive |
 
+## v2.16: ลิงก์ Colab แยกขึ้นเอง
+- เปิด Colab ของ rmb-music-colab แล้ว ลิงก์ 🎵 Music ในเมนูซ้ายจะ **ขึ้นเองภายใน 1 นาที** ไม่ต้องคัดลอกลิงก์ใส่ Secret
+- Colab แยกเขียนไฟล์ `/RMB_AutoFlow/_System/studios/<id>.json` ลง Drive · Studio อ่านแล้วแสดงไฟ 🟢 เปิดอยู่ / 🟡 เงียบ / ⚪ ปิด
+- Secret `RMB_MUSIC_STUDIO_URL` ยังใช้ได้และชนะเสมอ · ตั้งชื่อไฟล์อื่นด้วยฟิลด์ `beacon` ใน `config/studios.yaml`
+
 ## v2.15: Mini-Timeline
 - แท็บ ⏱ Timeline มี **4 แทร็ก**: Video / Voice / BGM / Subtitle (Voice, BGM, Subtitle แสดงสิ่งที่ Prompt อ้างถึง อ่านอย่างเดียว)
 - **ลากคลิป** เพื่อเรียงลำดับช็อต · คลิกคลิปเพื่อ **Trim In / Out** แล้ว 🎬 รวมเป็น 1 MP4 จะตัดตามช่วงที่เลือก (ไฟล์ต้นฉบับไม่ถูกแก้)
