@@ -894,3 +894,50 @@ body.view-cpp3d:not(.view-dashboard) .modes { visibility: visible; }
 
 /* ความยาวช็อตนอกช่วงแนะนำของ H3 (5–8 วิ สูงสุด 10): เตือนอย่างเดียว ยังกดเลือกได้ */
 #durStd button.warn:not(.on) { opacity: .7; border-style: dashed; }
+
+/* ================= v2.10 · Unified Shell เฟส 1: แถบเมนูซ้าย (config/studios.yaml) + หน้า Home + free_gb ================= */
+:root { --side: 0px; }
+.brand-text .ver { font-size: 10.5px; font-weight: 500; color: var(--muted); padding: 0 6px; border: 1px solid var(--line2); border-radius: 999px; margin-left: 4px; vertical-align: 2px; }
+.brand-text .ver:empty { display: none; }
+.freegb { display: inline-flex; align-items: center; gap: 3px; padding: 3px 9px; border-radius: 999px; font-size: 12px; background: var(--field); border: 1px solid var(--line2); white-space: nowrap; }
+.freegb small { color: var(--muted); } .freegb.low { border-color: rgba(245,184,74,.7); color: var(--warn); }
+.sidenav { display: none; }
+@media (min-width: 1181px) {
+  body.shell-side { --side: 212px; }
+  body.shell-side.side-mini { --side: 60px; }
+  body.shell-side .ws, body.shell-side .dash, body.shell-side .vw, body.shell-side .pipe, body.shell-side .telemetry { left: var(--side); }
+  body.shell-side #viewTabs { display: none; }
+  body.shell-side .sidenav { display: flex; }
+}
+.sidenav { position: fixed; z-index: 28; top: var(--hdr); bottom: 0; left: 0; width: var(--side); flex-direction: column; gap: 6px;
+  padding: 10px 8px; border-right: 1px solid var(--line); backdrop-filter: blur(14px) saturate(140%); -webkit-backdrop-filter: blur(14px) saturate(140%); overflow: hidden; }
+.sn-list { flex: 1; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; gap: 10px; scrollbar-width: thin; }
+.sn-group { display: flex; flex-direction: column; gap: 2px; }
+.sn-gl { font-size: 10.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; padding: 0 8px 2px; white-space: nowrap; }
+.sn-item, .sn-btn { width: 100%; justify-content: flex-start; gap: 9px; border: 1px solid transparent; background: transparent; padding: 7px 9px; border-radius: 10px; font-size: 13px; }
+.sn-item > i, .sn-btn > i { font-style: normal; width: 20px; text-align: center; flex: none; font-size: 15px; }
+.sn-item > span, .sn-btn > span { overflow: hidden; text-overflow: ellipsis; }
+.sn-item:hover { background: var(--glass2); }
+.sn-item.on { color: #fff; background: linear-gradient(135deg, #2fb8ff, var(--accent) 60%, var(--neon)); box-shadow: 0 4px 16px rgba(139,108,255,.4); }
+.sn-item.soon { opacity: .55; }
+.sn-tag { margin-left: auto; font-style: normal; font-size: 10px; padding: 0 6px; border-radius: 999px; border: 1px solid var(--line2); color: var(--muted); white-space: nowrap; }
+.sn-item.on .sn-tag { color: #fff; border-color: rgba(255,255,255,.5); }
+.sn-foot { display: flex; flex-direction: column; gap: 2px; border-top: 1px solid var(--line); padding-top: 6px; }
+.sn-btn { font-size: 12px; color: var(--muted); }
+body.side-mini .sn-item > span, body.side-mini .sn-btn > span, body.side-mini .sn-gl, body.side-mini .sn-tag { display: none; }
+body.side-mini .sn-item, body.side-mini .sn-btn { justify-content: center; padding: 8px 0; }
+body.side-mini .sn-group + .sn-group { border-top: 1px solid var(--line); padding-top: 8px; }
+
+/* ---- 🏠 Home ---- */
+.home { overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding: 18px 22px; }
+.home-h { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; } .home-h h2 { margin: 0; font-size: 20px; }
+.home-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
+.hm-card { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; white-space: normal; text-align: left; padding: 16px; min-height: 140px;
+  border-radius: var(--r); background: var(--glass); border: 1px solid var(--line2); position: relative; }
+.hm-card:hover { border-color: rgba(139,108,255,.7); box-shadow: 0 6px 22px rgba(139,108,255,.22); }
+.hm-card .hm-ico { font-size: 26px; width: 46px; height: 46px; display: grid; place-items: center; border-radius: 12px;
+  background: linear-gradient(135deg, rgba(47,184,255,.22), rgba(139,108,255,.28)); }
+.hm-card b { font-size: 15px; } .hm-card .sn-tag { position: absolute; top: 12px; right: 12px; }
+.hm-card.soon { opacity: .6; } .hm-card.soon:hover { box-shadow: none; }
+.hm-link { margin-top: auto; color: var(--accent2); text-decoration: none; }
+@media (max-width: 860px) { .home { padding: 8px; } .home-grid { grid-template-columns: 1fr 1fr; } .hm-card { min-height: 0; } }

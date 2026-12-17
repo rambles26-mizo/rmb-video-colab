@@ -29,6 +29,7 @@
     if (S.inMode && IN[S.inMode] && modeFor(S.inMode) === S.mode) return S.inMode;
     return { image: "p2i", fl2va: S.lastFrame ? "fl2v" : "t2v", ref2va: "i2v", v2v: "v2x" }[S.mode] || "i2v";
   }
+  RMB.curInMode = inferIn;   // Unified Shell (shell.js) ใช้ไฮไลต์ Image Studio / Video Studio ในเมนูซ้าย
   RMB.inModeLabel = () => { const k = inferIn(); return k === "v2x" ? (S.v2xSub === "v2i" ? "V2I" : "V2V") : IN[k]?.label; };
 
   RMB.setInMode = (k) => {

@@ -16,11 +16,12 @@
   <div class="brand">
     <div class="logo">R</div>
     <div class="brand-text">
-      <b>RMB Video Studio</b>
+      <b>RMB Studio <span class="ver mono" id="brandVer" title="เวอร์ชันหน้าเว็บ Studio"></span></b>
       <small id="brandSub" class="muted">กำลังโหลด...</small>
     </div>
   </div>
   <nav class="viewtabs" id="viewTabs" aria-label="หน้าจอหลัก">
+    <button data-view="home" title="🏠 Home: การ์ดเลือกสตูดิโอ · Alt+H"><i>🏠</i><span>Home</span></button>
     <button data-view="studio" class="on" title="🎬 สร้างงาน (Studio) · Alt+Q"><i>🎬</i><span>สร้างงาน</span></button>
     <button data-view="story" title="🎞 สตอรี่บอร์ด (Storyboard): ตารางช็อตเต็มจอ แก้ Prompt/ภาพรายช็อต แล้วเรนเดอร์ทั้งโปรเจกต์ · Alt+W"><i>🎞</i><span>สตอรี่บอร์ด</span><b class="vt-n" id="vtStoryN" hidden></b></button>
     <button data-view="tools" title="✨ เครื่องมือเสริม (Tools &amp; 3D): Upscale Video Only และ 🧊 C++ 3D Scene · Alt+E"><i>✨</i><span>เครื่องมือเสริม</span></button>
@@ -40,6 +41,7 @@
       <span class="sdot" id="pillAuto" data-tip="AutoFlow · ยังไม่ได้ตั้งค่า"><i class="led"></i><span>AutoFlow</span></span>
       <span class="sdot" id="pillGpu" data-tip="GPU" hidden><i class="led"></i><span>GPU</span></span>
     </div>
+    <span class="freegb" id="freeGb" data-tip="พื้นที่ว่าง Google Drive (free_gb)" hidden>💾 <b class="mono" id="freeGbV">–</b><small>GB</small></span>
     <div class="cu-wrap">
       <button class="cu-badge" id="cuBadge" data-tip="ยอด Compute Units คงเหลือ (บัญชีกลางบน Drive) คลิกเพื่อปรับยอด">⚡ <b id="cuVal">---.--</b> <small>CU</small><small class="cu-rate" id="cuRate"></small></button>
       <div class="cu-pop glass" id="cuPop" hidden>
@@ -62,6 +64,7 @@
     <button class="pill btn" id="gitPull" title="ดึงโค้ดล่าสุดจาก GitHub แล้วโหลด registry / workflow ใหม่">⟳ Sync</button>
     <label class="pill btn icon" title="โหลดค่าที่ตั้งไว้จากไฟล์ .json (Export ได้จากเมนูตั้งค่า)">📂<input type="file" id="importFile" accept=".json,application/json" hidden></label>
     <button class="pill btn icon" id="themeBtn" title="สลับธีม สว่าง / มืด">🌙</button>
+    <button class="pill btn icon" id="modelsBtn" title="Models: ตรวจไฟล์โมเดลที่ขาด (หน้า Models / Flow Manager)">🧩</button>
     <button class="pill btn icon" id="settingsBtn" title="ตั้งค่า">⚙</button>
   </div>
 </header>
@@ -84,6 +87,15 @@
   <span class="small muted peta">ETA <b class="mono" id="pEta">--</b></span>
   <button class="x" id="pOpen" title="ดูงานนี้">↗</button>
 </div>
+
+<!-- ======================= Unified Shell: แถบเมนูซ้ายจาก config/studios.yaml (จอกว้าง ≥ 1181px) ======================= -->
+<nav class="sidenav glass" id="sideNav" aria-label="สตูดิโอ">
+  <div class="sn-list" id="snList"></div>
+  <div class="sn-foot">
+    <button class="sn-btn" id="snMini" title="ย่อ / ขยายแถบเมนู"><i>⇤</i><span>ย่อเมนู</span></button>
+    <button class="sn-btn" id="snClassic" title="กลับไปใช้แท็บด้านบนแบบเดิม (เปิดเมนูซ้ายคืนได้จาก ⚙ ตั้งค่า)"><i>☰</i><span>แท็บแบบเดิม</span></button>
+  </div>
+</nav>
 
 <!-- ======================= Workstation (3 columns) ======================= -->
 <main id="workstation" class="ws">
@@ -690,6 +702,13 @@
   <div class="gal-more" id="galMore" hidden><button class="sm" id="galMoreBtn">โหลดเพิ่ม</button></div>
 </main>
 
+<!-- ======================= 🏠 Home: การ์ดสตูดิโอจาก config/studios.yaml ======================= -->
+<main id="homeView" class="vw home" hidden>
+  <div class="home-h"><h2>เลือกสตูดิโอ</h2><span class="muted small">ทุกสตูดิโอใช้หลังบ้านเดิม · เพิ่มสตูดิโอใหม่ได้ที่ <code>config/studios.yaml</code></span></div>
+  <div class="home-grid" id="homeGrid"><div class="muted">กำลังโหลด...</div></div>
+  <div class="tiny warn" id="homeErr" hidden></div>
+</main>
+
 <!-- ======================= Bottom Telemetry Footer ======================= -->
 <footer class="telemetry glass">
   <span class="tm"><i class="led" id="tCpuLed"></i>CPU <span class="tbar"><i id="tCpuBar"></i></span><b class="mono" id="tCpu">0%</b></span>
@@ -714,6 +733,7 @@
       <a class="btnlike" href="comfy/" target="_blank" rel="noopener">🧩 เปิดหน้า ComfyUI เต็ม ↗</a>
       <button id="unhideBtn" title="การ์ดประวัติที่เลือก “ลบเฉพาะจากหน้าเว็บ” ไว้ (ไฟล์ใน Drive ยังอยู่)">👁 แสดงการ์ดที่ซ่อนไว้ <b id="hiddenCount">0</b></button>
       <button id="restartBtn2">↻ รีสตาร์ท Studio</button>
+      <button id="shellToggle" title="สลับระหว่างแถบเมนูซ้าย (Unified Shell) กับแท็บด้านบนแบบเดิม">🧭 เมนูซ้าย: <b id="shellState">เปิด</b></button>
     </div>
     <h4>คีย์ลัด</h4>
     <ul class="small muted keys">
@@ -722,6 +742,7 @@
       <li><kbd>Ctrl</kbd> + <kbd>S</kbd> เซฟ Preset ค่าที่ชอบ</li>
       <li><kbd>Alt</kbd> + <kbd>1</kbd>–<kbd>6</kbd> สลับโหมดอินพุต</li>
       <li><kbd>Alt</kbd> + <kbd>Q</kbd>/<kbd>W</kbd>/<kbd>E</kbd>/<kbd>R</kbd>/<kbd>D</kbd> สลับแท็บ สร้างงาน / สตอรี่บอร์ด / เครื่องมือ / คลังผลงาน / Dashboard</li>
+      <li><kbd>Alt</kbd> + <kbd>H</kbd> หน้า Home (การ์ดเลือกสตูดิโอ)</li>
     </ul>
   </div>
 </div>
@@ -825,5 +846,6 @@
 <script src="static/storypro.js"></script>
 <script src="static/storymode.js"></script>
 <script src="static/mention.js"></script>
+<script src="static/shell.js"></script>
 </body>
 </html>

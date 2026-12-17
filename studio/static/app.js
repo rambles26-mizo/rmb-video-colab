@@ -862,7 +862,7 @@ function setTheme(t) { document.documentElement.dataset.theme = t; localStorage.
 $("#themeBtn").onclick = () => setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
 setTheme(document.documentElement.dataset.theme || "dark");
 // แท็บเต็มจอ: สร้างงาน / สตอรี่บอร์ด / เครื่องมือเสริม / คลังผลงาน / Dashboard (งานที่รันอยู่ไม่สะดุดเมื่อสลับแท็บ)
-const VIEWS = { studio: "#workstation", story: "#storyView", tools: "#toolsView", gallery: "#galleryView", dashboard: "#dashboard" };
+const VIEWS = { home: "#homeView", studio: "#workstation", story: "#storyView", tools: "#toolsView", gallery: "#galleryView", dashboard: "#dashboard" };
 $$("#viewTabs button").forEach((b) => b.onclick = () => setView(b.dataset.view));
 function setView(v) {
   if (!VIEWS[v]) v = "studio";
@@ -889,9 +889,9 @@ document.addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); render(); }
   else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); $("#favSave").click(); }
   else if (e.altKey && /^[1-6]$/.test(e.key)) { e.preventDefault(); RMB.setInMode?.(["p2i", "t2v", "i2v", "i2s", "v2x", "fl2v"][+e.key - 1]); }
-  else if (e.altKey && ({ q: 1, w: 1, e: 1, r: 1, d: 1 })[e.key.toLowerCase()]) {
+  else if (e.altKey && ({ q: 1, w: 1, e: 1, r: 1, d: 1, h: 1 })[e.key.toLowerCase()]) {
     e.preventDefault(); const k = e.key.toLowerCase();
-    setView(k === "d" ? ($("#dashboard").hidden ? "dashboard" : "studio") : { q: "studio", w: "story", e: "tools", r: "gallery" }[k]);
+    setView(k === "d" ? ($("#dashboard").hidden ? "dashboard" : "studio") : { q: "studio", w: "story", e: "tools", r: "gallery", h: "home" }[k]);
   }
   else if (e.key === "Escape") $$(".modal").forEach((m) => (m.hidden = true));
 });
