@@ -476,4 +476,5 @@ python tests/test_autoflow_worker.py                             # AutoFlow work
 python tests/test_autoflow.py                                    # ไฟ AutoFlow (Broker จำลอง: ok / 302 / error / timeout)
 python tests/test_music_bridge.py                                # ย้ายเพลง audio/ → refmods/from_music/ (ไม่ลบต้นฉบับ)
 python tests/test_studios.py                                     # Studio Registry ของเมนูซ้าย (config/studios.yaml + local + env URL)
+python tests/test_pipeline_manifest.py                           # Automate Flow: job_manifest.json (schema + Checkpoint + ล็อก)
 ```
