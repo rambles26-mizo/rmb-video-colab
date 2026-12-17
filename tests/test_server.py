@@ -255,6 +255,12 @@ async def main():
             ok(all(k in html for k in ('id="sideNav"', 'id="homeView"', 'data-view="studio"', 'id="viewTabs"', "static/shell.js",
                                        'id="upGo"', 'id="spUpAppr"', 'id="afPill"', 'id="pillAuto"', 'id="cmpModal"', "static/compare.js", "static/icons.js", "static/theme-neon.css")),
                "index.html: มีเมนูซ้าย + Home และยังมีแท็บเดิม / Upscale / Upscale Approved / ปุ่ม AutoFlow ครบ")
+            ok(all(k in html for k in ('id="storySeg"', "static/storytabs.js", 'id="stChars"', 'id="stScenes"', 'id="stTlPrev"',
+                                       'id="splitBox" data-st="script"', 'id="spModeBox" data-st="shots"', 'id="shots" data-st="shots"',
+                                       'id="spTl" data-st="timeline"', 'id="script"', 'id="splitBtn"', 'id="lockImg"', 'id="addShot"',
+                                       'id="queueBtn"', 'id="spMissing"', 'id="spMerge"', 'id="sbRenderHome"', 'id="sbChipsHome"'))
+               and html.count('data-k="') >= 6,
+               "index.html: แท็บย่อย Drama (บท / ตัวละคร / ฉาก / Storyboard & VDO / Timeline / ทั้งหมด) และ id การ์ดเดิมครบ")
 
             # ---------------- logs
             await asyncio.sleep(1.2)

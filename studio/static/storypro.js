@@ -204,12 +204,16 @@
       toast(s.chain ? `🔗 ช็อต ${+b.dataset.i + 1} ต่อเฟรมจากช็อตก่อนหน้า` : `✂ ช็อต ${+b.dataset.i + 1} เริ่มฉากใหม่`);
     });
     $$(".tl-clip", box).forEach((b) => b.onclick = () => {
+      if (RMB.storyClip?.(+b.dataset.i)) return;   // v2.12: แท็บ Timeline → เล่นในช่องดูคลิป
+      RMB.storySub?.("shots", true);
       const c = $$("#shots .shot")[+b.dataset.i];
       c?.scrollIntoView({ behavior: "smooth", block: "center" }); c?.classList.add("flash"); setTimeout(() => c?.classList.remove("flash"), 900);
     });
   }
 
-  function render() { if (!$("#shots")) return; decorate(); timeline(); syncTakes(); }
+  function render() { if (!$("#shots")) return; decorate(); timeline(); syncTakes(); RMB.storyTabsPaint?.(); }
+  // v2.12: ให้แท็บย่อย (storytabs.js) อ่านฉาก / สถานะ / Take ปัจจุบันได้โดยไม่ต้องคำนวณซ้ำ
+  RMB.storyInfo = { scenes, status, cur, url: ourl };
 
   // ------------------------------------------------------------------ v2.9 · บันทึก Take ลง Drive (WORK_DIR/story_takes/{project}.json)
   // ใช้ชื่อฟิลด์เดียวกับ takes[] ของ AutoFlow manifest: take_id = {shot}_a{attempt}, file_path, qc_status (pass = Approved), selected_take_id

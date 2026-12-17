@@ -225,11 +225,11 @@
   <section class="col col-center">
     <div class="card inmode-card">
       <div class="inmodes" id="inModes" role="tablist" aria-label="โหมดอินพุต">
-        <button data-in="p2i" title="Prompt → Image → Storyboard: สร้างภาพหลักจากข้อความ แล้วกด 🎬 แตกเป็น Storyboard · Alt+1"><i>🖼</i><b>Prompt → Image</b><small>→ Storyboard</small></button>
-        <button data-in="t2v" title="Prompt → Video (T2V): วิดีโอจากข้อความล้วน · Alt+2"><i>📝</i><b>Prompt → Video</b><small>T2V</small></button>
-        <button data-in="i2v" title="Image Ref → Video (I2V / Ref2V): วิดีโอจากภาพตัวละคร/ภาพอ้างอิง · Alt+3"><i>🧍</i><b>Image Ref → Video</b><small>I2V / Ref2V</small></button>
-        <button data-in="i2s" title="Image Ref → Storyboard: ใช้ภาพอ้างอิงล็อกตัวละครแล้วแตกเป็นหลายช็อต · Alt+4"><i>🎞</i><b>Image Ref → Story</b><small>ล็อกตัวละคร</small></button>
-        <button data-in="v2x" title="Ref Video → Image / Clone: ดึงคีย์เฟรม/สไตล์ (V2I) หรือโคลนการเคลื่อนไหว (V2V) · Alt+5"><i>🎥</i><b>Ref Video → Clone</b><small>V2I / V2V</small></button>
+        <button data-in="p2i" title="Prompt → Image → Storyboard: สร้างภาพหลักจากข้อความ แล้วกด 🎬 แตกเป็น Storyboard"><i>🖼</i><b>Prompt → Image</b><small>→ Storyboard</small></button>
+        <button data-in="t2v" title="Prompt → Video (T2V): วิดีโอจากข้อความล้วน"><i>📝</i><b>Prompt → Video</b><small>T2V</small></button>
+        <button data-in="i2v" title="Image Ref → Video (I2V / Ref2V): วิดีโอจากภาพตัวละคร/ภาพอ้างอิง"><i>🧍</i><b>Image Ref → Video</b><small>I2V / Ref2V</small></button>
+        <button data-in="i2s" title="Image Ref → Storyboard: ใช้ภาพอ้างอิงล็อกตัวละครแล้วแตกเป็นหลายช็อต"><i>🎞</i><b>Image Ref → Story</b><small>ล็อกตัวละคร</small></button>
+        <button data-in="v2x" title="Ref Video → Image / Clone: ดึงคีย์เฟรม/สไตล์ (V2I) หรือโคลนการเคลื่อนไหว (V2V)"><i>🎥</i><b>Ref Video → Clone</b><small>V2I / V2V</small></button>
         <button data-in="fl2v" title="First-Last Frame → Video (FL2V): กำหนดภาพเริ่มและภาพจบ · Alt+6"><i>⏭</i><b>First-Last → Video</b><small>FL2V</small></button>
       </div>
       <div class="inhint small" id="inHint"></div>
@@ -547,8 +547,18 @@
 <!-- ======================= 🎞 สตอรี่บอร์ด (เต็มจอ) ======================= -->
 <main id="storyView" class="vw story" hidden>
   <section class="story-main" id="storyMain">
+      <!-- v2.12 · แท็บย่อยของ Drama (Phase 2a): ย้ายการ์ดเดิมเข้าแท็บด้วย data-st (ไม่เขียนใหม่ id เดิมครบ) · ☰ ทั้งหมด = หน้าเดิม v2.11 -->
+      <nav class="st-tabs" id="storySeg" role="tablist" aria-label="ขั้นตอน Drama / Storyboard">
+        <button data-k="script" role="tab" title="บท: เล่าเรื่อง แล้วให้ Gemini แตกเป็นหลายช็อต">📜 บท</button>
+        <button data-k="chars" role="tab" title="ตัวละคร: โปรไฟล์ + ภาพจาก Image Studio (refmods/from_image/)">👤 ตัวละคร <b class="st-n" id="stCharN"></b></button>
+        <button data-k="scenes" role="tab" title="ฉาก: ช็อตที่ต่อเฟรมกันรวมเป็น 1 ฉาก (S01, S02 …)">🎬 ฉาก <b class="st-n" id="stSceneN"></b></button>
+        <button data-k="shots" role="tab" title="Storyboard &amp; VDO: แก้ Prompt รายช็อต เรนเดอร์ Draft / Approve">🎞 Storyboard &amp; VDO <b class="st-n" id="stShotN"></b></button>
+        <button data-k="timeline" role="tab" title="Timeline: เรียงคลิป, Render Missing, Upscale Approved, รวม MP4">⏱ Timeline <b class="st-n" id="stTlN"></b></button>
+        <span class="sp"></span>
+        <button data-k="all" class="st-all" role="tab" title="แสดงทุกส่วนในหน้าเดียวแบบเดิม (v2.11)">☰ ทั้งหมด</button>
+      </nav>
       <div id="storyBox">
-        <div class="card sp-mode" id="spModeBox">
+        <div class="card sp-mode" id="spModeBox" data-st="shots">
           <div class="seg" id="spModeSeg" role="radiogroup" aria-label="โหมดเรนเดอร์ของ Storyboard">
             <button data-m="normal" title="ใช้ความละเอียด / Turbo / Upscale ตามที่ตั้งในหน้าสร้างงาน (เหมือนเดิม)">⚙ ตามค่าที่ตั้ง</button>
             <button data-m="draft" title="ความละเอียดต่ำสุดของสัดส่วนภาพ (864×480) + เปิด Turbo + ปิด Upscale + ล้าง VRAM หลังทุกช็อต">⚡ Draft Mode (Fast &amp; Low CU)</button>
@@ -556,7 +566,7 @@
           </div>
           <div class="tiny muted" id="spModeNote"></div>
         </div>
-        <details class="card ai-box sb-head" id="splitBox" open>
+        <details class="card ai-box sb-head" id="splitBox" data-st="script" open>
           <summary class="card-h"><span class="dot"></span>✨ แตกสคริปต์เป็นหลายช็อต <span class="ai-tag">Gemini</span><span class="sp"></span><span class="chev">▾</span></summary>
           <div class="sb-grid">
             <div class="sb-lock">
@@ -571,12 +581,25 @@
             </div>
           </div>
         </details>
-        <div id="shots"></div>
-        <div class="row"><button id="addShot" class="sm">+ เพิ่มช็อต</button><span class="sp"></span>
+        <div id="shots" data-st="shots"></div>
+        <div class="row" data-st="shots"><button id="addShot" class="sm">+ เพิ่มช็อต</button><span class="sp"></span>
           <span class="small muted" id="queueInfo"></span>
           <button id="queueBtn" class="sm primary-sm" title="เรนเดอร์ไล่ช็อต 1 ถึงช็อตสุดท้ายอัตโนมัติ">▶ เรนเดอร์ทั้งคิว</button></div>
       </div>
-      <div class="card sp-tl" id="spTl">
+      <section class="card st-panel" id="stChars" data-st="chars new">
+        <div class="card-h"><span class="dot"></span>👤 ตัวละครในโปรเจกต์ <span class="badge" id="stCharCount">0</span><span class="sp"></span>
+          <button class="sm" id="stCharRefresh" title="โหลดโปรไฟล์และไฟล์ใน refmods/ ใหม่">⟳ รีเฟรช</button>
+          <button class="sm" id="stCharManage" title="เพิ่ม / แก้ / ลบโปรไฟล์ในคอลัมน์ซ้ายของหน้าสร้างงาน">⚙ จัดการโปรไฟล์</button></div>
+        <div class="tiny muted">คลิก <b>ใส่ในช็อต</b> = ใส่ภาพตัวละครในช่อง &lt;Picture N&gt; และแทรกแท็กในช็อตที่คลิกล่าสุด (เหมือนคลิกโปรไฟล์ในหน้าสร้างงาน) · <b>ภาพหลัก</b> = ล็อกตัวละคร + สไตล์ตอนแตกบท</div>
+        <div class="st-chars" id="stCharList"></div>
+        <div class="sub-h">🖼 ภาพจาก Image Studio <code>refmods/from_image/</code> <span class="badge" id="stFromImgN">0</span></div>
+        <div class="st-imgs" id="stFromImg"></div>
+      </section>
+      <section class="card st-panel" id="stScenes" data-st="scenes new">
+        <div class="card-h"><span class="dot"></span>🎬 ฉาก <small class="muted">ช็อตที่ 🔗 ต่อเฟรมกันอยู่ฉากเดียวกัน · ✂ ตัดคัต = เริ่มฉากใหม่</small></div>
+        <div class="st-scenes" id="stSceneList"></div>
+      </section>
+      <div class="card sp-tl" id="spTl" data-st="timeline">
         <div class="card-h"><span class="dot"></span>🎞 Timeline <small class="muted mono" id="spCounts"></small><span class="sp"></span>
           <button class="sm" id="spMissing" title="เรนเดอร์เฉพาะช็อตที่ยังไม่มีวิดีโอ (Empty) ไม่เสีย CU กับช็อตที่มีแล้ว">⚡ Render Missing</button>
           <select id="spUpKey" class="sm" title="สูตรอัพสเกลสำหรับช็อตที่ Approve แล้ว"></select>
@@ -585,8 +608,14 @@
           <button class="sm primary-sm" id="spMerge" title="รวม Take ปัจจุบันของทุกช็อตเป็นไฟล์เดียวด้วย FFmpeg บันทึกลง outputs/story/ บน Drive">🎬 รวมเป็น 1 MP4</button>
         </div>
         <div class="tl-strip" id="spTimeline"></div>
-        <div class="tiny muted">คลิก 🔗 / ✂ ระหว่างช็อตเพื่อสลับ ต่อเฟรม ↔ ตัดคัตใหม่ (ฉากใหม่) · คลิกคลิปเพื่อไปที่การ์ดช็อต</div>
+        <div class="tiny muted">คลิก 🔗 / ✂ ระหว่างช็อตเพื่อสลับ ต่อเฟรม ↔ ตัดคัตใหม่ (ฉากใหม่) · คลิกคลิป = ดูคลิปด้านล่าง (ช็อตที่ยังไม่เรนเดอร์ = ไปที่การ์ดช็อต)</div>
       </div>
+      <section class="card st-panel st-prev" id="stTlPrev" data-st="timeline new">
+        <div class="card-h"><span class="dot"></span>▶ ดูคลิป <small class="muted mono" id="stPrevCap">คลิกคลิปใน Timeline เพื่อดูที่นี่</small><span class="sp"></span>
+          <button class="sm" id="stPrevOpen" disabled title="ไปที่การ์ดช็อตนี้ในแท็บ Storyboard &amp; VDO">🎞 เปิดการ์ดช็อต</button></div>
+        <video id="stPrevVid" controls playsinline preload="metadata" hidden></video>
+        <div class="empty" id="stPrevEmpty">ยังไม่ได้เลือกคลิป · ช็อตที่ยังไม่เรนเดอร์จะพาไปที่การ์ดช็อตแทน</div>
+      </section>
   </section>
   <aside class="story-side" id="storySide">
     <div class="card sb-sum">
@@ -866,6 +895,7 @@
 <script src="static/cardots.js"></script>
 <script src="static/storypro.js"></script>
 <script src="static/storymode.js"></script>
+<script src="static/storytabs.js"></script>
 <script src="static/mention.js"></script>
 <script src="static/shell.js"></script>
 <script src="static/compare.js"></script>
