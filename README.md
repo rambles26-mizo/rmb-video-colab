@@ -118,7 +118,7 @@ API ใหม่: `POST /api/v2i/keyframes {video|file, n}`, `POST /api/ai/video
 
 **คอลัมน์ขวา**
 - แนวภาพ 9:16 / 16:9 / 21:9, เรนเดอร์ 1 ขั้นตอน หรือ 2 ขั้นตอน + อัพสเกล (SeedVR2 / 4x-UltraSharp / RelayVSR ×2 / FlashVSR 1.1 / SeedVR2 → FlashVSR 2 ต่อ), ขนาดแนะนำ 3 ระดับ หรือพิมพ์ WxH เอง (ปัดเป็นทวีคูณ 32)
-- ความยาว 3–60 วิ พร้อมจำนวนเฟรมตามกฎของโมเดล (H3: 15 วิ = 362 เฟรม) · **Long take** 20/30/45/60 วิ: แบ่งตาม `||` เป็นจังหวะ แล้วแบ่งย่อยช่วงละไม่เกิน 15 วิ ต่อด้วยเฟรมสุดท้ายของช่วงก่อนและรวมเป็น `_FULL.mp4`
+- ความยาว 3–60 วิ พร้อมจำนวนเฟรมตามกฎของโมเดล (H3: 15 วิ = 362 เฟรม) · H3 แนะนำ 5–8 วิ (สูงสุด 10 วิ ตามกริด 17k+5): เลือกนอกช่วงได้ตามเดิมแต่ปุ่ม/ตัวเลือกจะมีป้าย ⚠️ และบรรทัดเฟรมบอกคำเตือน (ตั้งช่วงได้ที่ `video.recommended_seconds` / `max_recommended_seconds`) · **Long take** 20/30/45/60 วิ: แบ่งตาม `||` เป็นจังหวะ แล้วแบ่งย่อยช่วงละไม่เกิน 15 วิ ต่อด้วยเฟรมสุดท้ายของช่วงก่อนและรวมเป็น `_FULL.mp4`
 - เสียง (AI สร้าง / ใช้ไฟล์เสียงอ้างอิง / ปิด), ตัวเร่ง Attention (INT8 ถ้า GPU รองรับ ไม่งั้นใช้ PyTorch ปกติ), ขนาดภาพเรฟ, Steps, Shift (H3 = วิดีโอ/เสียง เช่น `12/3`), Seed (-1 = สุ่ม, 🎲, 🔒 ล็อก)
 - ขั้นสูง: Sampler / Scheduler (ดึงรายชื่อจาก ComfyUI จริง), CRF ของ mp4, ชื่องาน, ต่อไฟล์, ปุ่มล้าง VRAM/RAM
 - Live Log: Log งาน / Log ComfyUI, คัดลอก, 🩺 AI Diagnose, ล้าง
@@ -278,8 +278,9 @@ RMB_Video_Source/
   - `VOCAL` / `DIALOGUE`: ต่อ Vocal Stem เป็น `<Audio 1>` และใส่เนื้อร้อง/บทพูดในเครื่องหมายคำพูด โหมดเสียง `fully_copy` (ค่าเริ่มต้น ยึดแทร็กเสียงด้วย `MiniMaxH3AddGuide` ที่เฟรม 0) หรือ `reference`
   - `B-ROLL`: ไม่ส่งเสียงอ้างอิง
 - **Frame Bridging**: เฉพาะช็อต `continuous` (ติดกันไม่เกิน 4 ช็อต, `cut` / `match_cut` ไม่เชื่อม) เลือกเฟรมคมที่สุด (Laplacian variance) จาก 5 เฟรมท้ายของช็อตก่อน ต่อเข้า `MiniMaxH3AddGuide` และเข้า `ref_images` ด้วยถ้า prompt อ้างถึงช็อตก่อน
-- **ล้าง VRAM ทุกช็อต** (`/free`) ทั้งสำเร็จและล้ม ไม่ล้างไม่ส่งผลให้ Broker, heartbeat ต่ออายุ lease ทุก 60 วินาที, ข้ามช็อตที่ `content_hash` ตรงกับผลเดิม, ส่ง `load_s` (model load), `render_s` และอัตรา CU ให้ Broker บันทึกลง `manifest.json`
-- **งาน Manual ได้ GPU ก่อนเสมอ**: worker รอระหว่างช็อตเมื่อมีงานในคิว Manual (ใช้ GPU lock ร่วมกัน)
+- **ตัวร่าง: ล้าง VRAM ทุกช็อต** (`/free`) ทั้งสำเร็จและล้ม ไม่ล้างไม่ส่งผลให้ Broker, heartbeat ต่ออายุ lease ทุก 60 วินาที, ข้ามช็อตที่ `content_hash` ตรงกับผลเดิม, ส่ง `load_s` (model load), `render_s` และอัตรา CU ให้ Broker บันทึกลง `manifest.json`
+- **Final Upscale: Batch Upscale** (worker 1.1.0) โหลดโมเดลรอบละครั้งต่อชุด (ค่าเริ่มต้นชุดละ 8 ช็อต `RMB_AUTOFLOW_UPSCALE_BATCH`): SeedVR2 ทุกช็อตที่ต้องใช้ → `/free` → FlashVSR 1.1 ทุกช็อต → `/free` ไม่ล้าง VRAM ระหว่างช็อตในรอบเดียวกัน · Smart เลือกตามป้ายช็อต และช็อตที่ storyboard ติด `"upscale_hero": true` ได้ SeedVR2 → FlashVSR 2K เฉพาะช็อตนั้น · รอบที่ 2 ล้ม → ใช้ไฟล์จากรอบก่อนหน้า (เช่น SeedVR2 1080p) ส่ง `done` พร้อมเหตุผล `fallback` ใน history · ล้มตั้งแต่รอบแรก → คืน `pending_upscale` · ช็อตหนึ่ง OOM ล้าง VRAM แล้วทำช็อตถัดไปต่อ ไม่ทำให้ทั้งคิวล้ม · ไฟล์ชั่วคราวใน `outputs/autoflow/` ถูกลบทุกกรณี · heartbeat ส่ง `shot_ids` ต่ออายุ lease ทุกช็อตที่ถืออยู่ (Broker v1.3.1 ขึ้นไป ถ้า Broker เก่าจะหมุนต่ออายุทีละช็อต)
+- **งาน Manual ได้ GPU ก่อนเสมอ**: worker รอระหว่างช็อตเมื่อมีงานในคิว Manual (ใช้ GPU lock ร่วมกัน) ระหว่าง Batch Upscale ถ้างาน Manual เข้ามา จะล้าง VRAM ก่อนปล่อย GPU ให้ Manual เริ่มบน VRAM ว่างเหมือนเดิม
 - **Auto-Unassign**: คิวว่างเกิน 10 นาที (`RMB_AUTOFLOW_IDLE_MIN`) และทุกโปรเจกต์รอคนอนุมัติที่ Gate → แจ้ง Broker → notebook flush Drive แล้วเรียก `google.colab.runtime.unassign()` (ปิดได้ใน `AUTOFLOW_AUTO_UNASSIGN`)
 
 ## Post-Upscale และอัพสเกล 2 ต่อ (SeedVR2 → FlashVSR 1.1 → 2K)
@@ -291,13 +292,14 @@ RMB_Video_Source/
 | RelayVSR ×2 | LightX2V เทรนมาต่อจาก H3 เร็ว | `upscale_relayvsr_x2` (โหนดในตัว `RelayVSRConditioning` + `VSRDecode`) |
 | FlashVSR 1.1 (×2) | คมชัดเร็ว | `upscale_flashvsr11` + custom node [1038lab/ComfyUI-FlashVSR](https://github.com/1038lab/ComfyUI-FlashVSR) |
 | SeedVR2 → FlashVSR 1.1 | 864×480 → SeedVR2 ×2 (1728×960) → FlashVSR ×1.5 → **2592×1440 (2K)** | ติ๊กทั้ง `upscale_seedvr2` และ `upscale_flashvsr11` |
-| Smart | เลือกตามชนิดช็อต: VOCAL/DIALOGUE → SeedVR2, B-ROLL → FlashVSR 1.1 (Manual ใช้ค่า `default`) | ตั้งใน `upscalers.smart` |
+| Smart | เลือกตามชนิดช็อต: VOCAL/DIALOGUE → SeedVR2, B-ROLL → FlashVSR 1.1, ช็อตเด่น (`upscale_hero`) → SeedVR2 → FlashVSR 2K (AutoFlow) · Manual ใช้ค่า `default` | ตั้งใน `upscalers.smart` |
 
 - **ตั้งค่าใน `config/models_registry.yaml` (ใช้ทั้ง Manual และ AutoFlow)**: SeedVR2 `temporal_overlap: 3` (2–4), `frames_per_chunk: auto` หรือเลข 4n+1, `color_correction_method: lab` · FlashVSR 1.1 ใช้โหนด `AILab_FlashVSR_Advanced` เปิด `sageattention` + tiling (384/32) + `vae_tiling` สำหรับ L4 ถ้า ComfyUI ไม่มีโหนดนี้ใช้ `AILab_FlashVSR` เดิมแทนอัตโนมัติ
 - AutoFlow บันทึกไฟล์กลางที่ CRF 12 และตั้งชื่อด้วยขนาดจริงจาก ffprobe เช่น `S04_a2_864x480_UP-1080p_FlashVSR1.1.mp4`
 
 - อัพสเกลทำหลังเจนครบทุกช็อต ทีละรอบ และ **ล้าง VRAM ก่อนทุกรอบ**: H3 → free → SeedVR2 ทุกช็อต → free → FlashVSR ทุกช็อต (FlashVSR ตั้ง `unload_model` ไว้ด้วย)
-- ช็อตไหนอัพสเกลรอบใดไม่ผ่าน ใช้ไฟล์จากรอบก่อนหน้าแทน ไม่ทำให้งานล้ม ถ้าผลอัพสเกลไม่ครบทุกช็อต ไฟล์ `_FULL` จะต่อจากต้นฉบับ (ขนาดภาพเท่ากัน)
+- รอบกลางของสูตร 2 ต่อบันทึกเป็นไฟล์กลาง CRF 12 (ไม่เสียรายละเอียดตอนเข้ารหัสซ้ำในรอบ FlashVSR) รอบสุดท้ายใช้ค่าบันทึกเดิม
+- ช็อตไหนอัพสเกลรอบใดไม่ผ่าน ใช้ไฟล์จากรอบก่อนหน้าแทน และล้าง VRAM ก่อนช็อตถัดไป (OOM ไม่ลามทั้งรอบ) ไม่ทำให้งานล้ม ถ้าผลอัพสเกลไม่ครบทุกช็อต ไฟล์ `_FULL` จะต่อจากต้นฉบับ (ขนาดภาพเท่ากัน)
 - ถ้า ComfyUI ยังไม่มีโหนด `AILab_FlashVSR` Studio จะข้ามรอบนั้นและบอกวิธีแก้ใน log
 - ไฟล์ FlashVSR อยู่ที่ `RMB_Video_Source/models/FlashVSR/` ขั้นที่ 4 ลิงก์/คัดลอกเข้า `ComfyUI/models/FlashVSR/` ให้ (โหนดอ่านจากที่นั่นเท่านั้น)
 - Smart Guard เตือนเมื่อเลือกอัพสเกล 2 ต่อกับความละเอียดสูงกว่า 864×480

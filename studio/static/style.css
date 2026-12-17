@@ -889,3 +889,6 @@ body.view-cpp3d:not(.view-dashboard) .modes { visibility: visible; }
   #spModeSeg { flex-wrap: wrap; width: 100%; }
   #spModeSeg button { flex: 1 1 45%; }
 }
+
+/* ความยาวช็อตนอกช่วงแนะนำของ H3 (5–8 วิ สูงสุด 10): เตือนอย่างเดียว ยังกดเลือกได้ */
+#durStd button.warn:not(.on) { opacity: .7; border-style: dashed; }

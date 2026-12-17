@@ -683,6 +683,7 @@ upscalers:
     label: "SeedVR2 → FlashVSR 1.1 (อัพสเกล 2 ต่อ → 2K)"
     # รอบแรก SeedVR2 ×2 (864×480 → 1728×960 ≈1080p) เติมผิว/เส้นผม  รอบสอง FlashVSR ×1.5 → 2592×1440 (2K)
     # ล้าง VRAM ก่อนทุกรอบ: H3 → free → SeedVR2 → free → FlashVSR
+    # AutoFlow (Batch Upscale): SeedVR2 ทุกช็อตในชุด → free → FlashVSR ทุกช็อต → free (โหลดโมเดลรอบละครั้ง)
     chain:
       - {use: seedvr2, scale: 2.0}
       - {use: flashvsr, scale: 1.5}
@@ -693,6 +694,7 @@ upscalers:
     smart:
       default: flashvsr
       by_label: {VOCAL: seedvr2, DIALOGUE: seedvr2, B-ROLL: flashvsr}
+      hero: seedvr2_flashvsr   # ช็อตเด่น (storyboard: "upscale_hero": true) → SeedVR2 → FlashVSR 2K เฉพาะช็อตนั้น
     bundles: [upscale_seedvr2, upscale_flashvsr11]
 
 # ---------------------------------------------------------------------
@@ -714,6 +716,10 @@ video:
   durations: [3, 4, 5, 6, 8, 10, 12, 15]   # วินาทีต่อช็อต (H3 เทรนช่วง ~5–15 วินาที; 3–4 วิ สั้นกว่าช่วงที่เทรน)
   long_takes: [20, 30, 45, 60]              # คลิปยาว: แบ่งเป็นช่วงละไม่เกิน max_segment วินาที ต่อภาพกันอัตโนมัติ
   max_segment: 15
+  # ช่วงความยาวที่แนะนำของ MiniMax H3 (กริด 17k+5 ที่ 24 fps): 5–8 วิ ดีที่สุด, สูงสุด 10 วิ
+  # Studio แค่ติดป้ายเตือน (⚠️) เมื่อเลือกนอกช่วง ไม่ล็อกตัวเลือกเดิม (โหมด Manual ยังเลือก 3–15 วิได้ตามเดิม)
+  recommended_seconds: [5, 8]
+  max_recommended_seconds: 10
   max_refs: 9                    # MiniMax H3 Reference to Video รับภาพอ้างอิงได้สูงสุด 9 ภาพ
 
 # ---------------------------------------------------------------------

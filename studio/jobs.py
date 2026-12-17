@@ -30,6 +30,7 @@ PHASES = ("prepare", "shots", "render", "upscale", "save")
 VIDEO_EXT = (".mp4", ".mov", ".webm", ".mkv")
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".webp")
 IMAGE_UPSCALE_WF = "upscale_image.json"
+CRF_INTERMEDIATE = 12   # ไฟล์กลางของอัพสเกล 2 ต่อ (เหมือน AutoFlow) ไม่เสียคุณภาพตอนเข้ารหัสซ้ำ
 
 
 def is_image(path: str) -> bool:
@@ -733,7 +734,10 @@ class JobManager:
                     continue
                 src = result["upscaled"] or result["file"]
                 ulabel = f"{label} · อัพสเกล {tag}{key}"
-                up = wb.build_upscale(st["wf"], cfg, video_file=self._annotated(src), seed=seed,
+                # รอบกลางของสูตร 2 ต่อ (เช่น SeedVR2 ก่อน FlashVSR) บันทึกเป็นไฟล์กลางคุณภาพสูง CRF 12
+                # ไม่ให้เสียรายละเอียดจากการเข้ารหัสซ้ำในรอบถัดไป (รอบสุดท้ายใช้ค่าบันทึกเดิม)
+                scfg = dict(cfg, crf=CRF_INTERMEDIATE) if si < len(stages) - 1 and not cfg.get("crf") else cfg
+                up = wb.build_upscale(st["wf"], scfg, video_file=self._annotated(src), seed=seed,
                                       filename_prefix=f"{prefix or 'RMB_up_' + job['id']}_{key}")
                 try:
                     up_out = await self._run_prompt(job, up, done - 1, total, ulabel)
@@ -743,6 +747,8 @@ class JobManager:
                     result["_up_failed"] = True
                     keep = "ไฟล์จากรอบก่อน" if result["upscaled"] else "ไฟล์ต้นฉบับ"
                     self._log(job, f"{ulabel}: ⚠️ อัพสเกลไม่ผ่าน ใช้{keep}แทน ({str(e)[:200]})")
+                    # ล้าง VRAM ก่อนช็อตถัดไป: OOM/หน่วยความจำค้างจากช็อตที่ล้มไม่ให้ลามไปทั้งรอบ
+                    await self.ctx.comfy.free()
                     continue
                 up_saved = self._first(up_out, wb.find(up, "RMB:save"))
                 if up_saved:

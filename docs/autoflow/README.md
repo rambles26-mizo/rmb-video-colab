@@ -148,7 +148,7 @@ Watchdog ของ n8n (ทุก 15 นาที) ใช้ `workers[].idle_sin
 | ความยาวช็อต | `trim_frames` 120–175 (เป้าหมาย 144 = 6 วินาที, ช็อตสุดท้าย 24–175) | schema + validator |
 | ตัวร่าง H3 | `render_frames` = 17k+5 ที่เล็กที่สุดที่ ≥ trim_frames: **124 / 141 / 158 / 175** (k = 7–10) แล้ว NUC ตัดเหลือ `trim_frames` ตอนต่อไฟล์ | schema + validator |
 | ขนาดตัวร่าง | 864x480 (16:9) หรือ 480x864 (9:16), ปิดอัพสเกลในขั้นร่าง | schema |
-| ล้าง VRAM | ทุกช็อต (`free_vram_after_each_shot: true`, `vram_freed: true`) | schema + validator |
+| ล้าง VRAM | ตัวร่าง: ทุกช็อต (`free_vram_after_each_shot: true`, `vram_freed: true`) · อัพสเกล (Batch Upscale): หลังจบแต่ละรอบโมเดลของชุด ก่อนส่ง `done` (`vram_freed: true`) | schema + validator + Broker |
 | สายเชื่อมเฟรม (`continuous`) | ไม่เกิน 4 ช็อต ต้องมี `carry_over_from` (n8n ตัด continuous/match_cut ที่ติดกันเกิน 4) | validator + n8n |
 | ล็อกสไตล์ | ถ้ามี `look_bible` ทุก `prompt_en` ต้องขึ้นต้นด้วย `style_lock_en` ตรงตัว, `camera_movement` แยกจาก prompt (Colab ต่อท้าย `Camera: ...`) | validator |
 | ซับไตเติล | `subtitle_enabled` ระดับโปรเจกต์ → NUC ฝัง `06_Final/subtitles.ass` (Noto Sans Thai) | nuc_worker_patch |

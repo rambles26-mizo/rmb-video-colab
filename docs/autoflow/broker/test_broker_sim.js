@@ -215,6 +215,19 @@ r = call(VID, 'transition', { project_id: PID, shot_id: 'S07', from: 'pending_dr
 ok(r.ok, 'claim ช็อต S07', r);
 r = call(VID, 'heartbeat', { worker_id: W, status: 'busy', job_id: jid, project_id: PID, shot_id: 'S07' });
 ok(r.ok && !r.data.lease_lost && r.data.shot_lease_lost === false, 'heartbeat ต่ออายุ lease ของงานและช็อต', r);
+// v1.3.1 Batch Upscale: shot_ids ต่ออายุหลายช็อตในคำขอเดียว ช็อตที่ไม่ได้ถือ lease ตอบกลับใน lost_shot_ids
+m = manifest();
+m.shots[7].lease = { owner: W, job_id: jid, leased_at: m.shots[6].lease.leased_at, heartbeat_at: m.shots[6].lease.heartbeat_at, until: '2026-01-01T00:00:00+07:00' };
+fs.writeFileSync(path.join(ROOT, 'Projects', PID, 'manifest.json'), JSON.stringify(m, null, 2));
+r = call(VID, 'heartbeat', { worker_id: W, status: 'busy', job_id: jid, project_id: PID, shot_id: 'S07', shot_ids: ['S07', 'S08', 'S09'] });
+ok(r.ok && r.data.shot_lease_lost === false && JSON.stringify(r.data.lost_shot_ids) === '["S09"]',
+  'heartbeat shot_ids: ต่ออายุทุกช็อตที่ถือ lease, S09 ไม่ได้ถือ → lost_shot_ids', r);
+ok(manifest().shots[7].lease.until > '2026-01-01T00:00:00+07:00' && manifest().shots[7].lease.until === manifest().shots[6].lease.until,
+  'lease ของ S08 (รอรอบอัพสเกลถัดไป) ถูกต่ออายุพร้อม S07');
+m = manifest(); m.shots[7].lease = null;
+fs.writeFileSync(path.join(ROOT, 'Projects', PID, 'manifest.json'), JSON.stringify(m, null, 2));
+r = call(VID, 'heartbeat', { worker_id: W, status: 'busy', job_id: jid, project_id: PID, shot_id: 'S07' });
+ok(r.ok && r.data.shot_lease_lost === false && r.data.lost_shot_ids === undefined, 'heartbeat แบบเดิม (ไม่มี shot_ids) ตอบเหมือน v1.3.0');
 
 // ทำให้ lease ของ S07 และงานหมดอายุ แล้วให้ reconciler เก็บกวาด
 m = manifest();
