@@ -43,7 +43,7 @@ STATIC = os.path.join(HERE, "static")
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".webp")
 VIDEO_EXT = (".mp4", ".mov", ".webm", ".mkv")
 AUDIO_EXT = (".wav", ".mp3", ".flac", ".m4a", ".ogg", ".aac")
-UI_VERSION = "2.8.0"
+UI_VERSION = "2.9.0"
 DEFAULT_WORK_DIR = "/content/drive/MyDrive/ComfyUI/RMB_Video_Source"
 
 
@@ -114,6 +114,7 @@ class Ctx:
         self.slog = userdata.StudioLog()                    # log ของ Studio / Backend API
         self.hidden = userdata.HiddenHistory(self.work_dir)  # การ์ดที่ "ลบเฉพาะจากหน้าเว็บ"
         self.chips = userdata.ChipStore(self.work_dir)       # สถิติ/พรีเซตคีย์ลัด Prompt
+        self.story_takes = userdata.StoryTakes(self.work_dir)  # Take ของ Pro Storyboard (รูปแบบ takes[] ของ AutoFlow)
         self._registry = None
         self._registry_at = 0
         self.gemini = Gemini((self.registry() or {}).get("gemini"))
@@ -1204,6 +1205,29 @@ async def api_story_concat(request):
     return J({"ok": True, "file": rel, "size": [w, h], "shots": n, "seconds": _media_duration(dst)})
 
 
+@routes.get("/api/story/takes")
+async def api_story_takes_get(request):
+    """Take ของ Pro Storyboard ที่บันทึกบน Drive: WORK_DIR/story_takes/{project}.json"""
+    ctx = request.app["ctx"]
+    return J(await asyncio.to_thread(ctx.story_takes.get, request.query.get("project", "")))
+
+
+@routes.post("/api/story/takes")
+async def api_story_takes_put(request):
+    """บันทึก Take ทุกช็อต {"project": "...", "shots": [{sid, prompt, approved, selected_take_id, takes: [...]}]}
+    ชื่อฟิลด์ของ Take เหมือน takes[] ใน AutoFlow manifest (take_id, attempt, file_path, seed, qc_status, created_at)"""
+    ctx = request.app["ctx"]
+    try:
+        b = await request.json()
+    except ValueError:
+        return J({"error": "ข้อมูลไม่ถูกต้อง"}, 400)
+    if not isinstance(b, dict) or not isinstance(b.get("shots"), list):
+        return J({"error": "ต้องส่ง shots เป็นรายการ"}, 400)
+    doc = await asyncio.to_thread(ctx.story_takes.put, b.get("project", ""), b["shots"])
+    return J({"ok": True, "project": doc["project"], "shots": len(doc["shots"]),
+              "takes": sum(len(s["takes"]) for s in doc["shots"])})
+
+
 @routes.post("/api/upscale")
 async def api_upscale(request):
     try:
@@ -1730,12 +1754,22 @@ async def _janitor_loop(ctx):
 
 
 async def _gemini_health_loop(ctx):
+    """ตรวจคีย์ Gemini ตอนเปิด Studio แล้วทุก 10 นาที (ยังไม่เขียว = ตรวจซ้ำทุก 60 วิ) error ใด ๆ ห้ามทำให้ loop ตาย
+    ไม่อย่างนั้นไฟ Gemini บนแถบด้านบนจะค้างสีส้ม "กำลังตรวจ" ตลอด"""
     while True:
+        gem_ok = True
         if ctx.gemini.enabled:
-            await asyncio.to_thread(ctx.gemini.health, 0)
+            try:
+                gem_ok = (await asyncio.to_thread(ctx.gemini.health, 0)).get("state") == "ok"
+            except Exception as e:
+                gem_ok = False
+                ctx.gemini._mark("bad", f"ตรวจ Gemini ไม่สำเร็จ: {type(e).__name__}: {str(e)[:100]}")
         if ctx.eleven.enabled:
-            await asyncio.to_thread(ctx.eleven.status, True)
-        await asyncio.sleep(600)
+            try:
+                await asyncio.to_thread(ctx.eleven.status, True)
+            except Exception:
+                pass
+        await asyncio.sleep(600 if gem_ok else 60)
 
 
 async def _autoflow_loop(ctx):

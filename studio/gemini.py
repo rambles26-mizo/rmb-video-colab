@@ -29,6 +29,15 @@ def model_missing(e: Exception) -> bool:
             and "API_KEY" not in msg)
 
 
+def error_state(e: Exception) -> str:
+    """สีไฟของ error: คีย์ผิด/ไม่มีสิทธิ์ = แดง (bad) · โควตาเต็ม/timeout/เน็ตหลุด = ส้ม (warn ชั่วคราว คีย์ยังใช้ได้)"""
+    msg = str(e)
+    if ("RESOURCE_EXHAUSTED" in msg or " 429" in msg or "timed out" in msg.lower()
+            or any(k in type(e).__name__ for k in ("Timeout", "Connect", "Network"))):
+        return "warn"
+    return "bad"
+
+
 def friendly_error(e: Exception) -> str:
     msg = str(e)
     if "API_KEY_INVALID" in msg or "API key not valid" in msg:
@@ -78,7 +87,7 @@ class Gemini:
             except Exception as e:
                 if model_missing(e):
                     continue
-                res = {"state": "bad", "text": friendly_error(e)}
+                res = {"state": error_state(e), "text": friendly_error(e)}
                 break
             if m != self.model:
                 self.model = m
@@ -115,12 +124,20 @@ class Gemini:
                 if model_missing(e):   # รุ่นนี้ใช้ไม่ได้ → ลองรุ่นถัดไป แล้วจำรุ่นที่ใช้ได้ไว้
                     last = e
                     continue
+                self._mark(error_state(e), friendly_error(e))   # ไฟ Gemini บนแถบด้านบนเปลี่ยนตามผลเรียกจริงทันที
                 raise
             if m != self.model:
                 self.model = m
-                self._health = None
+            note = f" (ใช้แทน {self.configured_model} ที่ใช้ไม่ได้)" if m != self.configured_model else ""
+            self._mark("ok", f"พร้อม · {m}{note}", model=m)
             return (resp.text or "").strip()
+        self._mark("bad", f"ไม่พบรุ่น {self.configured_model} และรุ่นสำรอง: ตั้ง GEMINI_MODEL ในขั้นที่ 5 เป็นรุ่น Flash ที่ใช้ได้")
         raise last or GeminiUnavailable("ไม่พบรุ่น Gemini ที่ใช้ได้")
+
+    def _mark(self, state: str, text: str, **extra) -> None:
+        """บันทึกผลเรียกจริงล่าสุดเป็นสถานะไฟ (แทนผลตรวจ health เดิม) ให้แถบด้านบนตรงกับที่ผู้ใช้เพิ่งเจอ"""
+        import time
+        self._health = (time.time(), {"state": state, "text": text, **extra})
 
     # ------------------------------------------------------------ 1) Smart prompt
     def smart_prompt(self, text: str, *, style: str, mode: str, characters: list[str], seconds: float | None) -> str:

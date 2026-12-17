@@ -533,6 +533,14 @@
 <main id="storyView" class="vw story" hidden>
   <section class="story-main" id="storyMain">
       <div id="storyBox">
+        <div class="card sp-mode" id="spModeBox">
+          <div class="seg" id="spModeSeg" role="radiogroup" aria-label="โหมดเรนเดอร์ของ Storyboard">
+            <button data-m="normal" title="ใช้ความละเอียด / Turbo / Upscale ตามที่ตั้งในหน้าสร้างงาน (เหมือนเดิม)">⚙ ตามค่าที่ตั้ง</button>
+            <button data-m="draft" title="ความละเอียดต่ำสุดของสัดส่วนภาพ (864×480) + เปิด Turbo + ปิด Upscale + ล้าง VRAM หลังทุกช็อต">⚡ Draft Mode (Fast &amp; Low CU)</button>
+            <button data-m="final" title="ไม่อัพสเกลตอนเรนเดอร์ อัพสเกลเฉพาะ Take ที่ ✅ Approve แล้ว ด้วยปุ่ม ✨ Upscale Approved">💎 Final Upscale (Approved Only)</button>
+          </div>
+          <div class="tiny muted" id="spModeNote"></div>
+        </div>
         <details class="card ai-box sb-head" id="splitBox" open>
           <summary class="card-h"><span class="dot"></span>✨ แตกสคริปต์เป็นหลายช็อต <span class="ai-tag">Gemini</span><span class="sp"></span><span class="chev">▾</span></summary>
           <div class="sb-grid">
@@ -812,5 +820,7 @@
 <script src="static/gallery.js"></script>
 <script src="static/cardots.js"></script>
 <script src="static/storypro.js"></script>
+<script src="static/storymode.js"></script>
+<script src="static/mention.js"></script>
 </body>
 </html>

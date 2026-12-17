@@ -47,6 +47,8 @@ const DEFAULTS = {
   sampler: "", scheduler: "", crf: "", jobName: "", concat: true,
   // v2.7 · โหมดอินพุต 6 แบบ + V2I / V2V + ภาพหลักของสตอรี่บอร์ด
   inMode: "i2v", v2xSub: "v2v", ctrlVideo: "", v2vType: "canny", v2vStrength: 1, v2vRef: "", storyLock: "",
+  // v2.9 · โหมดเรนเดอร์ของ Storyboard: normal (ตามค่าที่ตั้ง) / draft (⚡ เร็ว + ประหยัด CU) / final (💎 อัพสเกลเฉพาะ Approved)
+  spMode: "normal",
 };
 let S = structuredClone(DEFAULTS);
 let activeTextarea = null;

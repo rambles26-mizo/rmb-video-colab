@@ -538,6 +538,10 @@ class JobManager:
                 notify.send("shot_done", f"RMB Studio: {label} เสร็จ", f"{job['name']} · {saved['filename']}",
                             job=job["id"])
             self.save()
+            # ⚡ Draft Mode ของ Storyboard: ล้าง VRAM หลังจบทุกช็อต (กติกา L4 24GB) โหมดปกติไม่เปลี่ยนพฤติกรรม
+            if req.get("free_vram_each_shot") and mode != "image":
+                await self.ctx.comfy.free()
+                self._log(job, f"{label}: 🧹 ล้าง VRAM หลังจบช็อตแล้ว")
 
         # อัพสเกลทีหลังทุกช็อต ทีละรอบ (stage): ล้าง VRAM ก่อนทุกรอบ แล้วโหลดโมเดลอัพสเกลรอบนั้นครั้งเดียวใช้กับทุกช็อต
         # เช่น อัพสเกล 2 ต่อ: H3 → free → SeedVR2 ทุกช็อต → free → FlashVSR ทุกช็อต (ลดโอกาส OOM บน L4 24GB)

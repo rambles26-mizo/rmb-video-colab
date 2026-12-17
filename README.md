@@ -36,6 +36,12 @@
 | 6 | คู่มือหน้าเว็บ |
 | 7 | ปิดทุกอย่างและซิงก์ Drive |
 
+## v2.9: Draft / Final Mode · @ Autocomplete · Take บน Drive
+- **แถบโหมดด้านบน Storyboard**: ⚙ ตามค่าที่ตั้ง (ค่าเริ่มต้น) / ⚡ Draft Mode (864×480 + Turbo + ไม่อัพสเกล + ล้าง VRAM หลังทุกช็อต) / 💎 Final Upscale (อัพสเกลเฉพาะช็อตที่ ✅ Approve ด้วย ✨ Upscale Approved)
+- **พิมพ์ `@` ในช่อง Prompt** เพื่อเลือกภาพจาก `refmods/` (มีรูปย่อ) แทรกเป็นชิปกลางประโยคได้หลายตัว ภาพถูกใส่ในช่อง Picture ให้เอง และแปลงเป็น `<Picture N>` ตอนส่งเข้า ComfyUI
+- **Take ของ Storyboard** บันทึกลง `WORK_DIR/story_takes/{ชื่องาน}.json` บน Drive ด้วยฟิลด์เดียวกับ `takes[]` ของ AutoFlow
+- **ไฟ Gemini** เปลี่ยนตามผลการเรียกจริง: เขียว = ใช้ได้, ส้ม = โควตาเต็ม/timeout, แดง = คีย์ผิด, เทา = ไม่มีคีย์
+
 ## v2.8: Pro Storyboard · Upscale Image · ลบไฟล์ 2 สเตป · Gemini สำรองรุ่น
 
 - **Gemini**: อ่าน `GEMINI_API_KEY` + `GEMINI_MODEL` (หรือ `RMB_GEMINI_MODEL`) ถ้ารุ่นที่ตั้งใช้ไม่ได้ (404 / ไม่รองรับ) ลองรุ่นสำรองอัตโนมัติ `gemini-3.8-flash` → `gemini-3.6-flash` → `gemini-2.5-flash` → `gemini-3.5-flash-lite` (ตั้งเองได้ที่ `gemini.fallback_models` ใน registry) timeout 60 วิ ไม่ค้าง
