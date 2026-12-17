@@ -17,6 +17,7 @@ from datetime import datetime
 
 import cpp3d
 import naming
+from jobs import set_phase
 
 SUBDIR = "cpp3d"
 
@@ -50,6 +51,7 @@ async def run(jm, job: dict):
             "size": [w, h], "fps": cfg["fps"], "frames": frames, "ai": None, "license": cpp3d.LICENSE_NOTE,
             "source": "https://github.com/petergpt/cpp-3d-styles", "compiler": eng.compiler().get("version")}
     try:
+        set_phase(job, "shots")   # ขั้น "สร้างภาพ/ช็อต" ของ C++ 3D = แยกซอร์ส + Gemini ดัดแปลงโค้ด + คอมไพล์
         job["detail"] = "แยกซอร์สของสไตล์"
         log(f"🧊 สไตล์ #{n} · {rec.get('style')} · {w}×{h} · {frames} เฟรม ({frames / cfg['fps']:.1f} วิ)")
         unit, take = await asyncio.to_thread(eng.extract, n, os.path.join(tmp, "study"))
@@ -130,6 +132,7 @@ async def run(jm, job: dict):
         os.makedirs(out_dir, exist_ok=True)
         name = os.path.basename(naming.unique(os.path.join(out_dir, f"{job['name']}_cpp{n}_{w}x{h}.mp4")))
         job["detail"] = f"เรนเดอร์ {frames} เฟรม"
+        set_phase(job, "render")
         t0 = time.time()
 
         def prog(done, total):
@@ -142,6 +145,7 @@ async def run(jm, job: dict):
         log(f"🎬 เรนเดอร์เสร็จ {stat['frames']} เฟรม ใน {stat['seconds']} วิ ({stat['workers']} คอร์, ~{stat['spf']} วิ/เฟรม/คอร์)")
         meta["render"] = stat
 
+        set_phase(job, "save")
         # ---------------- ไฟล์ประกอบ: เมตา .json + ซอร์ส .zip (ชื่อเดียวกัน จึงถูกลบไปพร้อมกันตอน "ลบถาวร")
         stem = os.path.splitext(name)[0]
         meta.update({"file": f"{SUBDIR}/{name}", "created_at": datetime.now().isoformat(timespec="seconds"),

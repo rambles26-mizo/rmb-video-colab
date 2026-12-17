@@ -17,6 +17,7 @@
    | `GEMINI_API_KEY` | ปุ่ม ✨ ของ Gemini ทั้งหมด | ปุ่ม AI เป็นสีเทา แปลไทยใช้ Google Translate แทน ระบบอื่นทำงานปกติ |
    | `RMB_WEBHOOK_URL` | แจ้งเตือนงานเสร็จ / error / ลิงก์เปลี่ยน | ไม่มีการแจ้งเตือน |
    | `ELEVENLABS_API_KEY` | การ์ด 🎙️ ElevenLabs สร้างเสียงพากย์ส่งเข้า Audio 1 | การ์ดเป็นสีเทา (กรอกคีย์ในหน้าเว็บแทนได้) |
+   | `RMB_BROKER_URL` / `RMB_BROKER_TOKEN` / `RMB_BROKER_SECRET` | ไฟ AutoFlow: ตรวจการเชื่อมต่อ State Broker (Google Apps Script) ของ MIZO Flow | ไฟ AutoFlow เป็นสีเทา ระบบอื่นทำงานปกติ |
 
 3. กด **Open in Colab** → **Runtime → Change runtime type → L4 + High-RAM**
 4. รันตามลำดับ
@@ -34,6 +35,48 @@
 | 5 | เปิด ComfyUI API (`127.0.0.1:8188`) + RMB Studio (`:7860`) + ลิงก์ cloudflared (มีตัวเฝ้าเปิดใหม่อัตโนมัติ) |
 | 6 | คู่มือหน้าเว็บ |
 | 7 | ปิดทุกอย่างและซิงก์ Drive |
+
+## หน้าเว็บ v2.7: แท็บงาน · 6 โหมดเริ่มต้น · Pipeline · AutoFlow
+
+ธีม Dark Neon Punk เดิม ฟีเจอร์เดิมครบ จัดใหม่เป็นแท็บตามลำดับงาน
+
+| แท็บ (คีย์ลัด) | มีอะไร |
+|---|---|
+| 🎬 สร้างงาน (Alt+Q) | เลือก 6 โหมดเริ่มต้นด้านบน (Alt+1–6) แล้วทำงานในหน้าเดียว |
+| 🎞 สตอรี่บอร์ด (Alt+W) | แตกสคริปต์เป็นช็อต, ภาพล็อกลุค (Lock reference), แก้แต่ละช็อต, สรุปโปรเจกต์ + 🚀 เรนเดอร์ทั้งโปรเจกต์ |
+| ✨ เครื่องมือเสริม (Alt+E) | ✨ อัพสเกลไฟล์วิดีโอ · 🧊 C++ 3D Scene |
+| 📁 คลังผลงาน (Alt+R) | การ์ดงาน/ไฟล์ พร้อมกรองชนิด ค้นหา เล่นตอนชี้ และปุ่ม เปิด / อัพสเกล / ใช้เป็น V2V / ทำสตอรี่บอร์ด / ใช้ค่าซ้ำ / ดาวน์โหลด / ลบ |
+| Dashboard (Alt+D) · 📜 Live Log | เหมือนเดิม |
+
+**6 โหมดเริ่มต้น**
+1. **ภาพนิ่ง (P2I)** สร้างภาพหลัก/ภาพตัวละครจาก Prompt (Preset โหมด Image)
+2. **T2V** ข้อความเป็นวิดีโอ (FL2VA โดยไม่ใช้เฟรมแรก/สุดท้าย)
+3. **I2V** ภาพอ้างอิงเป็นวิดีโอ (Ref2VA)
+4. **I2S** ภาพเป็นสตอรี่บอร์ด: ภาพแรกเป็น Picture 1 + ภาพล็อกลุค แล้ว Gemini แตกสคริปต์เป็นช็อตที่คุมตัวละคร/สไตล์เดียวกัน (ปุ่ม 🎞 ทำสตอรี่บอร์ดจากภาพนี้ ใต้ผลลัพธ์ภาพก็ได้)
+5. **วิดีโอ → (V2I / V2V)**
+   - V2I: ดึงคีย์เฟรม 4–12 ภาพจากวิดีโอต้นแบบ (คลิก = ใส่เป็นภาพอ้างอิง, ดับเบิลคลิก = เฟรมแรก) และ ✨ ให้ Gemini อ่านสไตล์/การเคลื่อนไหวเป็น Prompt
+   - V2V (โคลนวิดีโอ): **Wan 2.1 VACE** ใช้วิดีโอต้นแบบเป็น control (Canny edge หรือภาพดิบ) + ความแรง 0–2 + ภาพอ้างอิงลุค (ไม่บังคับ) Studio แปลงคลิปเป็น 16 fps ตัด/ครอปตามขนาดงานให้อัตโนมัติ (ไฟล์อยู่ใน `refmods/_v2v/` ซ่อนจากรายการ) ความยาวสูงสุด 10 วิ (14B: 8 วิ) ต้องติ๊กโมเดล `wan21_vace_1_3b` ในขั้นที่ 3 (7 GB)
+6. **FL2V** เฟรมแรก → เฟรมสุดท้าย (กรอง Preset ที่รับ last frame)
+
+**แถบ Pipeline (ทุกแท็บ):** เตรียมระบบ ➔ สร้างภาพ/ช็อต ➔ เรนเดอร์วิดีโอ ➔ อัปสเกล ➔ บันทึก Drive แสดงขั้นปัจจุบัน %, ETA และข้ามขั้นที่งานนั้นไม่มี (เช่นไม่ได้เลือกอัพสเกล) ปุ่ม ↗ พาไปหน้าของงาน
+
+**ไฟสถานะย่อข้าง CU:** ComfyUI · Drive · Gemini · AutoFlow (ชี้เมาส์ดูรายละเอียด)
+
+### 🔁 ไฟ AutoFlow (Studio ↔ Apps Script State Broker ↔ n8n ↔ LINE OA / MIZO Flow)
+
+| ไฟ | ความหมาย |
+|---|---|
+| ⚪ เทา | ยังไม่ได้ตั้ง `RMB_BROKER_URL` และ `RMB_WEBHOOK_URL` (ไม่ยิงอะไร ไม่มี error ค้าง) |
+| 🟢 เขียว | Broker ตอบ ping สำเร็จ หรือมีแค่ Webhook และการส่งล่าสุดไม่ล้มเหลว หรือ `RMB_AUTOFLOW=1` |
+| 🟠 ส้ม | กำลังตรวจครั้งแรก, Apps Script ขอให้ล็อกอิน (ตั้ง Deploy → Who has access = Anyone), หรือ Broker ผ่านแต่ Webhook ล่าสุดล้มเหลว |
+| 🔴 แดง | Broker ตอบ HTTP ≥ 400 / `{"ok": false}` / `{"error": ...}`, ต่อไม่ได้, timeout 8 วิ หรือส่ง Webhook ล่าสุดล้มเหลว |
+
+- Studio ตรวจ Broker ตอนเปิดและทุก 5 นาที (หรือทันทีเมื่อค่าเปลี่ยน) ด้วย `POST RMB_BROKER_URL` body `{"action":"ping","source":"rmb-studio","ts":…,"token":RMB_BROKER_TOKEN}` + header `Authorization: Bearer <token>` + `X-RMB-Signature` = HMAC-SHA256(body, `RMB_BROKER_SECRET`) ไม่ใส่ token ใน URL (Apps Script `doPost(e)` อ่าน token จาก `e.postData.contents` ได้ ตอบ JSON อะไรก็ได้ที่ไม่มี `ok:false`)
+- มีแค่ Webhook: ไม่ยิงเช็กเอง (กัน workflow ของ n8n ทำงานโดยไม่ตั้งใจ) ใช้ผลการส่งแจ้งเตือนครั้งล่าสุดแทน คลิกที่ไฟเพื่อส่งข้อความทดสอบ 1 ครั้ง
+- คลิกที่ไฟ = ตรวจใหม่ทันที (`POST /api/autoflow/check`) · สถานะอยู่ใน `GET /api/system-status` → `autoflow` และการ์ด Service Health ใน Dashboard
+- ข้อความสถานะแสดงเฉพาะโดเมน ไม่แสดง path, token หรือ secret
+
+API ใหม่: `POST /api/v2i/keyframes {video|file, n}`, `POST /api/ai/video-style {images, mode}`, `POST /api/outputs/to-ref {file}`, `POST /api/ai/split` รับ `lock_image`, `POST /api/render` รับ `control {video, type, strength, reference}` (Preset โหมด v2v), งานมี `phase` / `phase_done` / `phase_skip` / `eta_s`
 
 ## หน้าเว็บ (Workstation UI v2)
 
@@ -269,7 +312,7 @@ RMB_Video_Source/
 
 ## 🧊 C++ 3D Scene (Code-to-Video ด้วย CPU)
 
-แท็บ **🧊 C++ 3D Scene** ในแถวโหมด แยกจากโหมด ComfyUI (ไม่ใช้ GPU และไม่แตะคิว Wan/H3) เรนเดอร์ฉาก 3 มิติจากโค้ด C++20
+แท็บ **✨ เครื่องมือเสริม → 🧊 C++ 3D Scene** แยกจากโหมด ComfyUI (ไม่ใช้ GPU และไม่แตะคิว Wan/H3) เรนเดอร์ฉาก 3 มิติจากโค้ด C++20
 โดยอิงคลัง 630 สไตล์ของ [petergpt/cpp-3d-styles](https://github.com/petergpt/cpp-3d-styles)
 
 **ติดตั้ง (ขั้นที่ 2, ติ๊ก `CPP3D`):** sparse clone `--depth 1 --filter=blob:none` เฉพาะ `skills/code-to-video-cpp` (สูตร, ซอร์ส C++, ภาพตัวอย่าง, สคริปต์) ราว 80 MB ลง `/content/cpp-3d-styles` (ดิสก์ Colab ไม่ใช่ Drive) ไม่โหลดไฟล์ Release 1.1 GB และตรวจว่า `g++` คอมไพล์ C++20 ได้ (ไม่ได้จะติดตั้ง clang ให้) + มี `ffmpeg`
@@ -279,7 +322,7 @@ RMB_Video_Source/
 2. มี `GEMINI_API_KEY` + คำบรรยาย: Gemini อ่านสูตร (transfer, form, optics, timing) + ไฟล์ที่สูตรบอกให้แก้ แล้วส่งไฟล์ที่แก้กลับมาเป็น JSON ปรับจังหวะให้จบใน N เฟรม และจัดกล้องตามสัดส่วนภาพ ถ้าตรวจหรือคอมไพล์ไม่ผ่านจะส่ง error ให้แก้ได้ 2 รอบ ไม่ผ่านก็ถอยไปฉากต้นฉบับ
 3. ไม่มีคีย์หรือไม่มีคำบรรยาย: เรนเดอร์ฉากต้นฉบับ ช่วงเฟรมที่ครอบเฟรมเด่นของสไตล์
 4. คอมไพล์ `-std=c++20 -O3` แล้วรันแบบแบ่งช่วงเฟรมให้หลายคอร์ (โปรแกรมพ่น RGB24 ออก stdout → ffmpeg ทีละช่วง → ต่อไฟล์)
-5. ผลลัพธ์ `outputs/cpp3d/{ชื่อ}_{เวลา}_cpp503_576x1024.mp4` + `.json` (สไตล์, คำบรรยาย, Gemini, log คอมไพล์, license) + `.zip` (ซอร์ส C++ ที่ใช้จริง + LICENSE) ขึ้นในการ์ดประวัติ กด ✨ อัพสเกล หรือ 🎞 ใช้เป็นวิดีโออ้างอิง (คัดลอกไป `refmods/cpp3d/` แล้วใส่เป็น Video 1 ของ Ref2VA) ได้
+5. ผลลัพธ์ `outputs/cpp3d/{ชื่อ}_{เวลา}_cpp503_576x1024.mp4` + `.json` (สไตล์, คำบรรยาย, Gemini, log คอมไพล์, license) + `.zip` (ซอร์ส C++ ที่ใช้จริง + LICENSE) ขึ้นในการ์ดประวัติ กด ✨ อัพสเกล หรือ 🎥 ใช้เป็นวิดีโอต้นแบบ (V2V) ได้
 
 **ความปลอดภัยของโค้ดจาก AI:** include ได้เฉพาะ header มาตรฐานในรายการหรือไฟล์ในโฟลเดอร์เดียวกัน, ห้าม `asm`/`fstream`/`filesystem`/`thread`/`#embed`, ไบนารีต้องไม่ import ฟังก์ชันระบบ (system, fork, exec, fopen, open, socket, dlopen ...), รันด้วย `unshare -n --setuid nobody` (ไม่มีเครือข่าย เขียน Drive ไม่ได้) พร้อม env ว่าง (ไม่มีคีย์ API), จำกัดเวลา CPU/หน่วยความจำ/ขนาดไฟล์, nice 10 และรับเฉพาะเฟรมเท่าจำนวนที่สั่ง ซอร์สต้นฉบับทั้ง 255 ชุดผ่านตัวตรวจนี้
 
@@ -337,4 +380,5 @@ python tests/test_server.py                                      # Studio server
 python tests/test_cpp3d.py                                       # C++ 3D Scene (คลังจำลอง + g++ + ffmpeg จริง)
 python tests/test_naming.py                                      # ชื่อไฟล์ผลลัพธ์ (ffprobe + tag อัพสเกล)
 python tests/test_cu_ledger.py                                   # บัญชี CU กลาง (หักยอด, ล็อก, หลายโปรเจกต์)
+python tests/test_autoflow.py                                    # ไฟ AutoFlow (Broker จำลอง: ok / 302 / error / timeout)
 ```

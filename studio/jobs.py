@@ -23,6 +23,34 @@ import workflow_builder as wb
 from comfy_client import ComfyError
 
 
+# Pipeline Stepper: 1 เตรียมระบบ → 2 สร้างภาพ/ช็อต → 3 เรนเดอร์วิดีโอ → 4 อัปสเกล → 5 บันทึก Drive
+PHASES = ("prepare", "shots", "render", "upscale", "save")
+
+
+def phase_skip(mode: str, has_upscale: bool) -> list[str]:
+    """ขั้นที่งานชนิดนี้ไม่มี (หน้าเว็บแสดงเป็นขั้นที่ข้าม)"""
+    skip = []
+    if mode == "upscale":
+        skip += ["shots", "render"]
+    elif mode == "image":
+        skip += ["render"]
+    if not has_upscale or mode in ("image", "cpp3d"):
+        skip.append("upscale")
+    return skip
+
+
+def set_phase(job: dict, key: str) -> None:
+    """ย้ายไปขั้น key (ขั้นก่อนหน้าที่ไม่ได้ข้าม = เสร็จแล้ว) ไม่ถอยหลัง"""
+    if key not in PHASES:
+        return
+    cur = job.get("phase")
+    if cur in PHASES and PHASES.index(key) < PHASES.index(cur):
+        return
+    job["phase"] = key
+    skip = job.get("phase_skip") or []
+    job["phase_done"] = [p for p in PHASES[:PHASES.index(key)] if p not in skip]
+
+
 def expand_long_takes(shots: list[dict], max_segment: float = 15.0) -> list[dict]:
     """คลิปยาว: แยกบทด้วย || เป็นช่วง ๆ และช่วงที่ยาวเกิน max_segment วินาทีถูกแบ่งย่อยต่อภาพกันอัตโนมัติ
     (MiniMax H3 เทรนที่ ~5–15 วินาที การเรนเดอร์ยาวรวดเดียวกิน VRAM มากและคุณภาพตก)"""
@@ -89,14 +117,31 @@ class JobManager:
         j = {k: v for k, v in job.items() if not k.startswith("_")}
         if not full:
             j["log"] = job["log"][-200:]
+            j["eta_s"] = JobManager.eta(job)
         return j
+
+    @staticmethod
+    def eta(job: dict) -> float | None:
+        """เวลาที่เหลือโดยประมาณของทั้งงาน (จากความคืบหน้าจริง) ใช้ในแถบ Pipeline Stepper"""
+        p, t0 = float(job.get("progress") or 0), job.get("started_at")
+        if job.get("status") != "running" or not t0 or p < 3:
+            return None
+        return round((time.time() - t0) * (100 - p) / p, 1)
 
     def public(self, jid: str) -> dict:
         return self._public(self.jobs[jid])
 
     def list(self) -> list[dict]:
-        return [{k: v for k, v in self.jobs[i].items() if k not in ("log", "request") and not k.startswith("_")}
-                for i in reversed(self.order[-30:])]
+        out = []
+        for i in reversed(self.order[-50:]):
+            j = self.jobs[i]
+            item = {k: v for k, v in j.items() if k not in ("log", "request") and not k.startswith("_")}
+            req = j.get("request") or {}
+            shots = req.get("shots_input") or req.get("shots") or []
+            item["prompt"] = (shots[0].get("prompt", "") if shots and isinstance(shots[0], dict) else req.get("brief", ""))[:300]
+            item["aspect_wh"] = [req.get("width"), req.get("height")] if req.get("width") else None
+            out.append(item)
+        return out
 
     # ------------------------------------------------------------ API
     def submit(self, request: dict) -> dict:
@@ -107,6 +152,16 @@ class JobManager:
         if not preset:
             raise ValueError("ไม่พบ preset ที่เลือก")
         max_seg = float(reg.get("video", {}).get("max_segment", 15))
+        if preset["mode"] == "v2v":
+            if not str((request.get("control") or {}).get("video") or "").strip():
+                raise ValueError("โหมด V2V ต้องเลือกวิดีโอต้นแบบ (Ref Video) ก่อน")
+            lim = float((preset.get("v2v") or {}).get("max_seconds", 10))
+            shots = [dict(x) for x in request.get("shots", []) if str(x.get("prompt", "")).strip()][:1]
+            for x in shots:
+                x["prompt"] = re.sub(r"\s*\|\|\s*", " ", x["prompt"])
+                x["seconds"] = min(float(x.get("seconds", 5) or 5), lim)
+                x["chain"] = False
+            request["shots"] = shots
         if preset["mode"] != "image":
             request.setdefault("shots_input", [dict(x) for x in request.get("shots", [])])   # ไว้ "ดึงค่าเดิม" กลับไปแก้
             request["shots"] = expand_long_takes(request.get("shots", []), max_seg)
@@ -116,7 +171,8 @@ class JobManager:
                "mode": preset["mode"], "preset_label": preset["label"], "status": "queued", "progress": 0.0,
                "shot": 0, "shots": len([s for s in request.get("shots", []) if s.get("prompt", "").strip()]),
                "detail": "", "log": [], "results": [], "full": None, "error": None,
-               "created_at": time.time(), "finished_at": None}
+               "created_at": time.time(), "finished_at": None, "phase": "prepare", "phase_done": [],
+               "phase_skip": phase_skip(preset["mode"], preset["mode"] != "image" and request.get("upscale", "off") != "off")}
         self.jobs[jid] = job
         self.order.append(jid)
         self._log(job, f"รับงานแล้ว ({job['shots']} {'ภาพ' if job['mode'] == 'image' else 'ช็อต'}) รอคิว")
@@ -149,7 +205,8 @@ class JobManager:
         job = {"id": jid, "name": f"{name}_{datetime.now().strftime('%Y%m%d_%H%M%S')}", "request": req,
                "mode": "upscale", "preset_label": f"Upscale · {up['label']}", "status": "queued", "progress": 0.0,
                "shot": 0, "shots": len(files), "detail": "", "log": [], "results": [], "full": None, "error": None,
-               "created_at": time.time(), "finished_at": None}
+               "created_at": time.time(), "finished_at": None, "phase": "prepare", "phase_done": [],
+               "phase_skip": phase_skip("upscale", True)}
         self.jobs[jid] = job
         self.order.append(jid)
         self._log(job, f"รับงานอัพสเกล {len(files)} ไฟล์ ({up['label']}) รอคิว")
@@ -187,7 +244,8 @@ class JobManager:
         job = {"id": jid, "name": f"{name}_{datetime.now().strftime('%Y%m%d_%H%M%S')}", "request": req,
                "mode": "cpp3d", "preset_label": f"C++ 3D · #{n} {rec.get('style', '')}"[:60], "status": "queued",
                "progress": 0.0, "shot": 0, "shots": 1, "detail": "", "log": [], "results": [], "full": None,
-               "error": None, "created_at": time.time(), "finished_at": None}
+               "error": None, "created_at": time.time(), "finished_at": None, "phase": "prepare", "phase_done": [],
+               "phase_skip": phase_skip("cpp3d", False)}
         self.jobs[jid] = job
         self.order.append(jid)
         self._log(job, f"รับงาน C++ 3D แล้ว (#{n}, {seconds:g} วิ, {aspect}) รอคิว CPU")
@@ -291,10 +349,14 @@ class JobManager:
     async def _execute(self, job: dict):
         job["status"] = "running"
         job["started_at"] = time.time()
+        job.setdefault("phase_skip", phase_skip(job.get("mode", ""), False))
+        job["phase"], job["phase_done"] = "prepare", []
         try:
             await self._run(job)
             job["status"] = "done"
             job["progress"] = 100.0
+            set_phase(job, "save")
+            job["phase_done"] = [p for p in PHASES if p not in (job.get("phase_skip") or [])]
             self._log(job, "✅ เสร็จทั้งหมด")
             notify.send("job_done", f"🎬 RMB Studio: งานเสร็จ {job['name']}",
                         f"{job['shots']} {'ภาพ' if job['mode'] == 'image' else 'ช็อต'} · {job['preset_label']}"
@@ -336,6 +398,8 @@ class JobManager:
             if ev["type"] == "node":
                 job["detail"] = f"{label} · {ev['title']}"
             elif ev["type"] == "progress" and ev["max"]:
+                if job.get("phase") == "shots" and job.get("mode") not in ("image",):
+                    set_phase(job, "render")
                 job["progress"] = round(100 * (idx + ev["value"] / ev["max"]) / max(total, 1), 1)
                 job["detail"] = f"{label} · สเต็ป {ev['value']}/{ev['max']}"
 
@@ -387,6 +451,9 @@ class JobManager:
                 self._log(job, "ℹ️ โหมดเสียง 'ใช้เสียงเรฟ' แต่ยังไม่มีไฟล์เสียงอ้างอิง จึงให้ AI สร้างเสียงแทน")
         width, height = int(req["width"]) // 32 * 32, int(req["height"]) // 32 * 32
         style = (req.get("style") or "").strip()
+        control = None
+        if mode == "v2v":
+            control = await self._prep_control(job, preset, req, shots, width, height)
         base_seed = int(req["seed"])
         per_shot = 1 + len(stages)
         total = len(shots) * per_shot
@@ -399,6 +466,7 @@ class JobManager:
             n = i + 1
             job["shot"] = n
             job["shot_states"][i] = "running"
+            set_phase(job, "shots")
             label = f"{'ภาพ' if mode == 'image' else 'ช็อต'} {n}/{len(shots)}"
             body = re.sub(r"\s*\|\|\s*", " ", shot["prompt"]).strip()
             text = f"{style} {body}".strip() if style else body
@@ -425,7 +493,7 @@ class JobManager:
                     width=width, height=height, seconds=float(shot.get("seconds", 5)), seed=seed,
                     characters=chars, loras=loras, use_turbo=bool(req.get("turbo", True)), first_frame=first,
                     last_frame=shot.get("last_frame") or None, filename_prefix=prefix, opts=opts,
-                    ref_videos=ref_videos, ref_audios=ref_audios)
+                    ref_videos=ref_videos, ref_audios=ref_audios, control=control)
                 if first:
                     self._log(job, f"{label}: เชื่อมภาพจาก {'เฟรมสุดท้ายของช็อตก่อน' if first == prev_last else first}"
                               + (" (สลับไป workflow I2V)" if wf_name != preset.get("workflow") else ""))
@@ -456,6 +524,7 @@ class JobManager:
         # เช่น อัพสเกล 2 ต่อ: H3 → free → SeedVR2 ทุกช็อต → free → FlashVSR ทุกช็อต (ลดโอกาส OOM บน L4 24GB)
         if stages and results:
             await self._upscale(job, stages, results, len(shots), total)
+        set_phase(job, "save")
         finals = [r["upscaled"] or r["file"] for r, *_ in results]
         if len({tuple(r.get("stages", [])) for r, *_ in results}) > 1:
             # อัพสเกลผ่านไม่ครบทุกช็อต = ขนาดภาพไม่เท่ากัน ต่อไฟล์ไม่ได้ จึงต่อจากไฟล์ต้นฉบับแทน (ไฟล์อัพสเกลยังอยู่ครบ)
@@ -465,6 +534,45 @@ class JobManager:
         if mode != "image" and len(finals) > 1 and req.get("concat", True):
             tools = self._tools_of(results, stages) if finals[0] is not results[0][0]["file"] else None
             await self._concat(job, finals, f"{job['name']}_FULL.mp4", tools)
+
+    async def _prep_control(self, job: dict, preset: dict, req: dict, shots: list, width: int, height: int) -> dict:
+        """🎥 V2V: แปลงวิดีโอต้นแบบเป็น 16 fps (ตาม Wan) ตัดความยาวเท่าช็อต และครอปเข้าขนาดเรนเดอร์
+        เขียนลง refmods/_v2v/ (โฟลเดอร์ input ของ ComfyUI) ไฟล์เดิมใน refmods ไม่ถูกแตะ"""
+        c = dict(req.get("control") or {})
+        conf = preset.get("v2v") or {}
+        root = os.path.realpath(self.ctx.input_dir)
+        src = os.path.realpath(os.path.join(root, str(c.get("video") or "")))
+        if not src.startswith(root + os.sep) or not os.path.isfile(src):
+            raise ComfyError(f"ไม่พบวิดีโอต้นแบบ refmods/{c.get('video')}")
+        fps = float((preset.get("frames") or {}).get("fps", 16))
+        sec = float(shots[0].get("seconds", 5)) if shots else 5.0
+        frames = wb.frames_for(sec, preset.get("frames"))
+        out_dir = os.path.join(root, "_v2v")   # "_" = ไม่โผล่ในรายการไฟล์อ้างอิงของหน้าเว็บ
+        os.makedirs(out_dir, exist_ok=True)
+        stem_ = re.sub(r"[^\w\-]+", "_", os.path.splitext(os.path.basename(src))[0])[:60]
+        name = f"{stem_}_{int(fps)}fps_{frames}f_{width}x{height}.mp4"
+        dst = os.path.join(out_dir, name)
+        self._log(job, f"🎥 เตรียมวิดีโอต้นแบบ: {os.path.relpath(src, root)} → {int(fps)} fps · {frames} เฟรม · {width}×{height}")
+        if not os.path.exists(dst):
+            tmp = os.path.join(tempfile.gettempdir(), f"rmb_v2v_{job['id']}.mp4")
+            vf = (f"fps={fps:g},scale={width}:{height}:force_original_aspect_ratio=increase,"
+                  f"crop={width}:{height},setsar=1")
+            proc = await asyncio.create_subprocess_exec(
+                "ffmpeg", "-y", "-loglevel", "error", "-i", src, "-an", "-vf", vf, "-frames:v", str(frames),
+                "-c:v", "libx264", "-crf", "16", "-pix_fmt", "yuv420p", tmp, stderr=asyncio.subprocess.PIPE)
+            _, err = await proc.communicate()
+            if proc.returncode != 0 or not os.path.exists(tmp):
+                raise ComfyError("แปลงวิดีโอต้นแบบไม่สำเร็จ: " + err.decode(errors="replace")[-300:])
+            await asyncio.to_thread(shutil.move, tmp, dst)
+        kind = c.get("type") if c.get("type") in ("canny", "raw") else conf.get("control", "canny")
+        ref = str(c.get("reference") or "").strip()
+        if ref and not os.path.isfile(os.path.join(root, ref)):
+            self._log(job, f"⚠️ ไม่พบภาพอ้างอิง refmods/{ref} จึงไม่ใช้")
+            ref = ""
+        self._log(job, f"🎥 V2V ควบคุมด้วย {'เส้นขอบ (Canny)' if kind == 'canny' else 'ภาพจริงทั้งเฟรม'}"
+                  + (f" + ภาพอ้างอิง {ref}" if ref else ""))
+        return {"video": f"_v2v/{name}", "type": kind, "strength": c.get("strength", conf.get("strength", 1.0)),
+                "reference": ref or None}
 
     async def _run_upscale_only(self, job: dict):
         req = job["request"]
@@ -552,6 +660,7 @@ class JobManager:
         return wf
 
     async def _upscale(self, job: dict, stages: list[dict], results: list, n_shots: int, total: int):
+        set_phase(job, "upscale")
         done = n_shots
         for si, st in enumerate(stages):
             key, cfg = st["key"], st["cfg"]

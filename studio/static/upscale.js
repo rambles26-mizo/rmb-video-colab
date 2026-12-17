@@ -115,16 +115,16 @@
     try {
       const job = await api("api/upscale", { files: U.sel, upscale: U.key, name: "upscale" });
       RMB.queue = null; watchJob(job.id); renderJob(job);
-      toast(`✨ ส่งงานอัพสเกลแล้ว ${job.shots} ไฟล์ · ${u?.label || U.key}`, 5000);
-      $("#upModal").hidden = true;
-      U.sel = [];
+      toast(`✨ ส่งงานอัพสเกลแล้ว ${job.shots} ไฟล์ · ${u?.label || U.key} · ดูความคืบหน้าที่แถบขั้นตอนด้านบน`, 5000);
+      U.sel = []; renderList(); renderSel();
     } catch (e) { toast("ส่งงานไม่สำเร็จ: " + e.message, 7000); }
   }
 
-  RMB.openUpscale = async (preselect) => {
+  // v2.7: แผงอัพสเกลอยู่ในแท็บ ✨ เครื่องมือเสริม (ไม่ใช่หน้าต่างลอยแล้ว)
+  RMB.upscaleShown = async () => { renderOpts(); renderSel(); await loadFiles(); };
+  RMB.openUpscale = (preselect) => {
     if (Array.isArray(preselect)) U.sel = [...new Set(preselect)];
-    $("#upModal").hidden = false;
-    renderOpts(); renderSel(); await loadFiles();
+    RMB.setView("tools"); RMB.toolsSub("up");
   };
   $("#upOnlyBtn").onclick = () => RMB.openUpscale();
   $("#upSearch").oninput = (e) => { U.search = e.target.value; renderList(); };

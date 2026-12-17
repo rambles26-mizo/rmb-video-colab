@@ -1,31 +1,17 @@
 /* 🧊 C++ 3D Scene: เลือกสไตล์จากคลัง cpp-3d-styles (MIT) → บรรยายฉาก → Gemini ดัดแปลงโค้ด → คอมไพล์ C++20 + เรนเดอร์ด้วย CPU
    แยกจากโหมด ComfyUI (ไม่แตะ S.mode / preset / คิว GPU) ผลงานเข้า outputs/cpp3d/ และการ์ดประวัติเหมือนงานอื่น */
 (function () {
-  const view = $("#cpp3dView"), tab = $("#modes .c3-tab");
-  if (!view || !tab) return;
+  const view = $("#cpp3dView");
+  if (!view) return;
   const C = { styles: [], sel: null, sec: 6, aspect: "16:9", job: null, timer: 0, status: null, loaded: false };
   try { Object.assign(C, JSON.parse(localStorage.rmbC3 || "{}"), { styles: [], job: null, timer: 0, status: null, loaded: false }); } catch (_) { /* ignore */ }
   const save = () => { localStorage.rmbC3 = JSON.stringify({ sel: C.sel, sec: C.sec, aspect: C.aspect, brief: $("#c3Brief").value, ai: $("#c3Ai").checked, name: $("#c3Name2").value }); };
   const still = (n) => `api/cpp3d/still/${n}`;
   const rel = (f) => [f.subfolder, f.filename].filter(Boolean).join("/");
 
-  // ------------------------------------------------------------ เปิด/ปิดโหมด
-  function open() {
-    document.body.classList.add("view-cpp3d");
-    $$("#modes button").forEach((b) => b.classList.toggle("on", b === tab));
-    localStorage.rmbC3Open = "1";
-    if (!C.loaded) init();
-  }
-  function close() {
-    if (!document.body.classList.contains("view-cpp3d")) return;
-    document.body.classList.remove("view-cpp3d");
-    localStorage.rmbC3Open = "";
-    $$("#modes button").forEach((b) => b.classList.toggle("on", b.dataset.mode === S.mode));
-  }
-  RMB.openCpp3d = open; RMB.closeCpp3d = close;
-  tab.onclick = (e) => { e.stopImmediatePropagation(); open(); };
-  $$("#modes button:not(.c3-tab)").forEach((b) => b.addEventListener("click", close));
-  $$("#viewTabs button").forEach((b) => b.addEventListener("click", () => { if (b.dataset.view === "dashboard") return; if (localStorage.rmbC3Open) open(); }));
+  // ------------------------------------------------------------ v2.7: อยู่ในแท็บ ✨ เครื่องมือเสริม → 🧊 C++ 3D Scene
+  RMB.cpp3dShown = () => { if (!C.loaded) init(); };
+  RMB.openCpp3d = () => { RMB.setView("tools"); RMB.toolsSub("c3"); };
 
   // ------------------------------------------------------------ คลังสไตล์
   async function init() {
@@ -105,6 +91,7 @@
     }, 1000);
   }
   function show(j) {
+    RMB.onJob?.(j);
     const run = ["queued", "running"].includes(j.status);
     setText("#c3Status", j.status === "queued" ? "รอคิว CPU" : run ? (j.detail || "กำลังทำงาน") : j.status === "done" ? `✅ เสร็จ · ${j.preset_label}` : `❌ ${j.error || j.status}`);
     $("#c3Bar").style.width = `${j.status === "done" ? 100 : j.progress || 0}%`;
@@ -125,17 +112,8 @@
     $("#c3Ref").onclick = (e) => busy(e.currentTarget, () => RMB.cpp3dToRef(rel(r.file)));
   }
 
-  // ส่งคลิปไปเป็นวิดีโออ้างอิงของ Ref2VA (V2V) แล้วสลับไปหน้า ComfyUI
-  RMB.cpp3dToRef = async (file) => {
-    try {
-      const r = await api("api/cpp3d/to-ref", { file });
-      RMB.state.media = r.media;
-      close(); setMode("ref2va");
-      S.videos = [r.name, ...S.videos.filter((x) => x && x !== r.name)];
-      renderSlots(); window.save(); if ($("#vidBox")) $("#vidBox").open = true;
-      toast(`🎞 ใส่ ${r.name} เป็น Video 1 ในโหมด Ref2VA แล้ว ใช้แท็ก <Video 1> ใน Prompt ได้เลย`, 6000);
-    } catch (e) { toast(e.message, 6000); }
-  };
+  // v2.7: ส่งคลิปไปเป็นวิดีโอต้นแบบของโหมด 🎥 Ref Video → Clone (V2V · Wan VACE) ในหน้าสร้างงาน
+  RMB.cpp3dToRef = (file) => RMB.useAsV2V(file);
 
   async function loadRecent() {
     const list = (await api("api/jobs").catch(() => [])).filter((j) => j.mode === "cpp3d").slice(0, 6);
@@ -146,5 +124,4 @@
     if (!C.job && list[0]) { const j = await api(`api/jobs/${list[0].id}`).catch(() => null); if (j) { C.job = j; show(j); if (["queued", "running"].includes(j.status)) watch(j); } }
   }
 
-  if (localStorage.rmbC3Open && localStorage.rmbView !== "dashboard") open();
 })();

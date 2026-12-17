@@ -35,7 +35,7 @@ const fmtClock = (s) => { s = Math.max(0, Math.floor(s || 0)); const m = Math.fl
 const outUrl = (f) => f ? "api/outputs/" + [f.subfolder, f.filename].filter(Boolean).join("/").split("/").map(encodeURIComponent).join("/") : "";
 const refUrl = (name) => "api/refmods/" + name.split("/").map(encodeURIComponent).join("/");
 const stem = (f) => (f || "").split("/").pop().replace(/\.[^.]+$/, "").replace(/[^\wก-๙-]+/g, "_");
-Object.assign(RMB, { api, toast, copyText, setText, outUrl });
+Object.assign(RMB, { api, toast, copyText, setText, outUrl, refUrl });
 
 // ====================================================================== settings model
 const DEFAULTS = {
@@ -45,6 +45,8 @@ const DEFAULTS = {
   aspect: "16:9", stage: "1", tier: "standard", size: "", upscale: "seedvr2", seconds: 5,
   audioMode: "generate", attention: "off", refSize: "match", steps: "", shift: "", seed: -1, seedLock: false,
   sampler: "", scheduler: "", crf: "", jobName: "", concat: true,
+  // v2.7 · โหมดอินพุต 6 แบบ + V2I / V2V + ภาพหลักของสตอรี่บอร์ด
+  inMode: "i2v", v2xSub: "v2v", ctrlVideo: "", v2vType: "canny", v2vStrength: 1, v2vRef: "", storyLock: "",
 };
 let S = structuredClone(DEFAULTS);
 let activeTextarea = null;
@@ -83,10 +85,9 @@ RMB.loadState = loadState;
 
 // ====================================================================== render settings → UI
 function applyUI() {
-  // modes + presets
-  const c3 = document.body.classList.contains("view-cpp3d");
-  $$("#modes button").forEach((b) => b.classList.toggle("on", c3 ? b.dataset.mode === "cpp3d" : b.dataset.mode === S.mode));
-  const list = presetsForMode(S.mode);
+  // presets ของโหมด (โหมดอินพุตบางแบบกรองเพิ่ม เช่น First-Last ใช้เฉพาะโมเดลที่รับเฟรมแรก/เฟรมจบ)
+  let list = presetsForMode(S.mode);
+  if (RMB.presetFilter) list = RMB.presetFilter(list) || list;
   if (!list.some((p) => p.key === S.presetByMode[S.mode]) && list[0]) S.presetByMode[S.mode] = list[0].key;
   $("#preset").innerHTML = list.map((p) => `<option value="${esc(p.key)}">${esc(p.label)}${p.missing.length ? " · ⚠ ขาดไฟล์" : ""}</option>`).join("");
   $("#preset").value = S.presetByMode[S.mode] || "";
@@ -104,7 +105,7 @@ function applyUI() {
 function applyPreset() {
   const p = curPreset(), c = caps(), img = isImage();
   const chainable = p.chain && p.chain !== "none";
-  setText("#brandSub", `${{ ref2va: "Ref2VA", fl2va: "FL2VA / T2V", image: "Image" }[S.mode]} · ${p.label || "ยังไม่มีโมเดล"}`);
+  setText("#brandSub", `${RMB.inModeLabel?.() || { ref2va: "Ref2VA", fl2va: "FL2VA / T2V", image: "Image", v2v: "V2V" }[S.mode] || S.mode} · ${p.label || "ยังไม่มีโมเดล"}`);
   let warn = p.missing?.length ? `⚠ ยังไม่มีไฟล์ ${p.missing.length} ไฟล์ โหลดในขั้นที่ 3 (ชุด: ${(p.bundles || []).join(", ")})` : "";
   if (p.chain === "variant" && p.chain_missing?.length) warn += ` · การเชื่อมภาพต้องใช้ไฟล์ I2V อีก ${p.chain_missing.length} ไฟล์`;
   setText("#presetWarn", warn);
@@ -135,11 +136,11 @@ function applyPreset() {
   $$("#shots .chainWrap").forEach((w, i) => { w.hidden = img || !chainable; $(".chain", w).disabled = i === 0; });
   $$("#shots .dur").forEach((d) => (d.hidden = img));
   $("#beatBtn").hidden = img;
-  setText("#storyBtn", S.storyboard ? "📝 ช็อตเดียว" : "🎬 หลายช็อต (Storyboard)");
-  $("#singleBox").hidden = S.storyboard; $("#storyBox").hidden = !S.storyboard;
+  $("#singleBox").hidden = S.storyboard;
   const u = (RMB.state?.upscalers || []).find((x) => x.key === S.upscale);
   setText("#upWarn", S.stage === "2" && u?.missing?.length ? `⚠ ยังไม่มีไฟล์: ${u.missing.join(", ")}` : "");
   renderAspect(); renderDuration(); updatePromptInfo(); guardUpdate();
+  RMB.afterPreset?.();
 }
 
 // ---------------------------------------------------------------- aspect & size
@@ -353,12 +354,12 @@ $("#undoBtn").onclick = () => {
   undoText = null; $("#undoBtn").disabled = true; updatePromptInfo(); save();
 };
 $("#storyBtn").onclick = () => {
-  S.storyboard = !S.storyboard;
-  if (S.storyboard && S.prompt.trim() && !S.shots.some((s) => s.prompt.trim())) {
+  if (S.prompt.trim() && !S.shots.some((s) => s.prompt.trim())) {
     const beats = S.prompt.split("||").map((x) => x.trim()).filter(Boolean);
     S.shots = beats.map((b, i) => ({ seconds: 5, chain: i > 0, prompt: b }));
+    renderShots();
   }
-  renderShots(); applyPreset(); save();
+  setView("story");
 };
 function updatePromptInfo() {
   const p = curPreset();
@@ -377,8 +378,14 @@ function renderShots() {
     $(".num", el).textContent = `${isImage() ? "ภาพ" : "ช็อต"} ${i + 1}`;
     $(".dur", el).innerHTML = durs.map((d) => `<option value="${d}">${d} วิ</option>`).join("");
     $(".dur", el).value = s.seconds; $(".chain", el).checked = !!s.chain && i > 0; $(".prompt", el).value = s.prompt;
+    const imgs = RMB.state?.media?.images || [];
+    $(".ff", el).innerHTML = `<option value="">🖼 ภาพเริ่มช็อต: ไม่ใช้</option>` + imgs.map((f) => `<option ${f === s.first_frame ? "selected" : ""}>${esc(f)}</option>`).join("");
+    if (s.first_frame && !imgs.includes(s.first_frame)) s.first_frame = "";
+    const ffShow = () => { $(".ffthumb", el).innerHTML = s.first_frame ? `<img loading="lazy" src="${refUrl(s.first_frame)}" alt="">` : ""; };
+    ffShow();
+    $(".ff", el).onchange = (e) => { s.first_frame = e.target.value; ffShow(); save(); };
     $(".dur", el).onchange = (e) => { s.seconds = +e.target.value; queueInfo(); save(); };
-    $(".chain", el).onchange = (e) => { s.chain = e.target.checked; save(); };
+    $(".chain", el).onchange = (e) => { s.chain = e.target.checked; applyPresetLight(); save(); };
     $(".prompt", el).oninput = (e) => { s.prompt = e.target.value; updatePromptInfo(); queueInfo(); save(); };
     $(".del", el).onclick = () => { if (S.shots.length > 1) { S.shots.splice(i, 1); RMB.queue = null; renderShots(); save(); } };
     $(".tr", el).onclick = (e) => {
@@ -392,8 +399,8 @@ function renderShots() {
     };
     $(".one", el).onclick = () => {
       if (!s.prompt.trim()) return toast("ช็อตนี้ยังไม่มีข้อความ");
-      const req = buildRequest();
-      req.shots = [{ prompt: s.prompt, seconds: isImage() ? 5 : s.seconds, chain: false }];
+      const req = buildRequestFull();
+      req.shots = [{ prompt: s.prompt, seconds: isImage() ? 5 : s.seconds, chain: false, first_frame: s.first_frame || undefined }];
       req.name = (S.jobName || "shot") + `_${i + 1}`;
       render({ req, map: [i] });
     };
@@ -429,6 +436,9 @@ function applyPresetLight() {
   const p = curPreset(), chainable = p.chain && p.chain !== "none";
   $$("#shots .chainWrap").forEach((w, i) => { w.hidden = isImage() || !chainable; $(".chain", w).disabled = i === 0; });
   $$("#shots .dur").forEach((d) => (d.hidden = isImage()));
+  // ภาพเริ่มช็อต: ใช้ได้กับโมเดลที่รับเฟรมแรก และเฉพาะช็อตที่ไม่ได้เชื่อมภาพจากช็อตก่อน
+  $$("#shots .shot").forEach((c, i) => { $(".shot-ff", c).hidden = isImage() || !chainable || (i > 0 && S.shots[i]?.chain); });
+  RMB.onShots?.();
 }
 $("#addShot").onclick = () => { const p = curPreset(); S.shots.push({ seconds: 5, chain: !!(p.chain && p.chain !== "none"), prompt: "" }); renderShots(); save(); };
 
@@ -463,10 +473,20 @@ $("#splitBtn").onclick = (e) => {
   const script = $("#script").value.trim();
   if (!script) return toast("ใส่สคริปต์ภาษาไทยก่อน");
   busy(e.currentTarget, async () => {
-    const r = await api("api/ai/split", { script, preset: curPreset().key, characters: refNames(), shots: Number($("#splitN").value) || null });
+    const lock = S.storyLock && (RMB.state?.media?.images || []).includes(S.storyLock) ? S.storyLock : "";
+    if (lock && curPreset().refs) {   // ภาพหลักต้องอยู่ช่อง <Picture 1> ให้ Prompt ทุกช็อตอ้างถึงได้
+      const at = S.pictures.findIndex((x) => x.file === lock);
+      if (at !== 0) { const rest = S.pictures.filter((x, k) => k !== at && x.file); S.pictures = [{ file: lock, name: "" }, ...rest]; renderSlots(); }
+    }
+    const r = await api("api/ai/split", { script, preset: curPreset().key, characters: refNames(), shots: Number($("#splitN").value) || null,
+      lock_image: lock || undefined });
     undoText = JSON.stringify(S.shots); $("#undoBtn").disabled = false;
     S.shots = r.shots.map((s) => ({ seconds: s.seconds, chain: s.chain, prompt: s.prompt }));
-    renderShots(); save(); toast(`แตกเป็น ${r.shots.length} ช็อตแล้ว ตรวจและแก้ได้ก่อนเรนเดอร์`);
+    if (r.lock) {
+      if (!S.style.trim() && r.lock.style) { S.style = r.lock.style; $("#style").value = S.style; }
+      setText("#lockInfo", `🔒 ${r.lock.th || r.lock.character}`);
+    }
+    renderShots(); save(); toast(`แตกเป็น ${r.shots.length} ช็อตแล้ว${r.lock ? " (ล็อกตัวละคร + สไตล์จากภาพหลัก)" : ""} ตรวจและแก้ได้ก่อนเรนเดอร์`, 5000);
   });
 };
 
@@ -561,9 +581,11 @@ function buildRequest() {
       audio_mode: S.audioMode, sampler: S.sampler, scheduler: S.scheduler, crf: S.crf },
   };
 }
+function buildRequestFull() { const r = buildRequest(); return RMB.extendRequest ? RMB.extendRequest(r) || r : r; }
 async function render(override) {
+  if (!override && RMB.inModeRender?.()) return;   // เช่น Image Ref → Storyboard: ปุ่มหลัก = แตกเป็นช็อต
   const p = curPreset();
-  const req = override?.req || buildRequest();
+  const req = override?.req || buildRequestFull();
   const qmap = override?.map || (S.storyboard ? S.shots.map((s, i) => (s.prompt.trim() ? i : -1)).filter((i) => i >= 0) : null);
   if (!req.shots.length || !req.shots.some((s) => s.prompt.trim())) return toast("ใส่ Prompt ก่อนเรนเดอร์");
   if (/[ก-๙]/.test(req.shots.map((s) => s.prompt).join("")) && !confirm("พรอมต์ยังเป็นภาษาไทย โมเดลเข้าใจภาษาอังกฤษดีกว่า กด ✨ แปลงไทย → Prompt ก่อนไหม?\n\nตกลง = เรนเดอร์ต่อเลย · ยกเลิก = กลับไปแก้")) return;
@@ -589,7 +611,7 @@ function renderJob(j) {
   RMB.job = j;
   const active = j.status === "running" || j.status === "queued";
   $("#renderBtn").classList.toggle("busy", active);
-  setText($("#renderBtn"), active ? "⏳ กำลังเรนเดอร์" : "🚀 เรนเดอร์");
+  setText($("#renderBtn"), active ? "⏳ กำลังเรนเดอร์" : (RMB.idleLabel?.() || "🚀 เรนเดอร์"));
   $("#stopBtn").disabled = !active;
   $("#rLed").className = "led " + (active ? "run" : j.status === "done" ? "ok" : j.status === "error" ? "bad" : "");
   setText("#rStatus", STATUS_TH[j.status] || j.status);
@@ -614,6 +636,7 @@ function renderJob(j) {
     if (j.status === "done") toast("✅ เรนเดอร์เสร็จ บันทึกลง outputs/ แล้ว");
     if (j.status === "error") toast("❌ " + (j.error || "เรนเดอร์ไม่ผ่าน") + " · ลองกด 🩺 ใน Live Log", 9000);
   }
+  RMB.onJob?.(j);
 }
 function previewOn() { return S.preview === "on"; }
 
@@ -634,6 +657,7 @@ function showResult(f) {
   const d = $("#downloadBtn"); d.href = url; d.download = f.filename; d.hidden = false;
   RMB.currentOutput = f;
   $("#lastFrameBtn").disabled = isImg;
+  $("#toStoryBtn").hidden = !isImg;
   setText("#lastFrameNote", isImg ? "" : `จาก ${f.filename}`);
   $$("#histStrip .hcard").forEach((c) => c.classList.toggle("on", c.dataset.url === url));
 }
@@ -802,11 +826,18 @@ function tickRender(st) {
 function setTheme(t) { document.documentElement.dataset.theme = t; localStorage.rmbTheme = t; setText("#themeBtn", t === "dark" ? "🌙" : "☀️"); $("meta[name=theme-color]").content = t === "dark" ? "#0b0d14" : "#eef1f7"; }
 $("#themeBtn").onclick = () => setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
 setTheme(document.documentElement.dataset.theme || "dark");
+// แท็บเต็มจอ: สร้างงาน / สตอรี่บอร์ด / เครื่องมือเสริม / คลังผลงาน / Dashboard (งานที่รันอยู่ไม่สะดุดเมื่อสลับแท็บ)
+const VIEWS = { studio: "#workstation", story: "#storyView", tools: "#toolsView", gallery: "#galleryView", dashboard: "#dashboard" };
 $$("#viewTabs button").forEach((b) => b.onclick = () => setView(b.dataset.view));
 function setView(v) {
-  $("#dashboard").hidden = v !== "dashboard"; $("#workstation").hidden = v === "dashboard";
+  if (!VIEWS[v]) v = "studio";
+  const prev = document.body.dataset.view;
+  Object.entries(VIEWS).forEach(([k, sel]) => { const el = $(sel); if (el) el.hidden = k !== v; });
   $$("#viewTabs button").forEach((b) => b.classList.toggle("on", b.dataset.view === v));
+  document.body.dataset.view = v;
   document.body.classList.toggle("view-dashboard", v === "dashboard"); localStorage.rmbView = v;
+  if ((v === "story" || v === "studio") && S.storyboard !== (v === "story")) { S.storyboard = v === "story"; applyPreset(); renderDuration(); save(); }
+  RMB.onView?.(v, prev);
   if (v === "dashboard") window.RMBDash?.dashShown();
 }
 $("#settingsBtn").onclick = () => {
@@ -822,8 +853,11 @@ $("#copyTunnel").onclick = () => copyText($("#setTunnel").textContent).then(() =
 document.addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); render(); }
   else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); $("#favSave").click(); }
-  else if (e.altKey && ["1", "2", "3"].includes(e.key)) { e.preventDefault(); setMode(["ref2va", "fl2va", "image"][+e.key - 1]); }
-  else if (e.altKey && e.key.toLowerCase() === "d") { e.preventDefault(); setView($("#dashboard").hidden ? "dashboard" : "studio"); }
+  else if (e.altKey && /^[1-6]$/.test(e.key)) { e.preventDefault(); RMB.setInMode?.(["p2i", "t2v", "i2v", "i2s", "v2x", "fl2v"][+e.key - 1]); }
+  else if (e.altKey && ({ q: 1, w: 1, e: 1, r: 1, d: 1 })[e.key.toLowerCase()]) {
+    e.preventDefault(); const k = e.key.toLowerCase();
+    setView(k === "d" ? ($("#dashboard").hidden ? "dashboard" : "studio") : { q: "studio", w: "story", e: "tools", r: "gallery" }[k]);
+  }
   else if (e.key === "Escape") $$(".modal").forEach((m) => (m.hidden = true));
 });
 
@@ -929,7 +963,7 @@ async function loadHistoryStrip() {
     const media = img ? `<img loading="lazy" src="${url}" alt="">` : `<video preload="metadata" muted src="${url}#t=0.4"></video>`;
     return `<div class="hcard" data-id="${j.id}" data-url="${url}" data-name="${esc(j.name)}" data-img="${img ? 1 : ""}" data-f="${esc(JSON.stringify(f))}" title="${esc(j.name)} · ${esc(j.preset_label)}">${media}
       <button class="hdel" title="🗑 ลบการ์ดนี้ (เลือกได้ว่าจะซ่อนจากหน้าเว็บ หรือลบไฟล์ใน Drive ด้วย)" aria-label="ลบการ์ด">✕</button>
-      <div class="hb"><span class="${j.status === "done" ? "" : "st-err"}">${esc(j.name.replace(/_\d{8}_\d{6}$/, ""))}</span>${img ? "" : `<button class="upx" title="✨ อัพสเกลวิดีโอนี้ (เลือกสูตรได้ ไม่ต้องเจนใหม่)">✨</button>`}${j.mode === "cpp3d" ? `<button class="c3ref" title="🎞 ใช้เป็นวิดีโออ้างอิง (V2V) ในโหมด Ref2VA">🎞</button>` : ""}${j.mode === "upscale" || j.mode === "cpp3d" ? "" : `<button class="reuse" title="♻ ดึง Prompt, Seed, Aspect และภาพอ้างอิงของงานนี้กลับมา">${img ? "♻ ดึงค่าเดิม" : "♻"}</button>`}</div></div>`;
+      <div class="hb"><span class="${j.status === "done" ? "" : "st-err"}">${esc(j.name.replace(/_\d{8}_\d{6}$/, ""))}</span>${img ? "" : `<button class="upx" title="✨ อัพสเกลวิดีโอนี้ (เลือกสูตรได้ ไม่ต้องเจนใหม่)">✨</button>`}${j.mode === "cpp3d" ? `<button class="c3ref" title="🎥 ใช้เป็นวิดีโอต้นแบบ (V2V โคลนการเคลื่อนไหว)">🎥</button>` : ""}${j.mode === "upscale" || j.mode === "cpp3d" ? "" : `<button class="reuse" title="♻ ดึง Prompt, Seed, Aspect และภาพอ้างอิงของงานนี้กลับมา">${img ? "♻ ดึงค่าเดิม" : "♻"}</button>`}</div></div>`;
   }).join("");
   $$("#histStrip .hcard").forEach((c) => {
     c.onclick = (e) => {
@@ -947,14 +981,17 @@ async function reuseJob(id) {
     const j = await api(`api/jobs/${id}`), req = j.request;
     const p = presets().find((x) => x.key === req.preset);
     if (!p) return toast("ไม่พบ preset ของงานนี้แล้ว");
-    S.mode = p.mode; S.presetByMode[p.mode] = p.key;
+    S.mode = p.mode; S.presetByMode[p.mode] = p.key; S.inMode = "";
+    if (p.mode === "v2v" && req.control) Object.assign(S, { v2xSub: "v2v", ctrlVideo: req.control.video || "", v2vType: req.control.type || "canny",
+      v2vStrength: Number(req.control.strength ?? 1), v2vRef: req.control.reference || "" });
     const shots = (req.shots_input || req.shots || []).filter((x) => (x.prompt || "").trim());
     if (shots.length <= 1) {
       S.storyboard = false; S.prompt = shots[0]?.prompt || ""; S.seconds = Number(shots[0]?.seconds || S.seconds);
       S.firstFrame = shots[0]?.first_frame && !/\[(temp|output)\]$/.test(shots[0].first_frame) ? shots[0].first_frame : "";
       S.lastFrame = shots[0]?.last_frame || "";
     } else {
-      S.storyboard = true; S.shots = shots.map((x, i) => ({ seconds: Number(x.seconds || 5), chain: i > 0 && !!x.chain, prompt: x.prompt }));
+      S.storyboard = true; S.shots = shots.map((x, i) => ({ seconds: Number(x.seconds || 5), chain: i > 0 && !!x.chain, prompt: x.prompt,
+        first_frame: x.first_frame && !/\[(temp|output)\]$/.test(x.first_frame) ? x.first_frame : "" }));
     }
     S.seed = Number(req.seed); S.seedLock = true;
     const w = Number(req.width), h = Number(req.height), r = w / h;
@@ -970,6 +1007,7 @@ async function reuseJob(id) {
       refSize: ro.ref_size || "match", audioMode: ro.audio_mode || "generate", sampler: ro.sampler || "", scheduler: ro.scheduler || "", crf: ro.crf || "" });
     RMB.queue = null;
     applyUI(); save();
+    setView(S.storyboard ? "story" : "studio");
     toast(`♻ ดึงค่าของ ${j.name} แล้ว (seed ${S.seed} ล็อกไว้) แก้แล้วกดเรนเดอร์ได้เลย`, 6000);
   } catch (e) { toast("ดึงค่าไม่สำเร็จ: " + e.message, 6000); }
 }
@@ -1042,6 +1080,9 @@ function insertChip(text) {
   }
 }
 
+Object.assign(RMB, { setView, showResult, reuseJob, applyUI, applyPreset, renderShots, renderSlots, renderRefmods, curPreset,
+  presetsForMode, buildRequestFull, render, guardUpdate, save: () => save(), busy, insertAtCursor });
+
 // ====================================================================== boot
 (async function boot() {
   try {
@@ -1052,7 +1093,8 @@ function insertChip(text) {
   } catch (e) {
     $("#banner").hidden = false; $("#banner").textContent = "เชื่อมต่อ Studio server ไม่ได้: " + e.message;
   }
-  if (localStorage.rmbView === "dashboard") setView("dashboard");
+  RMB.booted = true;
+  setView(localStorage.rmbView || "studio");
   RMB.lastJobId = localStorage.rmbJob || null;
   if (RMB.lastJobId) api(`api/jobs/${RMB.lastJobId}`).then(renderJob).catch(() => { RMB.lastJobId = null; });
   else api("api/outputs?limit=1").then((r) => { if (r.items[0]) { const p = r.items[0].path.split("/"); const filename = p.pop(); showResult({ filename, subfolder: p.join("/") }); } }).catch(() => {});

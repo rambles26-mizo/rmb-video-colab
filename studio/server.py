@@ -27,6 +27,7 @@ from aiohttp import ClientConnectorError, ClientSession, ClientTimeout, WSMsgTyp
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import notify  # noqa: E402
+from autoflow import AutoFlow  # noqa: E402
 from comfy_client import ComfyClient  # noqa: E402
 from gemini import Gemini, GeminiUnavailable  # noqa: E402
 from jobs import JobManager  # noqa: E402
@@ -42,7 +43,7 @@ STATIC = os.path.join(HERE, "static")
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".webp")
 VIDEO_EXT = (".mp4", ".mov", ".webm", ".mkv")
 AUDIO_EXT = (".wav", ".mp3", ".flac", ".m4a", ".ogg", ".aac")
-UI_VERSION = "2.6.0"
+UI_VERSION = "2.7.0"
 DEFAULT_WORK_DIR = "/content/drive/MyDrive/ComfyUI/RMB_Video_Source"
 
 
@@ -118,6 +119,7 @@ class Ctx:
         self.gemini = Gemini((self.registry() or {}).get("gemini"))
         self.cpp3d = Cpp3D(getattr(args, "cpp3d_dir", None), (self.registry() or {}).get("cpp3d"))   # 🧊 C++ 3D Scene
         self.eleven = ElevenLabs(self.work_dir)
+        self.autoflow = AutoFlow()
         self.tunnel_url = os.environ.get("RMB_TUNNEL_URL")
         self.needs_restart = False
         self.git = self._git_info()
@@ -257,6 +259,7 @@ def wf_info(ctx: Ctx, name: str | None) -> dict:
                 "shift": "h3" if "RMB:audio_vae" in titles else ("sd3" if any(t.startswith("RMB:shift") for t in titles) else None),
                 "precision": "UNETLoader" in classes,
                 "video": "SaveVideo" in classes,
+                "v2v": "WanVaceToVideo" in classes,
             }
         return _WF_INFO[key]
     except (OSError, ValueError):
@@ -289,6 +292,7 @@ def ui_state(ctx: Ctx) -> dict:
                         "caps": wf_info(ctx, p.get("workflow")),
                         "has_turbo": bool(p.get("turbo_lora")), "refs": bool(p.get("refs")),
                         "chain": p.get("chain", "none"), "last_frame": bool(p.get("last_frame_input")),
+                        "v2v": p.get("v2v"),
                         "fps": (p.get("frames") or {}).get("fps"),
                         "bundles": p.get("bundles", []),
                         "missing": mc["missing"](p.get("bundles")),
@@ -319,6 +323,7 @@ def system_status(ctx: Ctx) -> dict:
             "tunnel_url": ctx.tunnel_url, "log_seq": ctx.log.seq, "studio_uptime_s": time.time() - ctx.started_at,
             "preview": {"seq": c.preview["seq"], "at": c.preview["at"], "prompt_id": c.preview["prompt_id"]},
             "ui_version": UI_VERSION, "cu": cu_brief(ctx), "gemini": gemini_brief(ctx), "eleven": eleven_brief(ctx),
+            "autoflow": ctx.autoflow.brief(),
             "busy": {"rendering": bool(c.render.get("prompt_id") or (ctx.jobs and ctx.jobs.current)),
                      "node": c.render.get("node_title"), "started_at": (job or {}).get("started_at"),
                      "queued": sum(1 for j in (ctx.jobs.jobs.values() if ctx.jobs else []) if j.get("status") == "queued")}}
@@ -565,6 +570,67 @@ async def api_last_frame(request):
     return J({"ok": True, "name": f"{LASTFRAME_DIR}/{name}", "media": ctx.ref_media()})
 
 
+KEYFRAME_DIR = "keyframes"
+
+
+def _ref_video_path(ctx, b: dict) -> str | None:
+    """วิดีโอต้นแบบ: จาก refmods/ (video) หรือจาก outputs/ (file)"""
+    if b.get("video"):
+        p = _safe(ctx.input_dir, str(b["video"]))
+    else:
+        p = _safe(ctx.output_dir, str(b.get("file") or ""))
+    return p if p and os.path.isfile(p) and p.lower().endswith(VIDEO_EXT) else None
+
+
+@routes.post("/api/v2i/keyframes")
+async def api_v2i_keyframes(request):
+    """🎥 Ref Video → Image: ดึงคีย์เฟรมเว้นระยะเท่ากัน N ภาพ → refmods/keyframes/<ชื่อ>_kNN.jpg
+    ใช้เป็นภาพอ้างอิง <Picture N> / เฟรมแรก หรือส่งให้ Gemini อ่านสไตล์"""
+    ctx, b = request.app["ctx"], await request.json()
+    src = _ref_video_path(ctx, b)
+    if not src:
+        return J({"error": "ไม่พบไฟล์วิดีโอต้นแบบ"}, 404)
+    try:
+        n = max(1, min(12, int(b.get("n") or 6)))
+    except (TypeError, ValueError):
+        n = 6
+    dur = await asyncio.to_thread(_media_duration, src) or 0.0
+    if dur <= 0:
+        return J({"error": "อ่านความยาววิดีโอไม่ได้ (ไฟล์เสียหรือไม่ใช่วิดีโอ)"}, 400)
+    out_dir = os.path.join(ctx.input_dir, KEYFRAME_DIR)
+    os.makedirs(out_dir, exist_ok=True)
+    stem = _clean_name(os.path.splitext(os.path.basename(src))[0])[:60] or "video"
+    names = []
+    for i in range(n):
+        t = dur * (i + 0.5) / n                  # กลางแต่ละช่วง (ไม่เอาเฟรมดำต้น/ท้ายคลิป)
+        name = f"{stem}_k{i + 1:02d}.jpg"
+        proc = await asyncio.create_subprocess_exec(
+            "ffmpeg", "-y", "-loglevel", "error", "-ss", f"{t:.3f}", "-i", src, "-frames:v", "1", "-q:v", "2",
+            os.path.join(out_dir, name), stderr=asyncio.subprocess.PIPE)
+        _, err = await proc.communicate()
+        if proc.returncode == 0 and os.path.exists(os.path.join(out_dir, name)):
+            names.append({"name": f"{KEYFRAME_DIR}/{name}", "t": round(t, 2)})
+    if not names:
+        return J({"error": "ดึงคีย์เฟรมไม่สำเร็จ"}, 500)
+    return J({"ok": True, "frames": names, "duration": dur, "media": ctx.ref_media()})
+
+
+@routes.post("/api/outputs/to-ref")
+async def api_outputs_to_ref(request):
+    """ส่งผลงานใน outputs/ (ภาพหรือวิดีโอ) ไปเป็นไฟล์อ้างอิงใน refmods/outputs/ (ภาพหลักของ Storyboard / วิดีโอต้นแบบ V2V)"""
+    ctx, b = request.app["ctx"], await request.json()
+    src = _safe(ctx.output_dir, str(b.get("file") or ""))
+    if not src or not os.path.isfile(src) or not src.lower().endswith(IMAGE_EXT + VIDEO_EXT):
+        return J({"error": "ไม่พบไฟล์ภาพ/วิดีโอใน outputs/"}, 404)
+    dst_dir = os.path.join(ctx.input_dir, "outputs")
+    os.makedirs(dst_dir, exist_ok=True)
+    name = os.path.basename(src)
+    dst = os.path.join(dst_dir, name)
+    if not os.path.exists(dst):
+        await asyncio.to_thread(_copy_part, src, dst)
+    return J({"ok": True, "name": f"outputs/{name}", "media": ctx.ref_media()})
+
+
 # ------------------------------------------------------------ โปรไฟล์ตัวละคร (เก็บบน Drive)
 def _chars_path(ctx) -> str:
     return os.path.join(ctx.work_dir, "studio_characters.json")
@@ -675,6 +741,7 @@ def dashboard_data(ctx: Ctx) -> dict:
     c = ctx.comfy
     gem = ctx.gemini.health()
     el = eleven_brief(ctx)
+    af = ctx.autoflow.brief()
     drive = ctx.monitor.drive
     g = ctx.monitor.gpu
     gk = ctx.cu.summary()["gpu_key"]
@@ -693,11 +760,13 @@ def dashboard_data(ctx: Ctx) -> dict:
         {"key": "gemini", "name": "Gemini API", "state": {"off": "warn"}.get(gem["state"], gem["state"]), "text": gem["text"]},
         gpu_svc,
         {"key": "eleven", "name": "ElevenLabs TTS", "state": "warn" if el["state"] == "off" else el["state"], "text": el["text"]},
+        {"key": "autoflow", "name": "AutoFlow (Broker / Webhook)", "state": {"unset": "off"}.get(af["state"], af["state"]),
+         "text": af["text"]},
         {"key": "registry", "name": "Model Registry",
          "state": "ok" if ready == len(mc["bundles"]) else "warn" if ready else "bad",
          "text": f"พร้อม {ready}/{len(mc['bundles'])} ชุด", "ready": ready, "total": len(mc["bundles"])},
     ]
-    order = {"drive": 0, "comfy": 1, "gemini": 2, "gpu": 3, "eleven": 4, "registry": 5}
+    order = {"drive": 0, "comfy": 1, "gemini": 2, "gpu": 3, "eleven": 4, "autoflow": 5, "registry": 6}
     services.sort(key=lambda x: order.get(x["key"], 9))
     return {"stats": st, "storage": {"folders": drive.get("folders") or [], "free_gb": drive.get("free_gb"),
                                      "total_gb": drive.get("total_gb"), "sizes_at": drive.get("sizes_at")},
@@ -1270,14 +1339,34 @@ async def _ai(request, fn):
         return J({"error": _gemini_error(e)}, 502)
 
 
+@routes.post("/api/autoflow/check")
+async def api_autoflow_check(request):
+    """กดที่ไฟ AutoFlow: ตรวจ Broker ใหม่ทันที ถ้ามีแค่ Webhook ส่งข้อความทดสอบ 1 ครั้ง (ผู้ใช้กดเอง)"""
+    ctx = request.app["ctx"]
+    cfg = __import__("autoflow").config()
+    if cfg["webhook"] and not cfg["broker"]:
+        await asyncio.to_thread(notify.send_sync, "ping", "🔔 RMB Studio ทดสอบ AutoFlow", "ทดสอบการเชื่อมต่อจาก RMB Video Studio")
+    if cfg["broker"]:
+        await asyncio.to_thread(ctx.autoflow.check)
+    return J(ctx.autoflow.brief())
+
+
 @routes.post("/api/ai/split")
 async def api_ai_split(request):
     async def fn(ctx, b):
         style, mode = _preset_style(ctx, b.get("preset"))
         durations = ctx.registry().get("video", {}).get("durations", [3, 4, 5, 8, 10])
+        lock = None
+        if b.get("lock_image"):        # 🎬 แตกเป็น Storyboard จากภาพหลัก: ล็อกตัวละคร + สไตล์ทุกช็อต
+            p = _safe(ctx.input_dir, str(b["lock_image"]))
+            if not p or not os.path.isfile(p):
+                raise FileNotFoundError("ไม่พบภาพหลักใน refmods/")
+            data = await asyncio.to_thread(lambda: open(p, "rb").read())
+            lock = await asyncio.to_thread(ctx.gemini.lock_reference, data)
         shots = await asyncio.to_thread(ctx.gemini.split_script, b.get("script", ""), style=style, mode=mode,
-                                        characters=b.get("characters", []), shots=b.get("shots"), durations=durations)
-        return {"shots": shots}
+                                        characters=b.get("characters", []), shots=b.get("shots"), durations=durations,
+                                        lock=lock)
+        return {"shots": shots, "lock": lock}
     return await _ai(request, fn)
 
 
@@ -1296,6 +1385,20 @@ async def api_ai_image(request):
         data = await asyncio.to_thread(read)
         return await asyncio.to_thread(ctx.gemini.image_prompt, data, style=style, mode=mode,
                                        name=b.get("name") or os.path.splitext(os.path.basename(p))[0])
+    return await _ai(request, fn)
+
+
+@routes.post("/api/ai/video-style")
+async def api_ai_video_style(request):
+    """🎥 V2I: ให้ Gemini อ่านคีย์เฟรม (ภาพใน refmods/) แล้วสรุปสไตล์ + prompt ตั้งต้น"""
+    async def fn(ctx, b):
+        paths = [_safe(ctx.input_dir, str(x)) for x in (b.get("images") or [])[:6]]
+        paths = [p for p in paths if p and os.path.isfile(p)]
+        if not paths:
+            raise FileNotFoundError("ยังไม่มีคีย์เฟรม: กด 🖼 ดึงคีย์เฟรม ก่อน")
+        style, mode = _preset_style(ctx, b.get("preset"))
+        frames = await asyncio.to_thread(lambda: [open(p, "rb").read() for p in paths])
+        return await asyncio.to_thread(ctx.gemini.video_style, frames, style=style, mode=mode)
     return await _ai(request, fn)
 
 
@@ -1435,6 +1538,7 @@ async def on_startup(app):
     ctx.cu.start()
     app["gemini_health"] = asyncio.create_task(_gemini_health_loop(ctx))
     app["janitor"] = asyncio.create_task(_janitor_loop(ctx))
+    app["autoflow"] = asyncio.create_task(_autoflow_loop(ctx))
     await ctx.comfy.start()
     ctx.jobs = JobManager(ctx)
     app["worker"] = asyncio.create_task(ctx.jobs.worker())
@@ -1492,8 +1596,20 @@ async def _gemini_health_loop(ctx):
         await asyncio.sleep(600)
 
 
+async def _autoflow_loop(ctx):
+    """ตรวจ Broker ทุก 5 นาที (หรือทันทีเมื่อค่าตั้งเปลี่ยน) ไม่ได้ตั้งค่า = ไม่ยิงอะไรเลย"""
+    while True:
+        if ctx.autoflow.due():
+            try:
+                await asyncio.to_thread(ctx.autoflow.check)
+            except Exception as e:   # ห้ามให้ loop ตาย
+                ctx.autoflow.result = {"state": "bad", "text": f"ตรวจ AutoFlow ไม่สำเร็จ: {type(e).__name__}"}
+        await asyncio.sleep(15)
+
+
 async def on_cleanup(app):
     app["gemini_health"].cancel()
+    app["autoflow"].cancel()
     app["janitor"].cancel()
     app["ctx"].cu.stop()
     app["worker"].cancel()
