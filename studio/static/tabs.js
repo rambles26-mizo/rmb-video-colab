@@ -19,14 +19,16 @@
   // ------------------------------------------------------------------ ✨ เครื่องมือเสริม: Upscale / C++ 3D
   let toolsSub = localStorage.rmbToolsSub || "up";
   function setToolsSub(k) {
-    toolsSub = k === "c3" ? "c3" : "up";
+    toolsSub = k === "c3" || (k === "pf" && $("#toolsPipe")) ? k : "up";
     localStorage.rmbToolsSub = toolsSub;
     $$("#toolsSeg button").forEach((b) => b.classList.toggle("on", b.dataset.sub === toolsSub));
     $("#toolsUp").hidden = toolsSub !== "up"; $("#cpp3dView").hidden = toolsSub !== "c3";
+    if ($("#toolsPipe")) $("#toolsPipe").hidden = toolsSub !== "pf";   // ▶ Automate Flow (pipeline.js)
     document.body.dataset.sub = toolsSub;
     setText("#toolsNote", toolsSub === "up" ? "อัพสเกลไฟล์ที่มีอยู่โดยไม่เจนใหม่ · ใช้คิว GPU เดียวกับ ComfyUI"
+      : toolsSub === "pf" ? "รันทั้งเรื่องในคลิกเดียว: ตัวร่าง → อนุมัติ → อัพสเกลรวด → รวม MP4 · ใช้คิว GPU เดียวกับงาน Manual"
       : "เรนเดอร์ฉาก 3 มิติด้วยโค้ด C++ (CPU คิวแยก ไม่แย่ง GPU)");
-    if (document.body.dataset.view === "tools") (toolsSub === "up" ? RMB.upscaleShown : RMB.cpp3dShown)?.();
+    if (document.body.dataset.view === "tools") ({ up: RMB.upscaleShown, c3: RMB.cpp3dShown, pf: RMB.pipelineShown }[toolsSub])?.();
   }
   RMB.toolsSub = setToolsSub;
   $$("#toolsSeg button").forEach((b) => b.onclick = () => setToolsSub(b.dataset.sub));
