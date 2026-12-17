@@ -1096,12 +1096,47 @@ body.side-mini .sn-group + .sn-group { border-top: 1px solid var(--line); paddin
 /* ▶ Automate Flow (One-Click Pipeline) · pipeline.js */
 .tools-pf { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: auto; }
 .pf-grid { display: grid; grid-template-columns: minmax(240px, 0.8fr) minmax(0, 2fr); gap: 16px; flex: 1; min-height: 0; }
-.pf-side { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+.pf-side { display: flex; flex-direction: column; gap: 8px; min-height: 0; min-width: 0; }
 .pf-list { display: flex; flex-direction: column; gap: 6px; overflow: auto; max-height: 46vh; }
 .pf-item { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; text-align: left; white-space: normal; padding: 8px 10px; border-radius: 10px; background: var(--field); }
 .pf-item small { grid-column: 1 / -1; font-size: 11px; }
 .pf-item.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
-.pf-drop { padding: 12px; }
+/* การ์ดอัปโหลด manifest (v2.17.1): Darkroom Glass เรียบ · ไอคอนเส้นบางในป้ายเรืองจาง · hover / ลากไฟล์ = ขอบไล่สีม่วง→น้ำเงิน */
+.pf-up { display: flex; flex-direction: column; gap: 6px; }
+.pf-drop { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 12px; cursor: pointer; text-align: left;
+  border: 1.5px dashed var(--line2); background: var(--field); outline: none;
+  transition: border-color .18s, box-shadow .18s, background .18s; }
+.pf-drop:hover, .pf-drop:focus-visible, .pf-drop.drag {
+  border: 1.5px solid transparent;
+  background: linear-gradient(var(--field), var(--field)) padding-box, linear-gradient(135deg, var(--accent), #2fb8ff) border-box;
+  box-shadow: 0 0 0 3px rgba(139,108,255,.10), 0 0 20px rgba(91,140,255,.16); }
+.pf-drop.drag { background: linear-gradient(rgba(139,108,255,.10), rgba(47,184,255,.06)) padding-box, linear-gradient(var(--field), var(--field)) padding-box,
+  linear-gradient(135deg, var(--accent), #2fb8ff) border-box; box-shadow: 0 0 0 4px rgba(139,108,255,.16), 0 0 28px rgba(91,140,255,.28); }
+.pf-drop-ico { flex: none; width: 40px; height: 40px; border-radius: 11px; display: grid; place-items: center; color: var(--accent);
+  background: linear-gradient(135deg, rgba(139,108,255,.16), rgba(47,184,255,.10)); border: 1px solid rgba(139,108,255,.28);
+  box-shadow: 0 0 14px rgba(139,108,255,.18), inset 0 1px 0 rgba(255,255,255,.05); transition: box-shadow .18s, transform .18s; }
+.pf-drop-ico .ico { width: 21px; height: 21px; stroke-width: 1.5; }
+.pf-drop:hover .pf-drop-ico, .pf-drop.drag .pf-drop-ico { box-shadow: 0 0 20px rgba(139,108,255,.34), inset 0 1px 0 rgba(255,255,255,.06); }
+.pf-drop.drag .pf-drop-ico { transform: translateY(-1px); }
+.pf-drop-txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.pf-drop-txt b { font-size: 13.5px; font-weight: 600; }
+.pf-drop-txt small { font-size: 11.5px; color: var(--muted); }
+.pf-drop.drag .pf-drop-txt small { color: var(--accent); }
+.pf-upmeta { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 0 2px; font-size: 11px; color: var(--muted); }
+.pf-chip { flex: none; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line2); font-size: 10.5px; letter-spacing: .02em; }
+.pf-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--muted);
+  background: none; padding: 0; opacity: .85; direction: rtl; text-align: left; }
+.pf-path.err { color: var(--warn); direction: ltr; }
+.pf-icobtn { flex: none; width: 24px; height: 24px; padding: 0; display: inline-grid; place-items: center; border-radius: 7px;
+  border: 1px solid transparent; background: none; color: var(--muted); cursor: pointer; box-shadow: none; }
+.pf-icobtn .ico { width: 14px; height: 14px; vertical-align: 0; }
+.pf-icobtn:hover, .pf-icobtn:focus-visible { color: var(--text); border-color: var(--line2); background: var(--field); outline: none; }
+.pf-info[data-tip]:hover::after, .pf-info[data-tip]:focus-visible::after { white-space: pre-line; width: max-content; max-width: min(300px, 80vw);
+  overflow-wrap: anywhere; line-height: 1.5; }
+.pf-info[data-tip]:focus-visible::after { content: attr(data-tip); position: absolute; top: calc(100% + 9px); right: 0; z-index: 60;
+  padding: 6px 9px; border-radius: 8px; font-size: 11.5px; color: var(--text); background: var(--glass2); border: 1px solid var(--line2);
+  box-shadow: 0 8px 24px rgba(0,0,0,.35); pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .pf-drop, .pf-drop-ico { transition: none; } .pf-drop.drag .pf-drop-ico { transform: none; } }
 .pf-main { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .pf-head { display: flex; align-items: center; gap: 10px; font-size: 15px; }
 .pf-st { font-size: 11px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line2); color: var(--muted); white-space: nowrap; }
@@ -1132,4 +1167,4 @@ body.side-mini .sn-group + .sn-group { border-top: 1px solid var(--line); paddin
 .pf-err { color: var(--danger); font-size: 11px; max-width: 34%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pf-shot .sm { padding: 1px 7px; }
 .pf-actions { margin-top: auto; }
-@media (max-width: 860px) { .pf-grid { grid-template-columns: 1fr; } }
+@media (max-width: 860px) { .pf-grid { grid-template-columns: minmax(0, 1fr); } }

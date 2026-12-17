@@ -698,12 +698,19 @@
       <div class="pf-side">
         <div class="sub-h">Pipeline บน Drive <span class="badge" id="pfCount">0</span></div>
         <div class="pf-list" id="pfList"><div class="muted small">กำลังโหลด...</div></div>
-        <label class="up-drop pf-drop" id="pfDrop">
-          <input type="file" id="pfFile" accept="application/json,.json" hidden>
-          <b>📄 เลือกไฟล์ manifest (.json)</b>
-          <small class="muted">job_manifest.json ตาม schema 1.0 · สร้างลง <code>_System/pipelines/&lt;pipeline_id&gt;/</code></small>
-        </label>
-        <div class="tiny muted" id="pfRoot"></div>
+        <div class="pf-up">
+          <label class="pf-drop" id="pfDrop" tabindex="0" role="button" aria-describedby="pfUpHint">
+            <input type="file" id="pfFile" accept="application/json,.json" hidden>
+            <span class="pf-drop-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" focusable="false"><path d="M13.8 3H7a1.2 1.2 0 0 0-1.2 1.2v15.6A1.2 1.2 0 0 0 7 21h10.8a1.2 1.2 0 0 0 1.2-1.2V8.2z"/><path d="M13.6 3v5.4H19"/><path d="M12.4 18v-6.2M9.8 14.2l2.6-2.6 2.6 2.6"/></svg></span>
+            <span class="pf-drop-txt"><b>อัปโหลด Manifest (.json)</b><small id="pfUpHint">ลากไฟล์มาวาง หรือคลิกเพื่อเลือกไฟล์</small></span>
+          </label>
+          <div class="pf-upmeta">
+            <span class="pf-chip">schema 1.0</span>
+            <code class="pf-path" id="pfRoot" title="_System/pipelines/&lt;pipeline_id&gt;/job_manifest.json">_System/pipelines/&lt;pipeline_id&gt;/</code>
+            <button type="button" class="pf-icobtn" id="pfCopyRoot" title="คัดลอกพาธที่เก็บ" aria-label="คัดลอกพาธที่เก็บ"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="8.5" y="8.5" width="12" height="12" rx="2.2"/><path d="M15.5 8.5V5.7a1.7 1.7 0 0 0-1.7-1.7H5.7A1.7 1.7 0 0 0 4 5.7v8.1a1.7 1.7 0 0 0 1.7 1.7h2.8"/></svg></button>
+            <span class="pf-icobtn pf-info" tabindex="0" aria-label="รายละเอียดไฟล์ manifest" data-tip="ไฟล์ job_manifest.json ตาม schema 1.0&#10;บันทึกลง _System/pipelines/&lt;pipeline_id&gt;/&#10;กด ▶ Run Full Pipeline เพื่อบันทึกลง Drive"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8.8"/><path d="M12 11v5.2M12 7.8h.01"/></svg></span>
+          </div>
+        </div>
       </div>
       <div class="pf-main">
         <div class="pf-head"><b id="pfTitle">ยังไม่ได้เลือก pipeline</b><span class="pf-st" id="pfStatus" data-st="">-</span></div>
