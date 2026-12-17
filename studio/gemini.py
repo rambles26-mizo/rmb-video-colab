@@ -11,6 +11,9 @@ import os
 import re
 
 DEFAULT_MODEL = "gemini-3.8-flash"
+# ถ้ารุ่นที่ตั้งไว้ใช้ไม่ได้ (ไม่พบรุ่น / ปิดให้บริการ / คีย์นี้ไม่มีสิทธิ์) ลองรุ่นสำรองตามลำดับอัตโนมัติ
+FALLBACK_MODELS = ("gemini-3.8-flash", "gemini-3.6-flash", "gemini-2.5-flash", "gemini-3.5-flash-lite")
+TIMEOUT_MS = 60_000   # ไม่ให้ปุ่มค้าง "กำลังทำ" ตลอดไปเมื่อเน็ต/เซิร์ฟเวอร์ช้า
 _SECRET = re.compile(r"(api[_-]?key|token|secret|password)\s*[=:]\s*\S+", re.I)
 _URL_TOKEN = re.compile(r"(https?://)[^/\s:@]+:[^/\s@]+@")
 
@@ -19,10 +22,35 @@ class GeminiUnavailable(RuntimeError):
     pass
 
 
+def model_missing(e: Exception) -> bool:
+    """รุ่นไม่มี/เลิกให้บริการ/ไม่รองรับ generateContent (ไม่ใช่ปัญหาคีย์หรือโควตา)"""
+    msg = str(e)
+    return (("NOT_FOUND" in msg or " 404" in msg or "is not found" in msg or "not supported" in msg.lower())
+            and "API_KEY" not in msg)
+
+
+def friendly_error(e: Exception) -> str:
+    msg = str(e)
+    if "API_KEY_INVALID" in msg or "API key not valid" in msg:
+        return "GEMINI_API_KEY ไม่ถูกต้อง: ตรวจคีย์ใน Colab Secrets แล้วรันขั้นที่ 5 ใหม่"
+    if "PERMISSION_DENIED" in msg or " 403" in msg:
+        return "คีย์นี้ไม่มีสิทธิ์ใช้ Gemini API (เปิด Generative Language API / สร้างคีย์ใหม่ที่ aistudio.google.com)"
+    if "RESOURCE_EXHAUSTED" in msg or " 429" in msg:
+        return "ใช้เกินโควตาชั่วคราว รอสักครู่แล้วลองใหม่"
+    if "timed out" in msg.lower() or "Timeout" in type(e).__name__:
+        return "Gemini ไม่ตอบภายในเวลาที่กำหนด (timeout)"
+    if any(k in type(e).__name__ for k in ("Connect", "Network")):
+        return "ต่ออินเทอร์เน็ตไปที่ Gemini ไม่ได้"
+    return f"{type(e).__name__}: {msg[:120]}"
+
+
 class Gemini:
     def __init__(self, cfg: dict | None = None):
         cfg = cfg or {}
-        self.model = os.environ.get("RMB_GEMINI_MODEL") or cfg.get("model") or DEFAULT_MODEL
+        self.model = (os.environ.get("RMB_GEMINI_MODEL") or os.environ.get("GEMINI_MODEL") or "").strip() \
+            or cfg.get("model") or DEFAULT_MODEL
+        self.configured_model = self.model
+        self.fallbacks = [m for m in (cfg.get("fallback_models") or FALLBACK_MODELS) if m]
         self.vision_max_px = int(cfg.get("vision_max_px", 1024))
         self.diagnose_lines = int(cfg.get("diagnose_lines", 50))
         self._client = None
@@ -32,7 +60,7 @@ class Gemini:
         return bool(os.environ.get("GEMINI_API_KEY", "").strip())
 
     def status(self) -> dict:
-        return {"enabled": self.enabled, "model": self.model,
+        return {"enabled": self.enabled, "model": self.model, "configured_model": self.configured_model,
                 "hint": None if self.enabled else "ใส่ GEMINI_API_KEY ใน Colab Secrets (ไอคอนกุญแจด้านซ้าย) แล้วรันขั้นที่ 5 ใหม่"}
 
     def health(self, max_age: float = 600) -> dict:
@@ -43,28 +71,56 @@ class Gemini:
         cached = getattr(self, "_health", None)
         if cached and time.time() - cached[0] < max_age:
             return cached[1]
-        try:
-            self._c().models.get(model=self.model)
-            res = {"state": "ok", "text": f"พร้อม · {self.model}"}
-        except Exception as e:
-            res = {"state": "bad", "text": f"{type(e).__name__}: {str(e)[:120]}"}
+        res = None
+        for m in self._candidates():
+            try:
+                self._c().models.get(model=m)
+            except Exception as e:
+                if model_missing(e):
+                    continue
+                res = {"state": "bad", "text": friendly_error(e)}
+                break
+            if m != self.model:
+                self.model = m
+            note = f" (ใช้แทน {self.configured_model} ที่ใช้ไม่ได้)" if m != self.configured_model else ""
+            res = {"state": "ok", "text": f"พร้อม · {m}{note}", "model": m}
+            break
+        if res is None:
+            res = {"state": "bad", "text": f"ไม่พบรุ่น {self.configured_model} และรุ่นสำรอง: ตั้ง GEMINI_MODEL ในขั้นที่ 5 เป็นรุ่น Flash ที่ใช้ได้"}
         self._health = (time.time(), res)
         return res
+
+    def _candidates(self) -> list[str]:
+        return list(dict.fromkeys([self.model, self.configured_model, *self.fallbacks]))
 
     def _c(self):
         if not self.enabled:
             raise GeminiUnavailable("ยังไม่ได้ตั้ง GEMINI_API_KEY ใน Colab Secrets")
         if self._client is None:
             from google import genai
-            self._client = genai.Client(api_key=os.environ["GEMINI_API_KEY"].strip())
+            from google.genai import types
+            self._client = genai.Client(api_key=os.environ["GEMINI_API_KEY"].strip(),
+                                        http_options=types.HttpOptions(timeout=TIMEOUT_MS))
         return self._client
 
     def _generate(self, contents, *, json_mode=False, temperature=0.7) -> str:
         from google.genai import types
         cfg = types.GenerateContentConfig(temperature=temperature,
                                           response_mime_type="application/json" if json_mode else None)
-        resp = self._c().models.generate_content(model=self.model, contents=contents, config=cfg)
-        return (resp.text or "").strip()
+        last = None
+        for m in self._candidates():
+            try:
+                resp = self._c().models.generate_content(model=m, contents=contents, config=cfg)
+            except Exception as e:
+                if model_missing(e):   # รุ่นนี้ใช้ไม่ได้ → ลองรุ่นถัดไป แล้วจำรุ่นที่ใช้ได้ไว้
+                    last = e
+                    continue
+                raise
+            if m != self.model:
+                self.model = m
+                self._health = None
+            return (resp.text or "").strip()
+        raise last or GeminiUnavailable("ไม่พบรุ่น Gemini ที่ใช้ได้")
 
     # ------------------------------------------------------------ 1) Smart prompt
     def smart_prompt(self, text: str, *, style: str, mode: str, characters: list[str], seconds: float | None) -> str:
@@ -82,6 +138,17 @@ class Gemini:
             "Return only the prompt text, no quotes around it, no explanations.\n\n"
             f"Thai description:\n{text}")
         return self._generate(instr, temperature=0.6)
+
+    def fix_prompt(self, prompt: str, instruction: str, *, style: str, mode: str, seconds: float | None) -> str:
+        """🪄 AI Fix Shot: แก้ Prompt เดิมเฉพาะจุดตามคำสั่ง (ไทย/อังกฤษ) คงส่วนอื่นไว้"""
+        instr = (
+            "You edit prompts for an AI video model. Apply ONLY the requested change to the existing prompt and keep "
+            "everything else (subject identity, wording, @handles, reference tags like <Picture 1>, || separators, "
+            "dialogue in quotes) unchanged.\n"
+            f"Target model guidance: {style}\nMode: {mode}. Shot length: {seconds or '-'} seconds.\n"
+            "Return only the full revised English prompt, no quotes, no explanations.\n\n"
+            f"Current prompt:\n{prompt}\n\nRequested change (may be Thai):\n{instruction}")
+        return self._generate(instr, temperature=0.4).strip().strip('"')
 
     def split_script(self, script: str, *, style: str, mode: str, characters: list[str],
                      shots: int | None, durations: list[int], lock: dict | None = None) -> list[dict]:

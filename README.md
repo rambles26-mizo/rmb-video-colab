@@ -36,6 +36,18 @@
 | 6 | คู่มือหน้าเว็บ |
 | 7 | ปิดทุกอย่างและซิงก์ Drive |
 
+## v2.8: Pro Storyboard · Upscale Image · ลบไฟล์ 2 สเตป · Gemini สำรองรุ่น
+
+- **Gemini**: อ่าน `GEMINI_API_KEY` + `GEMINI_MODEL` (หรือ `RMB_GEMINI_MODEL`) ถ้ารุ่นที่ตั้งใช้ไม่ได้ (404 / ไม่รองรับ) ลองรุ่นสำรองอัตโนมัติ `gemini-3.8-flash` → `gemini-3.6-flash` → `gemini-2.5-flash` → `gemini-3.5-flash-lite` (ตั้งเองได้ที่ `gemini.fallback_models` ใน registry) timeout 60 วิ ไม่ค้าง
+  - ✨ แปลงไทย → Prompt: ไม่มีคีย์หรือ Gemini ล้ม → แปลด้วย `deep-translator` อัตโนมัติ (สำรองอีกชั้นด้วย Google Translate โดยตรง) และแจ้งสาเหตุบนหน้าจอเสมอ
+  - ไฟ Gemini: เทา = ไม่มีคีย์ (ไม่ใช่ error), ส้ม = กำลังตรวจ, เขียว = ใช้ได้ (บอกรุ่นที่ใช้จริง), แดง = คีย์ผิด / ไม่มีสิทธิ์ / ไม่มีรุ่นที่ใช้ได้
+- **คีย์ลัด Prompt**: 2 บรรทัด + `▾ ทั้งหมด / ▴ ย่อเก็บ`, เรียงตาม usageCount / lastUsed, `＋ พรีเซต` (มีตั้งแต่ v2.5) เพิ่ม Camera Shake / Handheld Shake
+- **จุดสีหัวการ์ด**: เขียว = ใช้งานอยู่ (กะพริบช้าระหว่างเรนเดอร์), ม่วง = พร้อมแต่ยังไม่ได้ใส่, ส้ม = ไฟล์ไม่ครบ/ตั้งค่าขาด (ชี้เมาส์ดูเหตุผล)
+- **ลบไฟล์ 2 สเตป**: ปุ่ม 🗑 บนไฟล์ในหน้าต่าง 📁 โฟลเดอร์ (`outputs/`) และ ✕ บนภาพใน `refmods/` → กล่องยืนยันแสดงชื่อไฟล์ + คำเตือน → `🔥 ยืนยันลบถาวร` (`POST /api/history/delete`, `POST /api/delete_refmod` จำกัด path ให้อยู่ในโฟลเดอร์นั้น) การ์ดประวัติยังมี 2 ตัวเลือกเดิม (ซ่อนจากหน้าเว็บ / ลบถาวร)
+- **Upscale Image**: แท็บ ✨ เครื่องมือเสริม → `🖼 Upscale Image` หรือปุ่ม ✨ บนการ์ดภาพ ใช้ `workflows/upscale_image.json` (4x-UltraSharp ×4 / SeedVR2 ×2) บันทึก `{ชื่อภาพ}_UP-…png` ใน `outputs/`
+- **Pro Storyboard**: สถานะช็อต Empty / Draft / Approved, Take หลายรอบ (‹ › สลับ), ✅ Approve, 🔄 New Take, 🪄 AI Fix Shot (Gemini แก้ Prompt ตามคำสั่งไทย/อังกฤษ แล้วเรนเดอร์ Take ใหม่), ⚡ Render Missing, ✨ Upscale Approved, Timeline แบ่งฉาก S01/S02 พร้อมสลับ 🔗 ต่อเฟรม / ✂ ตัดคัตใหม่, ▶ Play All, 🎬 รวมเป็น 1 MP4 (`POST /api/story/concat` → `outputs/story/`)
+- **RAM / VRAM** สดข้างยอด CU + 🧹 เคลียร์ VRAM (เรียก `/free` ของ ComfyUI)
+
 ## หน้าเว็บ v2.7: แท็บงาน · 6 โหมดเริ่มต้น · Pipeline · AutoFlow
 
 ธีม Dark Neon Punk เดิม ฟีเจอร์เดิมครบ จัดใหม่เป็นแท็บตามลำดับงาน
