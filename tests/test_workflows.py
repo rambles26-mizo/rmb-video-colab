@@ -220,8 +220,29 @@ def main():
     g2._client = _types.SimpleNamespace(models=_Models())
     assert g2._generate("x") == "fixed prompt" and g2.model == "gemini-3.6-flash" and g2.configured_model == "gemini-old-1"
     assert [c for c in calls if c[0] == "gen"] == [("gen", "gemini-old-1"), ("gen", "gemini-3.8-flash"), ("gen", "gemini-3.6-flash")]
+    # ไฟ Gemini เปลี่ยนตามผลเรียกจริงทันที (ไม่ต้องรอ health loop 10 นาที)
+    assert g2._health[1]["state"] == "ok" and "gemini-3.6-flash" in g2._health[1]["text"], g2._health
     h = g2.health(0)
     assert h["state"] == "ok" and "gemini-3.6-flash" in h["text"] and "gemini-old-1" in h["text"], h
+
+    class _Quota:
+        def get(self, model):
+            raise RuntimeError("429 RESOURCE_EXHAUSTED quota")
+
+        def generate_content(self, model, contents, config):
+            raise RuntimeError("429 RESOURCE_EXHAUSTED quota")
+    gq = gm.Gemini({"model": "gemini-2.5-flash"})
+    gq._client = _types.SimpleNamespace(models=_Quota())
+    try:
+        gq._generate("x")
+        raise AssertionError("ต้อง raise")
+    except RuntimeError:
+        pass
+    assert gq._health[1]["state"] == "warn" and "โควตา" in gq._health[1]["text"], gq._health   # โควตาเต็ม = ส้ม ไม่ใช่แดง
+    assert gq.health(0)["state"] == "warn"
+    _os.environ["GEMINI_MODEL"] = "gemini-2.5-flash"
+    assert gm.Gemini({}).model == "gemini-2.5-flash"   # อ่าน GEMINI_MODEL จาก env ได้
+    _os.environ.pop("GEMINI_MODEL")
 
     class _Bad:
         def get(self, model):

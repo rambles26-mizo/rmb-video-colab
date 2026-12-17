@@ -813,6 +813,47 @@ async def main():
                "ล้างไฟล์ชั่วคราวเก่า (ComfyUI/temp, .part) ไม่แตะไฟล์ใหม่")
             ok(not os.path.isdir(os.path.join(tempfile.gettempdir(), "rmb_concat"))
                or not os.listdir(os.path.join(tempfile.gettempdir(), "rmb_concat")), "ไม่มีไฟล์ต่อคลิปค้างใน /tmp หลังต่อ _FULL")
+            # ---------------- v2.9 · ⚡ Draft Mode: ล้าง VRAM หลังทุกช็อต (โหมดปกติไม่ล้างระหว่างช็อต)
+            f0 = fake.freed
+            dreq = {"preset": "h3_ref2va_official_turbo", "name": "draft", "width": 864, "height": 480, "seed": 5,
+                    "upscale": "off", "concat": False, "turbo": True, "free_vram_each_shot": True,
+                    "shots": [{"prompt": "a", "seconds": 3}, {"prompt": "b", "seconds": 3}]}
+            async with s.post(f"{base}/api/jobs", json=dreq) as r:
+                dj = await wait_job(s, base, (await r.json())["id"])
+            ok(dj["status"] == "done" and fake.freed - f0 == 2 and sum("ล้าง VRAM หลังจบช็อต" in x for x in dj["log"]) == 2,
+               f"Draft Mode ล้าง VRAM หลังจบทุกช็อต ({fake.freed - f0} ครั้ง)")
+            f0 = fake.freed
+            dreq.pop("free_vram_each_shot")
+            async with s.post(f"{base}/api/jobs", json=dreq) as r:
+                dj = await wait_job(s, base, (await r.json())["id"])
+            ok(dj["status"] == "done" and fake.freed == f0, "โหมดปกติไม่ล้าง VRAM ระหว่างช็อต (Manual เหมือนเดิม)")
+
+            # ---------------- v2.9 · Take ของ Storyboard บน Drive (รูปแบบ takes[] ของ AutoFlow)
+            async with s.get(f"{base}/api/story/takes?project=my story") as r:
+                ok((await r.json())["shots"] == [], "story takes: ยังไม่มีไฟล์ → รายการว่าง")
+            body = {"project": "my story", "shots": [
+                {"sid": "abc123", "prompt": "a cat", "approved": True, "selected_take_id": "abc123_a2", "takes": [
+                    {"take_id": "abc123_a1", "attempt": 1, "file_path": "x_s01.mp4", "seed": 1, "qc_status": "pending",
+                     "created_at": "2026-12-17T00:00:00Z"},
+                    {"take_id": "abc123_a2", "attempt": 2, "file_path": "x_s01b.mp4", "upscaled_path": "x_s01b_UP.mp4",
+                     "seed": 2, "qc_status": "pass", "created_at": "2026-12-17T00:01:00Z"},
+                    {"take_id": "bad", "attempt": 3, "file_path": "../../etc/passwd", "qc_status": "pass"}]},
+                {"sid": "", "takes": []}]}
+            async with s.post(f"{base}/api/story/takes", json=body) as r:
+                sr = await r.json()
+            ok(r.status == 200 and sr["shots"] == 1 and sr["takes"] == 2, f"story takes: บันทึก + ตัด path นอก outputs/ ทิ้ง ({sr})")
+            tf = os.path.join(work, "story_takes", "my_story.json")
+            ok(os.path.isfile(tf), "story takes: เขียนลง WORK_DIR/story_takes/{project}.json")
+            async with s.get(f"{base}/api/story/takes?project=my story") as r:
+                doc = await r.json()
+            sh = doc["shots"][0]
+            ok(sh["shot_id"] == "S01" and sh["selected_take_id"] == "abc123_a2" and sh["approved"]
+               and [t["take_id"] for t in sh["takes"]] == ["abc123_a1", "abc123_a2"]
+               and set(sh["takes"][1]) >= {"take_id", "attempt", "file_path", "seed", "qc_status", "created_at"},
+               "story takes: ฟิลด์ตรง takes[] ของ AutoFlow manifest + selected_take_id")
+            async with s.post(f"{base}/api/story/takes", json={"project": "x", "shots": "nope"}) as r:
+                ok(r.status == 400, "story takes: shots ผิดรูปแบบ → 400")
+
     finally:
         await srun.cleanup()
         await crun.cleanup()

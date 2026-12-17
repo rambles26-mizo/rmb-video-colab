@@ -2,7 +2,8 @@
    - สถานะช็อต Empty / Draft / Approved + Take หลายรอบ (สลับดูได้) + ✅ Approve + 🔄 New Take + 🪄 AI Fix Shot
    - ⚡ Render Missing (เฉพาะช็อตที่ยังไม่มีวิดีโอ) · ✨ Upscale Approved (เฉพาะช็อตที่ Approve แล้ว) → ประหยัด CU
    - แถบ Timeline แบ่งฉาก S01, S02 … สลับ 🔗 ต่อเฟรม / ✂ ตัดคัตใหม่ ระหว่างช็อต · ▶ Play All · 🎬 รวมเป็น 1 MP4
-   ข้อมูล Take เก็บในช็อตเอง (S.shots[i].takes) ไปกับค่าที่บันทึกในเบราว์เซอร์และ Preset ค่าที่ชอบ */
+   ข้อมูล Take เก็บในช็อตเอง (S.shots[i].takes) ไปกับค่าที่บันทึกในเบราว์เซอร์และ Preset ค่าที่ชอบ
+   v2.9: สำเนาบน Drive ที่ WORK_DIR/story_takes/{ชื่องาน}.json ในรูปแบบ takes[] ของ AutoFlow (ย้ายเครื่องแล้ว Take ไม่หาย) */
 "use strict";
 (() => {
   const LS = "rmbStoryTrack";
@@ -208,7 +209,53 @@
     });
   }
 
-  function render() { if (!$("#shots")) return; decorate(); timeline(); }
+  function render() { if (!$("#shots")) return; decorate(); timeline(); syncTakes(); }
+
+  // ------------------------------------------------------------------ v2.9 · บันทึก Take ลง Drive (WORK_DIR/story_takes/{project}.json)
+  // ใช้ชื่อฟิลด์เดียวกับ takes[] ของ AutoFlow manifest: take_id = {shot}_a{attempt}, file_path, qc_status (pass = Approved), selected_take_id
+  const project = () => S.jobName || "story";
+  function toDoc(s) {
+    const id = sid(s), sel = s.take ?? (s.takes?.length || 1) - 1;
+    return {
+      sid: id, prompt: s.prompt, approved: !!s.approved,
+      selected_take_id: s.takes?.length ? `${id}_a${sel + 1}` : null,
+      takes: (s.takes || []).map((t, k) => ({
+        take_id: `${id}_a${k + 1}`, attempt: k + 1, file_path: t.file, upscaled_path: t.up || null,
+        seed: Number.isInteger(t.seed) ? t.seed : null, qc_status: s.approved && k === sel ? "pass" : "pending",
+        created_at: new Date(t.at || Date.now()).toISOString(), job_id: t.job || null, prompt: t.prompt || "" })),
+    };
+  }
+  let syncT = 0, lastSync = "", restored = "", restoring = false;
+  function syncTakes() {
+    if (restored !== project()) {   // ยังไม่ได้ดึงของเดิมจาก Drive (หรือเปลี่ยนชื่องาน) ห้ามเขียนทับ: ดึงก่อน
+      if (!restoring) { restoring = true; restoreTakes().finally(() => { restoring = false; }); }
+      return;
+    }
+    clearTimeout(syncT);
+    syncT = setTimeout(async () => {
+      const body = { project: project(), shots: shots().map(toDoc) };
+      if (!body.shots.some((x) => x.takes.length)) return;
+      const key = JSON.stringify(body);
+      if (key === lastSync) return;
+      try { await api("api/story/takes", body); lastSync = key; } catch (_) { /* Drive ช้า: รอบหน้าลองใหม่ */ }
+    }, 1500);
+  }
+  async function restoreTakes() {
+    const name = project();
+    let doc;
+    try { doc = await api(`api/story/takes?project=${encodeURIComponent(name)}`); } catch (_) { restored = name; return; }
+    let n = 0;
+    (doc.shots || []).forEach((d) => {
+      const s = shots().find((x) => x.sid === d.sid);
+      if (!s || (s.takes?.length || 0) >= d.takes.length) return;
+      s.takes = d.takes.map((t) => ({ file: t.file_path, up: t.upscaled_path || "", job: t.job_id, seed: t.seed,
+        at: Date.parse(t.created_at) || Date.now(), prompt: t.prompt }));
+      const k = d.takes.findIndex((t) => t.take_id === d.selected_take_id);
+      s.take = k >= 0 ? k : s.takes.length - 1; s.approved = !!d.approved; n++;
+    });
+    restored = name;
+    if (n) { RMB.save(); toast(`☁ ดึง Take ของ ${n} ช็อตจาก Drive (story_takes/${doc.project}.json)`, 4500); render(); } else syncTakes();
+  }
 
   // ⚡ Render Missing: รวมช็อตว่างที่ "ต่อเฟรม" กันเป็นงานเดียว (เชื่อมกันได้จริง) ช็อตอื่นแยกงาน
   $("#spMissing").onclick = async () => {
@@ -286,6 +333,6 @@
   RMB.onShots = () => { prevShots?.(); render(); };
   const prevView = RMB.onView;
   RMB.onView = (v) => { prevView?.(v); if (v === "story") { upOpts(); render(); poll(); } };
-  RMB.storyPro = { render, scenes, status };
+  RMB.storyPro = { render, scenes, status, cur, toDoc };
   upOpts(); render(); poll();
 })();

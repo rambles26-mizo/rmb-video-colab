@@ -259,3 +259,84 @@ class StudioLog:
             out = [l for l in self.lines if l[0] > seq and (level == "all" or l[1] == level or
                                                              (level == "warn" and l[1] == "error"))]
         return out[-limit:]
+
+
+# ======================================================================= story takes
+_TAKE_STATUS = ("pending", "pass", "fail", "reject")
+
+
+def _clean_rel(rel) -> str:
+    """path ใต้ outputs/ แบบสัมพัทธ์เท่านั้น (ห้าม ../ หรือ path เต็ม)"""
+    rel = str(rel or "").replace("\\", "/").strip()
+    if not rel or rel.startswith("/") or re.match(r"^[A-Za-z]:", rel) or ".." in rel.split("/"):
+        return ""
+    return rel[:400]
+
+
+class StoryTakes:
+    """Take ของ Pro Storyboard → WORK_DIR/story_takes/{project}.json บน Drive (ไม่หายเมื่อเปลี่ยนเครื่อง/ล้างเบราว์เซอร์)
+
+    ใช้ชื่อฟิลด์ชุดเดียวกับ takes[] ของ AutoFlow manifest ($defs.take): take_id = {shot_id}_a{attempt},
+    attempt, file_path (ใต้ outputs/), seed, qc_status (pending / pass = Approved / reject), created_at
+    และ selected_take_id ต่อช็อต เพื่อให้ต่อเข้ากับ AutoFlow ได้โดยไม่ต้องแปลงชื่อ"""
+    MAX_SHOTS = 200
+    MAX_TAKES = 50
+
+    def __init__(self, work_dir: str):
+        self.dir = os.path.join(work_dir, "story_takes")
+        self.lock = threading.Lock()
+
+    @staticmethod
+    def project_key(name) -> str:
+        return re.sub(r"[^\w\-]+", "_", str(name or "")).strip("_")[:80] or "story"
+
+    def path(self, project) -> str:
+        return os.path.join(self.dir, self.project_key(project) + ".json")
+
+    def get(self, project) -> dict:
+        doc = _read(self.path(project), {})
+        return doc if doc.get("shots") is not None else {"project": self.project_key(project), "shots": []}
+
+    @classmethod
+    def clean(cls, project, shots) -> dict:
+        out = []
+        for i, s in enumerate((shots or [])[:cls.MAX_SHOTS]):
+            if not isinstance(s, dict):
+                continue
+            sid = re.sub(r"[^\w\-]+", "", str(s.get("sid") or ""))[:40]
+            if not sid:
+                continue
+            takes = []
+            for t in (s.get("takes") or [])[-cls.MAX_TAKES:]:
+                if not isinstance(t, dict):
+                    continue
+                fp = _clean_rel(t.get("file_path"))
+                if not fp:
+                    continue
+                try:
+                    attempt = max(1, int(t.get("attempt") or len(takes) + 1))
+                except (TypeError, ValueError):
+                    attempt = len(takes) + 1
+                takes.append({
+                    "take_id": str(t.get("take_id") or f"{sid}_a{attempt}")[:60], "attempt": attempt, "file_path": fp,
+                    "upscaled_path": _clean_rel(t.get("upscaled_path")) or None,
+                    "seed": t.get("seed") if isinstance(t.get("seed"), int) else None,
+                    "qc_status": t.get("qc_status") if t.get("qc_status") in _TAKE_STATUS else "pending",
+                    "created_at": str(t.get("created_at") or datetime.now().isoformat(timespec="seconds"))[:40],
+                    "job_id": str(t.get("job_id") or "")[:20] or None,
+                    "prompt": str(t.get("prompt") or "")[:4000],
+                })
+            ids = {t["take_id"] for t in takes}
+            sel = s.get("selected_take_id")
+            out.append({"shot_id": f"S{i + 1:02d}", "sid": sid, "prompt": str(s.get("prompt") or "")[:4000],
+                        "approved": bool(s.get("approved")), "takes": takes,
+                        "selected_take_id": sel if sel in ids else (takes[-1]["take_id"] if takes else None)})
+        return {"project": cls.project_key(project), "updated_at": datetime.now().isoformat(timespec="seconds"),
+                "shots": out}
+
+    def put(self, project, shots) -> dict:
+        doc = self.clean(project, shots)
+        with self.lock:
+            os.makedirs(self.dir, exist_ok=True)
+            _write(self.path(project), doc)
+        return doc
