@@ -29,7 +29,7 @@
  * schema: docs/autoflow/schemas/*.schema.json (rmb-autoflow/*@1)
  */
 
-var VERSION = '1.3.1';
+var VERSION = '1.4.0';
 var TZ = 'Asia/Bangkok';
 var LOCK_WAIT_MS = 30000;
 var MAX_APPLIED_KEYS = 500;
@@ -41,6 +41,10 @@ var MAX_ATTEMPTS_DEFAULT = 3;
 var ATTEMPT_CEILING = 30;      // draft.attempt ไม่รีเซ็ต (ชื่อไฟล์เทค Sxx_aN ไม่ชนกัน) เพดานรวมตาม schema
 var MAX_TAKES = 30;
 var TAKE_QC = ['pending', 'pass', 'fail', 'rejected'];
+// v1.4.0 ลำดับคิวข้ามโปรเจกต์ (claim): priority หลังบวก aging → ชนิดงาน (upscale มาก่อน) → created_at เก่าก่อน
+var KIND_ORDER = { upscale: 0, render_drafts: 1, gen_references: 2 };
+var AGING_MINUTES_DEFAULT = 30;   // รอครบทุก 30 นาที priority ดีขึ้น 1 ขั้น (ตั้งใน active_queue.settings.aging_minutes, 0 = ปิด)
+var AGING_MAX_BOOST_DEFAULT = 2;  // ดีขึ้นได้สูงสุด 2 ขั้น (settings.aging_max_boost) และไม่ต่ำกว่า priority 1
 
 var SHOT_STATUSES = ['pending_draft', 'rendering_draft', 'review', 'pending_upscale', 'upscaling', 'done', 'failed'];
 
@@ -140,6 +144,7 @@ var ACTIONS = {
   health: function () { return { data: { service: 'rmb-autoflow-broker', version: VERSION, time: now_() } }; },
   get_manifest: actGetManifest_,
   get_queue: actGetQueue_,
+  queue_order: actQueueOrder_,
   create_project: actCreateProject_,
   init_shots: actInitShots_,
   approve_storyboard: actApproveStoryboard_,
@@ -180,6 +185,16 @@ function actGetManifest_(actor, a) {
 function actGetQueue_(actor) {
   var q = loadQueue_();
   return { data: q.data, rev: q.data.rev };
+}
+
+/** v1.4.0 อ่านอย่างเดียว: ลำดับงานที่รอ (queued) ตามที่ claim จะเลือก ใช้ดูว่าทำไมงานไหนได้ก่อน */
+function actQueueOrder_(actor) {
+  var q = loadQueue_().data;
+  var rows = queueOrder_(q.jobs.filter(function (x) { return x.status === 'queued'; }), q.settings, Date.now());
+  return { data: rows.map(function (r, i) {
+    return { rank: i + 1, job_id: r.job.job_id, project_id: r.job.project_id, kind: r.job.kind, priority: r.job.priority,
+      effective_priority: r.effective_priority, boost: r.boost, waited_min: r.waited_min };
+  }), rev: q.rev };
 }
 
 // ======================================================================= actions: project
@@ -613,7 +628,7 @@ function actEnqueue_(actor, a, key) {
   });
 }
 
-/** Colab ขอรับงาน: args { worker_id, accepts: [...] } ได้งาน priority สูงสุดที่รับได้ (หรือ null) */
+/** Colab ขอรับงาน: args { worker_id, accepts: [...] } ได้งานตัวแรกตาม queueOrder_ ที่รับได้ (หรือ null) */
 function actClaim_(actor, a) {
   need_(actor, ['colab_video', 'colab_image']);
   return mutateQueue_(actor, function (q) {
@@ -624,16 +639,53 @@ function actClaim_(actor, a) {
     if (q.paused || w.status === 'manual' || w.status === 'stopping') return { job: null, paused: q.paused };
     var accepts = a.accepts || w.accepts;
     var cands = q.jobs.filter(function (x) { return x.status === 'queued' && accepts.indexOf(x.kind) >= 0; });
-    cands.sort(function (x, y) { return x.priority - y.priority || (x.created_at < y.created_at ? -1 : 1); });
-    var j = cands[0];
+    var order = queueOrder_(cands, q.settings, Date.now());
+    var j = order.length ? order[0].job : null;
     if (!j) return { job: null };
+    var o = order[0];
     var t = now_();
     j.status = 'running';
     j.attempts += 1;
     j.lease = { worker_id: a.worker_id, leased_at: t, heartbeat_at: t, expires_at: addSec_(q.settings.lease_seconds), confirmed: true };
     w.status = 'busy'; w.current_job_id = j.job_id; w.idle_since = null; w.heartbeat_at = t;
-    return { job: j, resumed: false };
+    // order: เหตุผลที่ได้งานนี้ (ไคลเอนต์เก่าไม่อ่าน field นี้ จึงเข้ากันได้กับ v1.3.x)
+    return { job: j, resumed: false, order: { effective_priority: o.effective_priority, boost: o.boost, waited_min: o.waited_min,
+      queued: order.length, upscale_first: o.upscale_first } };
   });
+}
+
+/**
+ * เรียงงานที่รอ (v1.4.0) คืน [{ job, effective_priority, boost, waited_min, upscale_first }] ตัวแรก = งานที่ควรได้ก่อน
+ * - aging: รอครบทุก aging_minutes นาที (นับจาก created_at) priority ดีขึ้น 1 ขั้น สูงสุด aging_max_boost ขั้น ไม่ต่ำกว่า 1
+ *   กันงานโปรเจกต์ที่ priority ต่ำกว่ารอนานไม่รู้จบเมื่อมีงานใหม่เข้ามาเรื่อย ๆ
+ * - priority (หลัง aging) เท่ากัน: upscale ก่อน render_drafts ก่อน gen_references (ปิดงานที่ผู้ใช้อนุมัติแล้วให้จบก่อนเริ่มตัวร่างใหม่)
+ * - เท่ากันอีก: created_at เก่าก่อน แล้ว job_id (ผลคงที่ทุกครั้ง)
+ */
+function queueOrder_(jobs, settings, nowMs) {
+  settings = settings || {};
+  var step = typeof settings.aging_minutes === 'number' ? settings.aging_minutes : AGING_MINUTES_DEFAULT;
+  var cap = typeof settings.aging_max_boost === 'number' ? settings.aging_max_boost : AGING_MAX_BOOST_DEFAULT;
+  var rank = function (k) { return KIND_ORDER.hasOwnProperty(k) ? KIND_ORDER[k] : 9; };
+  var rows = (jobs || []).map(function (j) {
+    var base = Number(j.priority) || 5;
+    var at = Date.parse(j.created_at);
+    var waited = isNaN(at) ? 0 : Math.max(0, (nowMs - at) / 60000);
+    var boost = step > 0 && cap > 0 ? Math.min(cap, Math.floor(waited / step), Math.max(0, base - 1)) : 0;
+    return { job: j, effective_priority: base - boost, boost: boost, waited_min: Math.floor(waited), upscale_first: false };
+  });
+  rows.sort(function (x, y) {
+    return x.effective_priority - y.effective_priority || rank(x.job.kind) - rank(y.job.kind) ||
+      (x.job.created_at < y.job.created_at ? -1 : x.job.created_at > y.job.created_at ? 1 : 0) ||
+      (x.job.job_id < y.job.job_id ? -1 : x.job.job_id > y.job.job_id ? 1 : 0);
+  });
+  if (rows.length) {
+    var top = rows[0];
+    // ได้งานนี้เพราะกติกา upscale มาก่อน: มีงานชนิดอื่น priority เท่ากันที่เข้าคิวก่อน
+    top.upscale_first = top.job.kind === 'upscale' && rows.some(function (r) {
+      return r !== top && r.job.kind !== 'upscale' && r.effective_priority === top.effective_priority && r.job.created_at < top.job.created_at;
+    });
+  }
+  return rows;
 }
 
 /** args { worker_id, job_id, result?, error? } */

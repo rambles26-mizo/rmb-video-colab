@@ -39,13 +39,14 @@ from elevenlabs import ElevenLabs, ElevenLabsError  # noqa: E402
 import naming  # noqa: E402
 import workflow_builder as wb  # noqa: E402
 import userdata  # noqa: E402
+import music_bridge  # noqa: E402
 from cpp3d import Cpp3D, LICENSE_NOTE as CPP3D_LICENSE  # noqa: E402
 
 STATIC = os.path.join(HERE, "static")
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".webp")
 VIDEO_EXT = (".mp4", ".mov", ".webm", ".mkv")
 AUDIO_EXT = (".wav", ".mp3", ".flac", ".m4a", ".ogg", ".aac")
-UI_VERSION = "2.9.1"
+UI_VERSION = "2.9.2"
 DEFAULT_WORK_DIR = "/content/drive/MyDrive/ComfyUI/RMB_Video_Source"
 
 
@@ -195,7 +196,10 @@ class Ctx:
         return sorted(out)
 
     def ref_media(self) -> dict:
-        return {"images": self.refmods(IMAGE_EXT), "videos": self.refmods(VIDEO_EXT), "audios": self.refmods(AUDIO_EXT)}
+        audios = self.refmods(AUDIO_EXT)
+        # music: เพลงจาก rmb-music-colab ใน refmods/from_music/ (+ title/bpm จาก .json คู่กัน) ให้เมนู @ / ช่องเสียงแสดงก่อน
+        return {"images": self.refmods(IMAGE_EXT), "videos": self.refmods(VIDEO_EXT), "audios": audios,
+                "music": music_bridge.music_list(self.input_dir, audios)}
 
     # ------------------------------------------------------------ Preset ค่าที่ชอบ (เก็บบน Drive)
     @property
@@ -1747,6 +1751,29 @@ async def comfy_proxy(request):
 
 
 # ======================================================================= app
+async def _music_migrate(ctx: Ctx) -> dict:
+    """🎵 ย้ายเพลงเดิม (WORK_DIR/audio/ ของ music-colab รุ่นก่อน) เข้า refmods/from_music/ แบบคัดลอก ไม่ลบต้นฉบับ"""
+    try:
+        r = await asyncio.to_thread(music_bridge.migrate_legacy_audio, ctx.work_dir, ctx.input_dir)
+    except Exception as e:  # noqa: BLE001 ห้ามทำให้ Studio เริ่มไม่ได้
+        ctx.slog.add(f"🎵 ย้ายเพลงจาก audio/ ไม่สำเร็จ: {e}", "warn")
+        return {"error": str(e)}
+    if r["copied"]:
+        ctx.slog.add(f"🎵 คัดลอกเพลงเดิม {len(r['copied'])} ไฟล์จาก audio/ → refmods/{music_bridge.MUSIC_SUBDIR}/ "
+                     f"(ไฟล์ต้นฉบับยังอยู่)" + (f" · ชื่อชนจึงเติม _from_audio: {', '.join(r['renamed'])}" if r["renamed"] else ""))
+    for err in r["errors"][:5]:
+        ctx.slog.add(f"🎵 คัดลอกเพลงไม่สำเร็จ {err}", "warn")
+    return r
+
+
+@routes.post("/api/music/migrate")
+async def api_music_migrate(request):
+    """สั่งคัดลอกเพลงจาก WORK_DIR/audio/ → refmods/from_music/ อีกครั้ง (ไม่ลบต้นฉบับ ไฟล์ที่เคยคัดลอกแล้วข้าม)"""
+    ctx = request.app["ctx"]
+    r = await _music_migrate(ctx)
+    return J({**r, "media": await asyncio.to_thread(ctx.ref_media)}, 500 if r.get("error") else 200)
+
+
 async def on_startup(app):
     ctx: Ctx = app["ctx"]
     ctx.monitor.start()
@@ -1767,6 +1794,8 @@ async def on_startup(app):
         ctx.af_worker.start()
     app["proxy_session"] = ClientSession(timeout=ClientTimeout(total=None, sock_connect=10), auto_decompress=False)
     ctx.slog.add(f"RMB Video Studio v{UI_VERSION} เริ่มทำงาน · ComfyUI {ctx.args.comfy_url}")
+    if os.environ.get("RMB_MUSIC_MIGRATE", "1") != "0":   # คัดลอกเพลงเดิมจาก audio/ → refmods/from_music/ (ไม่ลบต้นฉบับ)
+        app["music_migrate"] = asyncio.create_task(_music_migrate(ctx))
 
 
 def janitor_once(ctx, max_age_s: float = 6 * 3600) -> dict:

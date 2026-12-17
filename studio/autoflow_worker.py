@@ -38,7 +38,19 @@ import naming
 import workflow_builder as wb
 from autoflow_broker import BrokerClient, BrokerError, copy_atomic, ikey, now_iso, sha256_file, write_atomic
 
-VERSION = "1.1.0"
+VERSION = "1.1.1"
+
+
+def order_note(order) -> str:
+    """เหตุผลลำดับคิวจาก Broker v1.4.0 (claim ตอบ order) สำหรับ log · Broker เก่าไม่ส่ง → ข้อความว่าง"""
+    if not isinstance(order, dict):
+        return ""
+    parts = []
+    if order.get("upscale_first"):
+        parts.append("upscale มาก่อนเมื่อ priority เท่ากัน")
+    if order.get("boost"):
+        parts.append(f"รอมา {order.get('waited_min', 0)} นาที priority ดีขึ้น {order['boost']} ขั้น → {order.get('effective_priority')}")
+    return f" · ลำดับคิว: {', '.join(parts)}" if parts else ""
 HEARTBEAT_S = 60
 POLL_S = 20
 CRF_INTERMEDIATE = 12
@@ -267,7 +279,8 @@ class AutoflowWorker:
         self.state = "busy"
         self.stats["jobs"] += 1
         self._log(f"รับงาน {job['job_id']} ({job['kind']}) {job['project_id']} ช็อต {', '.join(job['targets']['shot_ids'])}"
-                  + (" (ทำต่อจากเดิม)" if (r.get("data") or {}).get("resumed") else ""))
+                  + (" (ทำต่อจากเดิม)" if (r.get("data") or {}).get("resumed") else "")
+                  + order_note((r.get("data") or {}).get("order")))
         await self.process_job(job)
         self.idle_since = time.time()
         return "job"

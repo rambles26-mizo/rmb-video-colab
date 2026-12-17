@@ -39,6 +39,13 @@
 | 6 | คู่มือหน้าเว็บ |
 | 7 | ปิดทุกอย่างและซิงก์ Drive |
 
+## v2.9.2: เพลงจาก `refmods/from_music/` · เมนู @ สด · ชื่อซ้ำไม่ชน
+- **เพลงจาก rmb-music-colab** อยู่ที่ `RMB_Video_Source/refmods/from_music/` (มาตรฐานเดียวกับภาพ `refmods/from_image/`) Studio สแกนเห็นเอง และ `LoadAudio` อ่านได้ (อยู่ใน input ของ ComfyUI) · สัญญา path/ชื่อไฟล์ที่ music-colab ต้องทำตาม: [`docs/MUSIC_HANDOFF.md`](docs/MUSIC_HANDOFF.md)
+- **ย้ายเพลงเดิมอัตโนมัติ (ไม่ลบต้นฉบับ)**: ตอนเปิด Studio คัดลอกไฟล์เสียง + `.json` จาก `RMB_Video_Source/audio/` → `refmods/from_music/` ครั้งเดียวต่อไฟล์ (จำใน `.migrated_from_audio.json`) ชื่อชนแต่เนื้อหาต่าง → เติม `_from_audio` ไม่เขียนทับ · ปิดด้วย `RMB_MUSIC_MIGRATE=0` · สั่งซ้ำ `POST /api/music/migrate`
+- **พิมพ์ `@`**: ส่วน 🎵 เสียง / เพลง (เพลงจาก `from_music/` ขึ้นก่อน แสดง `title` จาก `.json`) เลือกแล้วใส่ช่องเสียงอ้างอิง + แทรก `<Audio N>` เป็นชิป 🎵 · แสดงเฉพาะโมเดลที่รับเสียงอ้างอิง
+- **รายการไฟล์สด**: เปิดเมนู `@` หรือกลับมาที่แท็บ → ดึงรายการ `refmods/` ใหม่ (เว้น 8 วิ) ภาพที่เพิ่งส่งเข้า `from_image/` ขึ้นโดยไม่ต้องรีเฟรชหน้า
+- **ชื่อซ้ำต่างโฟลเดอร์**: `from_image/alice.png` กับ `chars/alice.png` ได้ `@from_image_alice` / `@chars_alice` (ชื่อไม่ซ้ำยังเป็น `@alice` เหมือนเดิม) · `@alice` ที่กำกวมขึ้นชิป ⚠ ให้เลือกจากเมนู
+
 ## v2.9: Draft / Final Mode · @ Autocomplete · Take บน Drive
 - **แถบโหมดด้านบน Storyboard**: ⚙ ตามค่าที่ตั้ง (ค่าเริ่มต้น) / ⚡ Draft Mode (864×480 + Turbo + ไม่อัพสเกล + ล้าง VRAM หลังทุกช็อต) / 💎 Final Upscale (อัพสเกลเฉพาะช็อตที่ ✅ Approve ด้วย ✨ Upscale Approved)
 - **พิมพ์ `@` ในช่อง Prompt** เพื่อเลือกภาพจาก `refmods/` (มีรูปย่อ) แทรกเป็นชิปกลางประโยคได้หลายตัว ภาพถูกใส่ในช่อง Picture ให้เอง และแปลงเป็น `<Picture N>` ตอนส่งเข้า ComfyUI
@@ -424,4 +431,5 @@ python tests/test_naming.py                                      # ชื่อ�
 python tests/test_cu_ledger.py                                   # บัญชี CU กลาง (หักยอด, ล็อก, หลายโปรเจกต์)
 python tests/test_autoflow_worker.py                             # AutoFlow worker กับ Broker + ComfyUI จำลอง
 python tests/test_autoflow.py                                    # ไฟ AutoFlow (Broker จำลอง: ok / 302 / error / timeout)
+python tests/test_music_bridge.py                                # ย้ายเพลง audio/ → refmods/from_music/ (ไม่ลบต้นฉบับ)
 ```

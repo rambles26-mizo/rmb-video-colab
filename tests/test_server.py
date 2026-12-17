@@ -215,6 +215,12 @@ async def main():
                                  host="127.0.0.1", port=sport)
     for d in ("models", "refmods", "workflows"):
         os.makedirs(os.path.join(work, d), exist_ok=True)
+    # เพลงเดิมที่ rmb-music-colab รุ่นก่อนส่งไว้ใน WORK_DIR/audio/ (Studio ต้องคัดลอกเข้า refmods/from_music/ ตอนเริ่ม)
+    os.makedirs(os.path.join(work, "audio"), exist_ok=True)
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=220:duration=1",
+                    os.path.join(work, "audio", "20261215-100000_rain_1234.wav")], check=True)
+    with open(os.path.join(work, "audio", "20261215-100000_rain_1234.json"), "w", encoding="utf-8") as fh:
+        json.dump({"title": "Rainy Bangkok", "bpm": 92}, fh)
     open(args.comfy_log, "w").write("[INFO] boot\nWarning: something odd\nTraceback (most recent call last):\nRuntimeError: boom\n")
     srun = web.AppRunner(server.make_app(args))
     await srun.setup()
@@ -319,8 +325,18 @@ async def main():
             ok(probe.stdout.strip() == "24/1", "วิดีโออ้างอิงถูกแปลงเป็น 24 fps")
             async with s.get(f"{base}/api/refs") as r:
                 media = await r.json()
-            ok(media["videos"] == [names["video"]] and media["audios"] == [names["audio"]] and media["images"] == ["hero.png"],
-               "/api/refs แยกภาพ / วิดีโอ / เสียง")
+            ok(media["videos"] == [names["video"]] and [a for a in media["audios"] if not a.startswith("from_music/")] == [names["audio"]]
+               and media["images"] == ["hero.png"], "/api/refs แยกภาพ / วิดีโอ / เสียง")
+            song = "from_music/20261215-100000_rain_1234.wav"
+            ok(song in media["audios"] and media["music"] == [{"file": song, "title": "Rainy Bangkok", "bpm": 92}],
+               "🎵 เริ่ม Studio แล้วคัดลอกเพลงเดิมจาก audio/ เข้า refmods/from_music/ (มี title/bpm จาก .json)")
+            ok(os.path.isfile(os.path.join(work, "audio", "20261215-100000_rain_1234.wav"))
+               and os.path.isfile(os.path.join(work, "refmods", "from_music", "20261215-100000_rain_1234.json")),
+               "🎵 ไฟล์ต้นฉบับใน audio/ ยังอยู่ (คัดลอก ไม่ย้าย) และ .json คู่กันตามมาด้วย")
+            async with s.post(f"{base}/api/music/migrate") as r:
+                mg = await r.json()
+            ok(r.status == 200 and mg["copied"] == [] and mg["skipped"] == 1 and song in mg["media"]["audios"],
+               "🎵 POST /api/music/migrate รอบสอง: ไม่คัดลอกซ้ำ")
             async with s.post(f"{base}/api/favorites", json={"name": "งานลูกค้า A", "settings": {"mode": "ref2va", "seed": 5}}) as r:
                 ok((await r.json())["names"] == ["งานลูกค้า A"], "เซฟ Favorite preset")
             async with s.get(f"{base}/api/favorites") as r:

@@ -42,7 +42,7 @@ for k in ("RMB_BROKER_URL", "RMB_BROKER_TOKEN", "RMB_BROKER_SECRET", "RMB_AUTOFL
 import autoflow_prompt as ap  # noqa: E402
 import server  # noqa: E402
 from autoflow_broker import BrokerClient, BrokerError, copy_atomic, ikey  # noqa: E402
-from autoflow_worker import AutoflowWorker  # noqa: E402
+from autoflow_worker import AutoflowWorker, order_note  # noqa: E402
 from test_server import PNG, FakeComfy, free_port  # noqa: E402
 
 CHECKS = 0
@@ -182,6 +182,16 @@ def test_bridge_helpers(tmp):
                               {"picture_1": None, "picture_3": "loc_x"}, bridge=True)
     ok(p.startswith("<Picture 1> walks") and "<Picture 2>" in p and ids == ["loc_x", "__bridge__"],
        "เฟรมเชื่อมต่อเข้า ref_images เมื่อ prompt อ้างถึง (เรียงช่อง <Picture n> ใหม่ให้ต่อกัน)")
+
+
+def test_order_note():
+    """Broker v1.4.0 ตอบ claim พร้อม order (เหตุผลลำดับคิว) worker ใส่ใน log · Broker เก่าไม่ส่ง → ไม่มีข้อความเพิ่ม"""
+    ok(order_note(None) == "" and order_note({"boost": 0, "upscale_first": False}) == "",
+       "order_note: Broker เก่า/ลำดับปกติ ไม่เพิ่มข้อความใน log")
+    t = order_note({"upscale_first": True, "boost": 0, "effective_priority": 4})
+    ok("upscale มาก่อน" in t and "ดีขึ้น" not in t, "order_note: บอกว่าได้งานเพราะ upscale มาก่อนเมื่อ priority เท่ากัน")
+    t = order_note({"upscale_first": False, "boost": 2, "waited_min": 65, "effective_priority": 3})
+    ok("65 นาที" in t and "2 ขั้น" in t and "→ 3" in t, "order_note: บอก aging (รอกี่นาที ดีขึ้นกี่ขั้น)")
 
 
 def test_builder_helpers():
@@ -862,6 +872,7 @@ async def main():
     try:
         test_broker_client(tmp)
         test_bridge_helpers(tmp)
+        test_order_note()
         test_builder_helpers()
         await test_worker(tmp)
     finally:
