@@ -261,6 +261,8 @@ async def main():
                                        'id="queueBtn"', 'id="spMissing"', 'id="spMerge"', 'id="sbRenderHome"', 'id="sbChipsHome"'))
                and html.count('data-k="') >= 6,
                "index.html: แท็บย่อย Drama (บท / ตัวละคร / ฉาก / Storyboard & VDO / Timeline / ทั้งหมด) และ id การ์ดเดิมครบ")
+            ok(all(k in html for k in ("static/charsheet.js", 'id="chsModal"', 'id="chsViews"', 'id="chsGen"', 'id="chsDesc"')),
+               "index.html: Character Sheet (โปรไฟล์ + 4 มุม)")
             ok(all(k in html for k in ("static/shoteditor.js", 'id="seViewSeg"', 'id="camModal"', 'id="camQ"', 'id="camList"',
                                        'id="tplShot"', 'class="x one"', 'class="prompt"', 'class="ff"')),
                "index.html: Shot Editor (มุมมอง + 🎥 Camera Templates) และแม่แบบการ์ดช็อตเดิมครบ")
@@ -413,6 +415,38 @@ async def main():
             ok(ch[0]["name"] == "Tine" and os.path.exists(os.path.join(work, "studio_characters.json")), "บันทึกโปรไฟล์ตัวละครบน Drive")
             async with s.post(f"{base}/api/characters", json={"name": "X", "image": "nope.png"}) as r:
                 ok(r.status == 400, "ตัวละครต้องใช้ภาพที่มีอยู่ใน refmods/")
+            # ---------------- v2.14 Character Sheet (views ไม่บังคับ + หาภาพมุมจากชื่อไฟล์)
+            os.makedirs(os.path.join(work, "refmods", "from_image"), exist_ok=True)
+            for v in ("front", "back"):
+                shutil.copy(os.path.join(work, "refmods", "hero.png"), os.path.join(work, "refmods", "from_image", f"tine_{v}.png"))
+            shutil.copy(os.path.join(work, "refmods", "hero.png"), os.path.join(work, "refmods", "Tine-side.png"))
+            async with s.get(f"{base}/api/characters") as r:
+                ch = await r.json()
+            t = ch[0]
+            ok(t["sheet"]["front"] == "from_image/tine_front.png" and t["sheet"]["back"] == "from_image/tine_back.png"
+               and t["sheet"]["side"] == "Tine-side.png" and t["sheet"]["face"] == "" and "views" not in t,
+               "Character Sheet: หาภาพ front/back จาก refmods/from_image/ และ side จากชื่อไฟล์ (ไฟล์โปรไฟล์เดิมไม่มี views)")
+            async with s.post(f"{base}/api/characters/Tine/views", json={"view": "face", "image": "hero.png"}) as r:
+                ch = await r.json()
+            ok(ch[0]["views"] == {"face": "hero.png"} and ch[0]["sheet"]["face"] == "hero.png", "Character Sheet: ตั้งภาพมุม face เอง")
+            async with s.post(f"{base}/api/characters/Tine/views", json={"view": "front", "image": "Tine-side.png"}) as r:
+                ch = await r.json()
+            ok(ch[0]["sheet"]["front"] == "Tine-side.png", "Character Sheet: ค่าที่เลือกเองชนะค่าจากชื่อไฟล์")
+            async with s.post(f"{base}/api/characters", json={"name": "Tine", "image": "hero.png", "desc": "updated"}) as r:
+                ch = await r.json()
+            ok(ch[0]["desc"] == "updated" and ch[0]["views"].get("face") == "hero.png", "บันทึกจากฟอร์มเดิม (ไม่ส่ง views) ไม่ลบภาพมุมที่ตั้งไว้")
+            async with s.post(f"{base}/api/characters/Tine/views", json={"view": "front", "image": ""}) as r:
+                ch = await r.json()
+            ok(ch[0]["sheet"]["front"] == "from_image/tine_front.png", "ล้างมุม front → กลับไปใช้ภาพจากชื่อไฟล์")
+            async with s.post(f"{base}/api/characters/Tine/views", json={"view": "top", "image": "hero.png"}) as r:
+                ok(r.status == 400, "Character Sheet: มุมที่ไม่รู้จัก → 400")
+            async with s.post(f"{base}/api/characters/Tine/views", json={"view": "back", "image": "../../etc/passwd"}) as r:
+                ok(r.status == 400, "Character Sheet: กัน path นอก refmods/")
+            async with s.post(f"{base}/api/characters/Nobody/views", json={"view": "back", "image": "hero.png"}) as r:
+                ok(r.status == 404, "Character Sheet: ไม่พบตัวละคร → 404")
+            with open(os.path.join(work, "studio_characters.json"), encoding="utf-8") as fh:
+                disk = json.load(fh)
+            ok("sheet" not in disk[0] and "views_auto" not in disk[0], "ไฟล์บน Drive เก็บเฉพาะ views ที่เลือกเอง (ไม่เก็บค่าที่คำนวณ)")
             async with s.delete(f"{base}/api/characters/Tine") as r:
                 ok(await r.json() == [], "ลบโปรไฟล์ตัวละคร")
             async with s.post(f"{base}/api/ai/describe-character", json={"image": "hero.png"}) as r:

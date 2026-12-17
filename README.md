@@ -39,6 +39,12 @@
 | 6 | คู่มือหน้าเว็บ |
 | 7 | ปิดทุกอย่างและซิงก์ Drive |
 
+## v2.14: Character Sheet
+- แท็บ 👤 ตัวละคร → ปุ่ม **📋 Sheet**: ภาพโปรไฟล์ + **Front / Back / Side / Face** + Sheet (แผ่นรวม) ต่อตัวละคร
+- ภาพมุมหาให้อัตโนมัติจากชื่อไฟล์ใน `refmods/` เช่น `from_image/alice_front.png`, `alice_back.png` (ให้ rmb-image-colab ส่งชื่อแบบนี้เข้า `refmods/from_image/`) · เลือกเอง / ⬆ อัปโหลด / ＋ ใส่ในช็อต ต่อมุม
+- 🎨 เจน 4 มุม (ทางเลือก): เปิดหน้าสร้างงานด้วย preset `h3_image_turnaround` และภาพโปรไฟล์ใน `<Picture 1>`
+- โปรไฟล์เก่าใช้ได้เหมือนเดิม (`views` เป็นฟิลด์ไม่บังคับ)
+
 ## v2.13: Shot Editor
 - การ์ดช็อตในแท็บ 🎞 Storyboard & VDO มี **Preview วิดีโอด้านขวา** + ปุ่มเรนเดอร์ใหญ่ (▶ Render / 🔄 New Take) และแสดงภาพตัวละครที่ Prompt อ้างถึงใต้ช่อง Prompt
 - **🎥 ท่ากล้อง**: หน้าต่าง Camera Templates ค้นหาได้ แบ่งหมวด ใช้คีย์ลัด Prompt ชุดเดิม คลิกแล้วใส่ใน Prompt ของช็อตนั้น

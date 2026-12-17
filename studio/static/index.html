@@ -786,6 +786,22 @@
 </div>
 
 <!-- ======================= ⇆ Before / After (v2.10.1 · อ่านอย่างเดียว) ======================= -->
+<div class="modal" id="chsModal" hidden>
+  <div class="modal-box card chs-box">
+    <div class="card-h">📋 Character Sheet · <b id="chsName"></b><span class="badge mono" id="chsCount"></span><span class="sp"></span><button class="sq" data-close>✕</button></div>
+    <div class="chs-grid">
+      <div class="chs-info">
+        <label class="lbl">คำบรรยาย (อังกฤษสั้น ๆ ใช้ต่อท้ายแท็กในช็อต)<textarea id="chsDesc" rows="5" maxlength="300" placeholder="young woman, short black bob, red hoodie"></textarea></label>
+        <div class="row wrap gap"><button class="sm ai" id="chsAuto" title="ให้ Gemini ดูภาพโปรไฟล์แล้วเขียนคำบรรยาย">✨ บรรยายจากภาพ</button><span class="sp"></span><button class="sm primary-sm" id="chsSave">💾 บันทึก</button></div>
+        <div class="chs-help tiny muted">ภาพ 4 มุมหาให้อัตโนมัติจากชื่อไฟล์ใน <code>refmods/</code> เช่น <code>from_image/alice_front.png</code>, <code>alice_back.png</code>, <code>alice_side.png</code>, <code>alice_face.png</code> (หลัก: ส่งจาก rmb-image-colab เข้า <code>refmods/from_image/</code>) · เลือกเอง / ⬆ อัปโหลดต่อมุมได้</div>
+        <button class="sm" id="chsGen" title="">🎨 เจน 4 มุม (image_turnaround)</button>
+      </div>
+      <div class="chs-profile"><div id="chsProfile"></div><button class="sm" id="chsUseProfile" title="ใส่ภาพโปรไฟล์ในช็อต (ช่องภาพอ้างอิง + แท็ก)">＋ ใส่ในช็อต</button></div>
+      <div class="chs-views" id="chsViews"></div>
+    </div>
+  </div>
+</div>
+
 <div class="modal" id="camModal" hidden>
   <div class="modal-box card cam-box">
     <div class="card-h">🎥 Camera Templates <small class="muted" id="camFor"></small><span class="sp"></span><span class="badge mono" id="camN"></span><button class="sq" data-close>✕</button></div>
@@ -914,6 +930,7 @@
 <script src="static/storymode.js"></script>
 <script src="static/storytabs.js"></script>
 <script src="static/shoteditor.js"></script>
+<script src="static/charsheet.js"></script>
 <script src="static/mention.js"></script>
 <script src="static/shell.js"></script>
 <script src="static/compare.js"></script>
