@@ -429,11 +429,11 @@ async def test_worker(tmp):
                 st = await r.json()
             ok(r.status == 200 and st["enabled"] is False and st["configured"] is False,
                "Studio เริ่มโดย AutoFlow ปิดอยู่ (ไม่มี RMB_BROKER_*) โหมด Manual ทำงานตามเดิม")
-            await ctx.autoflow.stop()
+            await ctx.af_worker.stop()
             w = AutoflowWorker(ctx, broker=fb, root=drive, sleep=fast_sleep, unassign=lambda: unassigned.append(1) or "test",
                                env={"RMB_AUTOFLOW_WORKER_ID": "colab-video-test", "RMB_AUTOFLOW_HEARTBEAT_S": "0.05",
                                     "RMB_AUTOFLOW_POLL_S": "0.01", "RMB_AUTOFLOW_IDLE_MIN": "10"})
-            ctx.autoflow = w
+            ctx.af_worker = w
             w.enabled = True
             async with s.post(f"{base}/api/autoflow", json={"audio_mode": "fully_copy", "auto_unassign": True}) as r:
                 st = await r.json()
@@ -644,7 +644,7 @@ async def test_worker(tmp):
             w2 = AutoflowWorker(ctx, broker=fb, root=drive, env={"RMB_AUTOFLOW_IDLE_MIN": "0"})
             ok(w2.auto_unassign is False, "RMB_AUTOFLOW_IDLE_MIN=0 ปิด Auto-Unassign")
     finally:
-        await ctx.autoflow.stop()
+        await ctx.af_worker.stop()
         await srun.cleanup()
         await crun.cleanup()
 

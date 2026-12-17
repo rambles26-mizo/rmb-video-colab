@@ -1,10 +1,10 @@
 # BUILD_STATUS
 
-**สถานะ: 🟢 IN_REVIEW (RMB AutoFlow · เฟส 1–4 ครบทั้ง 3 repo + รอบ Architecture Audit "ยืดหยุ่น + เสถียร" · PR จาก `feat/rmb-autoflow`)**
+**สถานะ: 🟢 IN_REVIEW (รวม PR #1 AutoFlow เฟส 1–4 กับ Studio v2.5–v2.7 บน `main` แล้ว · PR #1 `feat/rmb-autoflow` → `main`)**
 
 งาน: RMB AutoFlow ระบบผลิตวิดีโอ AI 2–5 นาทีอัตโนมัติ คู่ขนานกับโหมด Manual เดิม · เฟส 1 = Schema ไฟล์กลาง + State Broker + Claude Desktop · เฟส 2 = สคริปต์ฝั่ง Intel NUC · เฟส 3 = n8n workflows 3 ตัว + Skill `rmb-autoflow-director`
 
-Branch: `feat/rmb-autoflow` (ต่อจาก `claude/project-thread-07zuyj` เฟส 1–3) → PR เข้า `main` · งานก่อนหน้า: Studio v2.4.0 Smart Output Naming + Upscale Video Only (`b59fcba`) ✅ COMPLETED
+Branch: `feat/rmb-autoflow` (merge `main` เข้ามาแล้ว: Studio v2.5 Live Log/ลบการ์ด/คีย์ลัด, v2.6 C++ 3D Scene, v2.7 แท็บ/6 โหมด/V2V/ไฟ AutoFlow) → PR เข้า `main` · v2.8.0 และ v2.9.0 (PR #5, #6) ยังรอเข้า `main` ผ่าน PR #8
 
 | # | ส่วน | ไฟล์หลัก | สถานะ |
 |---|---|---|---|
@@ -18,7 +18,7 @@ Branch: `feat/rmb-autoflow` (ต่อจาก `claude/project-thread-07zuyj` �
 | 7 | README (ownership ผ่าน Broker, กติกาข้อมูล, state machine, Gate, คิวงาน) | `docs/autoflow/README.md` | ✅ เสร็จ (อัปเดต v1) |
 | 8 | เฟส 2: NUC worker: webhook server (HMAC + idempotency), หั่นเสียงกริดเฟรม 17k+5 ด้วย DP, voice master ละคร, ตาราง 3x3 ติดเลขช็อต < 500KB, Image Proxy URL ให้ LINE, ต่อคลิปตัวเต็ม 2–5 นาที, cleanup, outbox, `GET /jobs?key=`, `BROKER_SECRET` + **ส่วนเสริม `nuc_worker_patch.py`**: ซับ `.ass` อัตโนมัติ (Noto Sans Thai) เมื่อ `subtitle_enabled` และ Final QC (ffprobe ภาพ/เสียง + blackdetect + volumedetect) ก่อน Gate 4 | `nuc/nuc_worker.py`, `nuc/nuc_worker_patch.py`, `nuc/requirements.txt`, `nuc/.env.example`, `nuc/README.md` | ✅ เสร็จ |
 | 9 | ทดสอบ | `tests/test_autoflow_schemas.py`, `tests/test_nuc_worker.py`, `docs/autoflow/n8n/test/` | ✅ เสร็จ |
-| 10 | เฟส 3: n8n workflows (Inbound & Kickoff, Quality Gate & LINE Control, 24/7 CU Watchdog + Error Trigger) ไลบรารีเดียวจาก `src/` (Broker single writer, LINE Flex/postback + `card_rev` + `webhookEventId` dedup, Gemini Paid Tier ฟังเพลง/เขียนบท/Vision QC 4 ด้าน/prompt_override, การ์ด Gate 4 แสดง Final QC) | `docs/autoflow/n8n/` (`workflows/*.json`, `src/`, `build.js`, `README.md`, `test/`) | ✅ เสร็จ |
+| 10 | เฟส 3: n8n workflows (Inbound & Kickoff, Quality Gate & LINE Control, 24/7 CU Watchdog + Error Trigger) ไลบรารีเดียวจาก `src/` (Broker single writer, LINE Flex/postback + `card_rev` + `webhookEventId` dedup, Gemini Paid Tier 1 ฟังเพลง/เขียนบท/Vision QC 4 ด้าน/prompt_override, การ์ด Gate 4 แสดง Final QC) | `docs/autoflow/n8n/` (`workflows/*.json`, `src/`, `build.js`, `README.md`, `test/`) | ✅ เสร็จ |
 | 11 | เฟส 4: AutoFlow Background Worker ใน Studio: Broker client (HTTPS + `BROKER_SECRET` HMAC + idempotency key, Broker ล่ม → ไฟล์เหตุการณ์ชื่อไม่ซ้ำใน `_System/events/`), `drive.mount` เฉพาะไฟล์สื่อแบบ `.part` → rename | `studio/autoflow_broker.py` | ✅ เสร็จ |
 | 12 | เฟส 4: วนรับงาน Draft 6s (864x480 / 480x864) + Upscale Only, ข้ามช็อตที่ `content_hash` ตรง, heartbeat ทุก 60 วิ, ส่ง `load_s` (model load) / `render_s` / `cu_rate` ให้ Broker บันทึก CU ลง manifest, งาน Manual ได้ GPU ก่อน (GPU lock ร่วม), resume หลัง Studio รีสตาร์ท, ตรวจ storyboard rev + sha256 ที่อนุมัติ | `studio/autoflow_worker.py`, `studio/server.py` (`/api/autoflow`), `studio/jobs.py`, `studio/static/autoflow.js`, `index.html` (ปุ่ม AutoFlow) | ✅ เสร็จ |
 | 13 | เฟส 4: MiniMax H3 Ref2VA ตาม `render_frames` (17k+5) + ล้าง VRAM หลังทุกช็อต, prompt = look_bible + ฉาก/`prompt_override` + `Camera:`, VOCAL (`<Audio 1>` จาก Vocal Stem, เนื้อร้องในเครื่องหมายคำพูด, `fully_copy` ผ่าน `MiniMaxH3AddGuide` audio / `reference`), B-ROLL ไม่มีเสียงอ้างอิง | `studio/autoflow_prompt.py`, `studio/workflow_builder.py` (`add_audio_guide`) | ✅ เสร็จ |
@@ -31,10 +31,26 @@ Branch: `feat/rmb-autoflow` (ต่อจาก `claude/project-thread-07zuyj` �
 | 20 | หลายเทค `takes[]` + `selected_take_id`: Broker เพิ่มเทคตอนตัวร่างเสร็จ, retry = rejected (ไฟล์ยังอยู่), action `select_take` / `take_qc`, LINE `เทค 4 2`, อัพสเกล/ต่อไฟล์ใช้เทคที่เลือก | `state_broker.gs` (v1.3.0), `manifest.schema.json`, `n8n/src/06_parse.js`, `08_handlers.js`, `nuc_worker.py` | ✅ เสร็จ |
 | 21 | NUC `config.yaml` จุดเดียว (env ทับได้ ความลับอยู่ `.env` เท่านั้น) + Feature Flags ปิดเป็นค่าเริ่มต้น (`enable_auto_silence_trim`, `enable_asr_qc`, `enable_audio_spike_check`) + `nuc/hooks/` (post_render_hooks: `audio_spike_check`, `asr_qc` faster-whisper, ปลั๊กอิน `โมดูล:ฟังก์ชัน`) + งาน `take_qc` | `nuc/config.yaml`, `nuc/hooks/`, `nuc/nuc_worker.py` (2.1.0), `nuc_worker_patch.py` (1.1.0), `requirements.txt` (+pyyaml) | ✅ เสร็จ |
 
+
+## รวม PR #1 กับ `main` (แก้ conflict 8 ไฟล์)
+| ไฟล์ | วิธีรวม |
+|---|---|
+| `studio/server.py` | import ครบทั้งสองฝั่ง (`workflow_builder`, `userdata`, `cpp3d`) · ชื่อชนกัน: `ctx.autoflow` = ไฟสถานะ Broker/Webhook ของ v2.7 (`studio/autoflow.py`) ส่วน AutoFlow Background Worker ของเฟส 4 เปลี่ยนเป็น `ctx.af_worker` (`/api/autoflow` GET/POST, startup/cleanup) · เริ่ม `cpu_worker` + `cpp3d_probe` และ worker AutoFlow ทั้งคู่ |
+| `studio/jobs.py` | `worker()` ถือ `gpu_lock` (AutoFlow worker ปล่อย GPU ระหว่างช็อต งาน Manual ได้ก่อน) แล้วเรียก `_execute()` ของ v2.7 (แถบ Pipeline, cpp3d, สถิติ) |
+| `studio/workflow_builder.py` | `build_video_shot` รับทั้ง `guide_audio` (VOCAL fully_copy ของ AutoFlow) และ `control` (V2V Wan VACE) |
+| `studio/static/index.html` | โหลด `autoflow.js` (สวิตช์ 🤖 AutoFlow worker) ต่อจากสคริปต์ของ v2.5–v2.7 |
+| `rmb_video_studio.ipynb` | ขั้นที่ 5: env ของ AutoFlow worker (`RMB_AUTOFLOW` จากช่องติ๊ก, `RMB_AUTOFLOW_IDLE_MIN`, `RMB_AUTOFLOW_ROOT`) + Secrets `RMB_BROKER_*` / `RMB_WEBHOOK_URL` · แสดงทั้งสถานะ worker, ตัวเฝ้า Auto-Unassign และไฟ AutoFlow |
+| `README.md` | ตาราง Secrets: `RMB_BROKER_*` ใช้ร่วมกันทั้ง worker และไฟสถานะ · รายการทดสอบมีทั้ง `test_autoflow_worker.py` และ `test_autoflow.py` |
+| `tests/test_autoflow_worker.py` | ใช้ `ctx.af_worker` ตามชื่อใหม่ |
+| `BUILD_STATUS.md` | ไฟล์นี้ · Gemini ฝั่ง n8n = Paid Tier 1 ตามคีย์ที่ใช้งานจริง (ผู้ใช้ยืนยัน) |
+
+### ผลทดสอบหลังรวม
+RESULTS_PLACEHOLDER
+
 ## สรุปเฟส 1 (Schema v1)
 - ไม่แก้โค้ด Studio เดิม (`studio/`, notebook, workflows) โหมด Manual ทำงานเหมือนเดิม
 - เวลาทุกช่องนับเป็นเฟรมที่ 24 fps: `trim_frames` 120–175 (เป้าหมาย 144, ช็อตสุดท้าย 24–175), `render_frames` = 17k+5 ที่เล็กที่สุดที่ครอบ (124/141/158/175), ตัวร่าง 864x480 / 480x864, ปิดอัพสเกลในขั้นร่าง, `free_vram_after_each_shot: true` และ `vram_freed` ทุกช็อต (Broker ไม่รับผลที่ไม่ได้ล้าง VRAM)
-- Drive `/RMB_AutoFlow/` เป็นศูนย์กลาง n8n (Gemini API Paid Tier) เป็น stateless, State Broker บน Apps Script เป็นผู้เขียน manifest/คิวคนเดียว, Claude Desktop (Claude Pro) เขียนบทผ่าน MCP ไม่ใช้ Claude API แบบเสียเงิน
+- Drive `/RMB_AutoFlow/` เป็นศูนย์กลาง n8n (Gemini API Paid Tier 1 ตามคีย์ที่ใช้งานจริง) เป็น stateless, State Broker บน Apps Script เป็นผู้เขียน manifest/คิวคนเดียว, Claude Desktop (Claude Pro) เขียนบทผ่าน MCP ไม่ใช้ Claude API แบบเสียเงิน
 - กันงานซ้ำ: idempotency key ทุกคำขอ, `webhookEventId` ของ LINE, `card_rev` บนปุ่ม postback, `content_hash` รายช็อตให้ Colab ข้ามงานที่เคยเรนเดอร์ (ประหยัด CU)
 
 ## สรุปเฟส 2 (NUC)

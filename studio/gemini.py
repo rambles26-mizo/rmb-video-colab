@@ -84,12 +84,19 @@ class Gemini:
         return self._generate(instr, temperature=0.6)
 
     def split_script(self, script: str, *, style: str, mode: str, characters: list[str],
-                     shots: int | None, durations: list[int]) -> list[dict]:
+                     shots: int | None, durations: list[int], lock: dict | None = None) -> list[dict]:
         chars = ", ".join(f"@{c}" for c in characters) or "(none)"
+        lock_txt = ""
+        if lock and (lock.get("character") or lock.get("style")):
+            lock_txt = (
+                "LOCKED LOOK from the key image (<Picture 1>): every shot must keep the same character and visual style. "
+                f"Character: {lock.get('character') or '-'}. Style: {lock.get('style') or '-'}. "
+                "Refer to the character as <Picture 1> in every shot where the model supports reference tags, and repeat "
+                "the identity details and the style words in every prompt so shots stay consistent.\n")
         instr = (
             "Break the user's Thai script into a sequence of continuous shots for an AI video model.\n"
             f"Target model guidance: {style}\nMode: {mode}\n"
-            f"Character handles to keep verbatim: {chars}\n"
+            f"Character handles to keep verbatim: {chars}\n" + lock_txt +
             f"Allowed shot lengths in seconds: {durations}. "
             f"{'Make exactly ' + str(shots) + ' shots.' if shots else 'Choose 2-8 shots.'}\n"
             "Shots must flow into each other (matching action, screen direction and lighting) so the last frame of one "
@@ -108,6 +115,39 @@ class Gemini:
         return out
 
     # ------------------------------------------------------------ 2) Vision
+    def _jpeg(self, image_bytes: bytes, quality: int = 88) -> bytes:
+        from PIL import Image
+        im = Image.open(io.BytesIO(image_bytes)).convert("RGB")
+        im.thumbnail((self.vision_max_px, self.vision_max_px))
+        buf = io.BytesIO()
+        im.save(buf, "JPEG", quality=quality)
+        return buf.getvalue()
+
+    def lock_reference(self, image_bytes: bytes) -> dict:
+        """🎬 แตกเป็น Storyboard: อ่านภาพหลัก แล้วสรุปตัวละคร + สไตล์ภาพ เพื่อล็อกให้ทุกช็อตเหมือนกัน"""
+        from google.genai import types
+        instr = ("This key image starts a storyboard. Return JSON {\"character\": \"identity details of the main subject "
+                 "(age group, hair, face, outfit, colors, props) in at most 30 English words\", \"style\": \"visual style "
+                 "(medium, palette, lighting, lens, mood) in at most 25 English words\", \"th\": \"one short Thai summary\"}. "
+                 "No names.")
+        raw = self._generate([types.Part.from_bytes(data=self._jpeg(image_bytes), mime_type="image/jpeg"), instr],
+                             json_mode=True, temperature=0.3)
+        d = json.loads(raw)
+        return {k: str(d.get(k, ""))[:300] for k in ("character", "style", "th")}
+
+    def video_style(self, frames: list[bytes], *, style: str, mode: str) -> dict:
+        """🎥 V2I: อ่านคีย์เฟรมจากวิดีโอต้นแบบ แล้วสรุปสไตล์ + เขียน prompt ตั้งต้นสำหรับโมเดลปลายทาง"""
+        from google.genai import types
+        parts = [types.Part.from_bytes(data=self._jpeg(b, 85), mime_type="image/jpeg") for b in frames[:6]]
+        instr = ("These are keyframes from one reference video, in order. Return JSON "
+                 "{\"style\": \"reusable visual style line in English: medium, palette, lighting, lens, texture, mood "
+                 "(at most 30 words)\", \"motion\": \"camera and subject motion in English (at most 25 words)\", "
+                 "\"prompt\": \"a starting prompt for the target model that recreates this look\", "
+                 "\"th\": \"short Thai summary of the style\"}.\n"
+                 f"Target model guidance: {style}\nMode: {mode}")
+        d = json.loads(self._generate(parts + [instr], json_mode=True, temperature=0.4))
+        return {k: str(d.get(k, ""))[:900] for k in ("style", "motion", "prompt", "th")}
+
     def describe_character(self, image_bytes: bytes, *, name: str) -> str:
         """คำบรรยายรูปลักษณ์ตัวละครสั้น ๆ ภาษาอังกฤษ (ใช้ต่อท้ายแท็ก <Picture N> ใน prompt)"""
         from google.genai import types
@@ -161,3 +201,66 @@ class Gemini:
             "If the log shows no error, say so.\n"
             f"Context: {context}\n\nLOG:\n" + "\n".join(lines))
         return self._generate(instr, temperature=0.2)
+
+    # ------------------------------------------------------------ 4) 🧊 C++ 3D Scene
+    CPP_RULES = (
+        "Hard rules for the C++ you return:\n"
+        "- C++20, single program, compiled as: c++ -std=c++20 -O3 {main} -o render. Keep every #include that is already "
+        "there; you may only add these standard headers: {headers}. Quoted includes must name files of this program.\n"
+        "- Keep main()'s command line exactly: argv = [take_letter, width, height, first_frame, frame_count]. "
+        "Write exactly frame_count packed RGB24 images (width*height*3 bytes each) to stdout and nothing else; "
+        "diagnostics go to stderr. Work for any width/height, including portrait (9:16).\n"
+        "- No files, no environment, no processes, no threads, no networking, no inline asm. Pure computation only.\n"
+        "- The new timeline has {frames} frames at {fps} fps (frame indices 0..{last}). Retime the action so it "
+        "completes inside that range (replace any hard-coded 143 / 144-frame normalisation with {last}).\n"
+        "- Aspect {aspect}: frame the camera so the subject reads well in that aspect.\n"
+        "- Change as little as needed. Keep the style's rendering technique (lighting, materials, optics) intact.\n"
+    )
+
+    def adapt_cpp(self, *, recipe: dict, files: dict[str, str], focus: list[str], main: str, brief: str,
+                  frames: int, fps: int, aspect: str, headers: list[str]) -> dict:
+        """ให้ Gemini ดัดแปลงโค้ดของสไตล์ตามคำบรรยายฉาก คืน {"files": {ชื่อ: โค้ดทั้งไฟล์}, "notes": "..."}"""
+        r = recipe.get("recipe") or {}
+        guide = {k: recipe.get(k) for k in ("style", "title", "action", "mechanism", "transfer", "risk")}
+        guide.update({k: r.get(k) for k in ("form", "surface", "optics", "timing", "check", "source")})
+        guide["entry"] = recipe.get("entry")
+        shown = {n: files[n] for n in focus if n in files}
+        others = [n for n in files if n not in shown]
+        instr = (
+            "You adapt a working C++ 3D film program from the C++ 3D Styles library (MIT) to a new scene brief.\n"
+            "Keep the style's look; replace the subject and action following the recipe's transfer notes.\n"
+            + self.CPP_RULES.format(main=main, headers=", ".join(headers), frames=frames, fps=fps, last=frames - 1,
+                                    aspect=aspect)
+            + "Return JSON only: {\"files\": {\"<file name>\": \"<complete new file content>\"}, \"notes\": \"<short Thai "
+              "summary of what changed>\"}. Include only files you changed, each in full. Never truncate a file.\n\n"
+            f"SCENE BRIEF (from the user, may be Thai):\n{brief.strip()[:2000]}\n\n"
+            f"STYLE RECIPE:\n{json.dumps(guide, ensure_ascii=False)}\n\n"
+            f"OTHER FILES (unchanged, available to include): {', '.join(others) or '-'}\n\n"
+            + "\n\n".join(f"=== FILE {n} ===\n{src}" for n, src in shown.items()))
+        return self._parse_cpp(self._generate(instr, json_mode=True, temperature=0.4), files)
+
+    def fix_cpp(self, *, files: dict[str, str], changed: list[str], errors: str, main: str, frames: int, fps: int,
+                aspect: str, headers: list[str]) -> dict:
+        """ส่ง error จากการตรวจ/คอมไพล์กลับให้ Gemini แก้"""
+        instr = (
+            "The C++20 program below failed to build or failed a safety check. Fix it with minimal changes.\n"
+            + self.CPP_RULES.format(main=main, headers=", ".join(headers), frames=frames, fps=fps, last=frames - 1,
+                                    aspect=aspect)
+            + "Return JSON only: {\"files\": {\"<file name>\": \"<complete fixed file>\"}, \"notes\": \"<short Thai>\"}.\n\n"
+            f"ERRORS:\n{errors[-4000:]}\n\n"
+            + "\n\n".join(f"=== FILE {n} ===\n{files[n]}" for n in changed if n in files))
+        return self._parse_cpp(self._generate(instr, json_mode=True, temperature=0.2), files)
+
+    @staticmethod
+    def _parse_cpp(raw: str, files: dict[str, str]) -> dict:
+        try:
+            data = json.loads(re.sub(r"^```(?:json)?|```$", "", raw.strip()))
+        except ValueError as e:
+            raise RuntimeError(f"Gemini ตอบกลับไม่ใช่ JSON ({e})") from e
+        out = {}
+        for name, src in (data.get("files") or {}).items():
+            if isinstance(src, str) and src.strip() and re.fullmatch(r"[A-Za-z0-9_\-]+\.(cpp|cc|hpp|h|hh|inl)", name):
+                out[name] = src
+        if not out:
+            raise RuntimeError("Gemini ไม่ได้ส่งโค้ดที่แก้กลับมา")
+        return {"files": out, "notes": str(data.get("notes") or "")[:1500]}

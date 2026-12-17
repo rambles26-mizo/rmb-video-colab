@@ -27,6 +27,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "studio"))
 os.environ.pop("GEMINI_API_KEY", None)
 os.environ.pop("RMB_WEBHOOK_URL", None)
+for _k in ("RMB_BROKER_URL", "RMB_BROKER_TOKEN", "RMB_BROKER_SECRET", "RMB_AUTOFLOW"):
+    os.environ.pop(_k, None)
 import server  # noqa: E402
 
 
@@ -392,8 +394,8 @@ async def main():
             ok(os.path.exists(os.path.join(work, "studio_stats.json")), "สถิติเก็บใน WORK_DIR/studio_stats.json (ข้ามเซสชัน)")
             ok(len(db["recent"]) == 6 and db["recent"][0]["kind"] == "video" and db["recent"][0]["render_s"]
                and db["recent"][0]["duration_s"], "ผลงานล่าสุด 6 ชิ้น พร้อมความยาวคลิปและเวลาเรนเดอร์")
-            ok([x["key"] for x in db["services"]] == ["drive", "comfy", "gemini", "gpu", "eleven", "registry"]
-               and db["services"][2]["state"] == "warn", "Service Health: Drive / ComfyUI / Gemini / GPU / ElevenLabs / Registry (Gemini ไม่มีคีย์ = เหลือง)")
+            ok([x["key"] for x in db["services"]] == ["drive", "comfy", "gemini", "gpu", "eleven", "autoflow", "registry"]
+               and db["services"][2]["state"] == "warn", "Service Health: Drive / ComfyUI / Gemini / GPU / ElevenLabs / AutoFlow / Registry (Gemini ไม่มีคีย์ = เหลือง)")
 
             # ---------------- บัญชี CU กลาง
             ledger = os.path.join(tmp, "colab_cu_ledger.json")
@@ -411,6 +413,13 @@ async def main():
                 ss2 = await r.json()
             ok(abs(ss2["cu"]["balance"] - 587.08) < 0.1 and "io" in ss2 and ss2["gemini"]["state"] == "off" and "busy" in ss2,
                "system-status: ยอด CU, อัตรารับส่งข้อมูล, Gemini, สถานะงาน สำหรับ HUD")
+            ok(ss2["autoflow"]["state"] == "unset" and not ss2["autoflow"]["configured"],
+               "system-status: AutoFlow ยังไม่ได้ตั้งค่า → unset (ไฟเทา ไม่ใช่ error)")
+            async with s.post(f"{base}/api/autoflow/check", json={}) as r:
+                ok(r.status == 200 and (await r.json())["state"] == "unset", "กดตรวจ AutoFlow ตอนยังไม่ตั้งค่า → unset ไม่ยิงอะไร")
+            async with s.get(f"{base}/api/dashboard") as r:
+                svc = {x["key"]: x for x in (await r.json())["services"]}
+            ok(svc["autoflow"]["state"] == "off", "Dashboard มีบริการ AutoFlow (สถานะปิด)")
             st2 = server.Stats(work)
             ok(st2.summary()["total_jobs"] == 4, "โหลดสถิติเดิมกลับมาได้หลังรีสตาร์ท")
 
@@ -600,6 +609,159 @@ async def main():
                 es = await r.json()
             ok(es["source"] == "secrets" and es["state"] == "bad", "คีย์จาก Colab Secrets มาก่อนคีย์ที่กรอกในหน้าเว็บ")
             os.environ.pop("ELEVENLABS_API_KEY")
+
+            # ---------------- 📜 Live Log: log ของ Backend API
+            async with s.post(f"{base}/api/history/delete", json={"mode": "nope", "file": "x.mp4"}) as r:
+                ok(r.status == 400, "history/delete: mode ผิด → 400")
+            async with s.get(f"{base}/api/logs?src=studio&since=0") as r:
+                sl = await r.json()
+            txt = "\n".join(l[2] for l in sl["lines"])
+            ok(sl["seq"] > 0 and "เริ่มทำงาน" in txt and "/api/history/delete → 400" in txt,
+               "api/logs?src=studio มี log เริ่มระบบ + คำขอ API ที่ผิดพลาด")
+            ok("[งาน " in txt, "log ของงานเรนเดอร์ส่งเข้า Backend log ด้วย")
+            async with s.ws_connect(f"{base}/ws/live") as ws:
+                m = json.loads((await ws.receive()).data)
+            ok(m.get("slog") and m["slog"][-1][0] == sl["seq"] or m.get("slog"), "/ws/live ส่ง slog (log ของ Backend)")
+
+            # ---------------- 🗑 ลบการ์ดประวัติ
+            async with s.get(f"{base}/api/jobs") as r:
+                jl = await r.json()
+            def cover(j):
+                last = (j.get("results") or [{}])[-1]
+                f = j.get("full") or last.get("upscaled") or last.get("file")
+                return "/".join(x for x in (f.get("subfolder"), f.get("filename")) if x) if f else ""
+            done = [j for j in jl if j["status"] == "done" and cover(j)]
+            ok(len(done) >= 3, f"มีงานในประวัติให้ทดสอบลบ ({len(done)})")
+            j_ui, j_both = done[0], done[1]
+            # path traversal / ไฟล์ระบบ
+            for bad in ("../hidden_history.json", "/etc/passwd", "_jobs.json", "../../x.mp4"):
+                async with s.post(f"{base}/api/history/delete", json={"mode": "both", "file": bad}) as r:
+                    ok(r.status in (400, 404), f"ลบนอก outputs/ ถูกปฏิเสธ: {bad} → {r.status}")
+            ok(os.path.exists(os.path.join(out, "_jobs.json")), "_jobs.json ยังอยู่")
+            async with s.post(f"{base}/api/history/delete", json={"mode": "both", "job_id": "nope"}) as r:
+                ok(r.status == 404, "job ที่ไม่มีอยู่ → 404")
+            # ui_only
+            ui_cover = cover(j_ui)
+            async with s.post(f"{base}/api/history/delete", json={"mode": "ui_only", "job_id": j_ui["id"]}) as r:
+                rr = await r.json()
+            ok(r.status == 200 and rr["hidden"] >= 1, "ui_only: ซ่อนการ์ด")
+            ok(os.path.exists(os.path.join(out, ui_cover)), "ui_only: ไฟล์ใน outputs/ ยังอยู่")
+            hh = json.load(open(os.path.join(work, "hidden_history.json")))
+            ok(j_ui["id"] in hh["jobs"] and ui_cover in hh["files"], "ui_only: บันทึกลง hidden_history.json")
+            async with s.get(f"{base}/api/jobs") as r:
+                ok(j_ui["id"] not in [j["id"] for j in await r.json()], "ui_only: ไม่แสดงใน api/jobs")
+            async with s.get(f"{base}/api/outputs?limit=500") as r:
+                ok(ui_cover not in [i["path"] for i in (await r.json())["items"]], "ui_only: ไม่แสดงใน api/outputs")
+            async with s.get(f"{base}/api/dashboard") as r:
+                ok(ui_cover not in [i["path"] for i in (await r.json())["recent"]], "ui_only: ไม่แสดงในผลงานล่าสุดของ Dashboard")
+            # รีสตาร์ท (โหลดไฟล์ใหม่) ยังซ่อนอยู่
+            import userdata
+            ok(userdata.HiddenHistory(work).job_hidden(j_ui), "ซ่อนต่อหลังรีสตาร์ท (อ่านจาก hidden_history.json)")
+            # both (ทั้งงาน) + ไฟล์ปก/เมตา
+            files_both = userdata.job_files(j_both)
+            stem = os.path.splitext(files_both[0])[0]
+            for ext in (".png", ".json"):
+                open(os.path.join(out, stem + ext), "w").write("x")
+            async with s.post(f"{base}/api/history/delete", json={"mode": "both", "job_id": j_both["id"]}) as r:
+                rb = await r.json()
+            ok(r.status == 200 and rb["ok"], f"both: ลบสำเร็จ {len(rb.get('deleted', []))} ไฟล์")
+            ok(all(not os.path.exists(os.path.join(out, f)) for f in files_both), "both: ไฟล์วิดีโอทุกไฟล์ของงานถูกลบ")
+            ok(not os.path.exists(os.path.join(out, stem + ".png")) and not os.path.exists(os.path.join(out, stem + ".json")),
+               "both: ภาพปก .png และเมตา .json ชื่อเดียวกันถูกลบด้วย")
+            async with s.get(f"{base}/api/jobs") as r:
+                ok(j_both["id"] not in [j["id"] for j in await r.json()], "both: งานออกจากประวัติ")
+            ok(j_both["id"] not in [j["id"] for j in json.load(open(os.path.join(out, "_jobs.json")))], "both: _jobs.json อัปเดตแล้ว")
+            # both (ไฟล์เดี่ยวจาก Dashboard)
+            async with s.get(f"{base}/api/dashboard") as r:
+                rec = (await r.json())["recent"]
+            one = rec[0]["path"]
+            async with s.post(f"{base}/api/history/delete", json={"mode": "both", "file": one}) as r:
+                ok(r.status == 200 and not os.path.exists(os.path.join(out, one)), f"both: ลบไฟล์เดี่ยว {one}")
+            async with s.get(f"{base}/api/jobs") as r:
+                ok(all(one not in json.dumps(j) for j in await r.json()), "ประวัติงานไม่อ้างถึงไฟล์ที่ถูกลบแล้ว")
+            # แสดงที่ซ่อนกลับมา
+            async with s.post(f"{base}/api/history/unhide", json={}) as r:
+                ok((await r.json())["restored"] >= 1, "unhide: คืนการ์ดที่ซ่อน")
+            async with s.get(f"{base}/api/jobs") as r:
+                ok(j_ui["id"] in [j["id"] for j in await r.json()], "unhide: การ์ดกลับมาแสดง")
+
+            # ---------------- ⌨ คีย์ลัด Prompt
+            async with s.get(f"{base}/api/chips") as r:
+                ch = await r.json()
+            labels = [c["label"] for c in ch["chips"]]
+            ok(len(labels) >= 31 and {"Slow Pan", "No Music", "Zoom Out", "Orbit / 360 Shot", "Shallow Depth of Field",
+                                       "Neon Cyberpunk", "Dutch Angle"} <= set(labels), f"คีย์ลัดเริ่มต้นครบ ({len(labels)} ปุ่ม)")
+            gid = next(c["id"] for c in ch["chips"] if c["label"] == "Golden Hour")
+            for _ in range(3):
+                await s.post(f"{base}/api/chips/use", json={"id": gid})
+            async with s.post(f"{base}/api/chips/sync", json={"usage": {gid: {"usageCount": 1, "lastUsed": 1}, "d:zoom out": {"usageCount": 7, "lastUsed": 5}}}) as r:
+                ch = await r.json()
+            u = {c["label"]: c["usageCount"] for c in ch["chips"]}
+            ok(u["Golden Hour"] == 3 and u["Zoom Out"] == 7, "สถิติ: นับจากการกด + รวมจาก localStorage แบบค่าสูงสุด (ไม่บวกซ้ำ)")
+            pc = json.load(open(os.path.join(work, "prompt_chips.json")))
+            ok(pc["usage"][gid]["usageCount"] == 3 and pc["usage"][gid]["lastUsed"] > 1000, "สถิติบันทึกลง prompt_chips.json (usageCount + lastUsed)")
+            async with s.post(f"{base}/api/chips/custom", json={"label": "Rain Window", "text": "raindrops on the window"}) as r:
+                ch = await r.json()
+            mine = [c for c in ch["chips"] if c["custom"]]
+            ok(r.status == 200 and mine and mine[0]["label"] == "Rain Window", "เพิ่มพรีเซตเองได้")
+            async with s.post(f"{base}/api/chips/custom", json={"label": "", "text": "x"}) as r:
+                ok(r.status == 400, "พรีเซตไม่มีชื่อ → 400")
+            async with s.post(f"{base}/api/chips/remove", json={"id": mine[0]["id"]}) as r:
+                ok(not [c for c in (await r.json())["chips"] if c["custom"]], "ลบพรีเซตของฉันได้")
+            async with s.post(f"{base}/api/chips/remove", json={"id": gid}) as r:
+                ch = await r.json()
+            ok(next(c for c in ch["chips"] if c["id"] == gid)["hidden"] and ch["hidden"] == 1, "ซ่อนปุ่มเริ่มต้นได้")
+            async with s.post(f"{base}/api/chips/restore", json={}) as r:
+                ok((await r.json())["hidden"] == 0, "คืนปุ่มเริ่มต้นที่ซ่อนได้")
+
+            # ---------------- v2.7 · Pipeline Stepper + 🎥 V2V (Wan VACE) + V2I คีย์เฟรม + ส่งผลงานไปเป็นไฟล์อ้างอิง
+            ok(next(p for p in st["presets"] if p["key"] == "wan21_vace_1_3b_v2v")["caps"].get("v2v") is True,
+               "api/state: preset V2V มี caps.v2v")
+            refd = os.path.join(work, "refmods")
+            shutil.copy(sample, os.path.join(refd, "dance.mp4"))
+            v2v_req = {"preset": "wan21_vace_1_3b_v2v", "name": "clone", "width": 864, "height": 480, "seed": 11,
+                       "shots": [{"prompt": "a silver knight dancing || extra beat", "seconds": 30}, {"prompt": "ignored"}],
+                       "control": {"video": "dance.mp4", "type": "canny", "strength": 0.9}}
+            async with s.post(f"{base}/api/jobs", json=dict(v2v_req, control={})) as r:
+                ok(r.status == 400 and "วิดีโอต้นแบบ" in (await r.json())["error"], "V2V ไม่มีวิดีโอต้นแบบ → 400")
+            n_before = len(fake.prompts)
+            async with s.post(f"{base}/api/jobs", json=v2v_req) as r:
+                jv = await r.json()
+            ok(jv["phase"] == "prepare" and "upscale" in jv["phase_skip"] and jv["shots"] == 1, "V2V: รับงาน 1 ช็อต เริ่มที่ขั้นเตรียมระบบ")
+            jv = await wait_job(s, base, jv["id"])
+            ok(jv["status"] == "done", f"V2V: เรนเดอร์ผ่าน ({jv.get('error')})")
+            ok(jv["phase"] == "save" and jv["phase_done"] == ["prepare", "shots", "render", "save"],
+               f"Pipeline: ผ่านครบทุกขั้น ข้ามอัปสเกล ({jv['phase_done']})")
+            pv = list(fake.prompts.values())[n_before]
+            lat = next(n for n in pv.values() if n["class_type"] == "WanVaceToVideo")["inputs"]
+            lv = next(n for n in pv.values() if n["class_type"] == "LoadVideo")["inputs"]["file"]
+            ok(pv[lat["control_video"][0]]["class_type"] == "Canny" and lat["strength"] == 0.9 and lat["length"] == 161,
+               "V2V: ต่อ Canny เข้า WanVaceToVideo · ความยาวถูกจำกัด 10 วิ (161 เฟรม)")
+            ok(lv.startswith("_v2v/") and os.path.isfile(os.path.join(refd, lv)) and "||" not in json.dumps(pv),
+               "V2V: แปลงวิดีโอต้นแบบเป็น 16 fps ลง refmods/_v2v/ และตัดตัวคั่น || ออก")
+            ok("_v2v" not in json.dumps((await (await s.get(f"{base}/api/state")).json())["media"]),
+               "ไฟล์ _v2v/ ไม่โผล่ในรายการไฟล์อ้างอิง")
+            async with s.get(f"{base}/api/jobs/{jv['id']}") as r:
+                ok("eta_s" in await r.json(), "api/jobs/{id} มี eta_s สำหรับ Pipeline Stepper")
+            async with s.get(f"{base}/api/jobs") as r:
+                lst = await r.json()
+            ok(next(j for j in lst if j["id"] == jv["id"])["prompt"].startswith("a silver knight"), "api/jobs มี prompt ย่อสำหรับคลังผลงาน")
+            async with s.post(f"{base}/api/v2i/keyframes", json={"video": "dance.mp4", "n": 3}) as r:
+                kf = await r.json()
+            ok(r.status == 200 and len(kf["frames"]) == 3 and all(os.path.isfile(os.path.join(refd, f["name"])) for f in kf["frames"])
+               and all(f["name"] in kf["media"]["images"] for f in kf["frames"]), "V2I: ดึงคีย์เฟรม 3 ภาพลง refmods/keyframes/")
+            async with s.post(f"{base}/api/v2i/keyframes", json={"video": "../outputs/_jobs.json"}) as r:
+                ok(r.status == 404, "V2I: ไฟล์นอก refmods / ไม่ใช่วิดีโอ → 404")
+            vid = next(i["path"] for i in (await (await s.get(f"{base}/api/outputs?limit=50")).json())["items"] if i["path"].endswith(".mp4"))
+            async with s.post(f"{base}/api/outputs/to-ref", json={"file": vid}) as r:
+                tr = await r.json()
+            ok(r.status == 200 and tr["name"] == "outputs/" + os.path.basename(vid) and tr["name"] in tr["media"]["videos"],
+               "ส่งผลงานใน outputs/ ไปเป็นวิดีโอต้นแบบ (refmods/outputs/)")
+            for bad in ("../hidden_history.json", "/etc/passwd", "_jobs.json"):
+                async with s.post(f"{base}/api/outputs/to-ref", json={"file": bad}) as r:
+                    ok(r.status == 404, f"to-ref นอก outputs / ไม่ใช่สื่อ ถูกปฏิเสธ: {bad}")
+            async with s.post(f"{base}/api/ai/split", json={"script": "x", "lock_image": tr["name"]}) as r:
+                ok(r.status == 400, "แตก Storyboard แบบล็อกภาพ: ไม่มีคีย์ Gemini → 400 ไม่ล่ม")
 
             # ---------------- ล้างไฟล์ชั่วคราว
             tdir = os.path.join(tmp, "temp")

@@ -158,6 +158,44 @@ def main():
         assert all(n["inputs"]["shift"] == 7 for n in wf.values() if wb.title(n).startswith("RMB:shift"))
         validate(f"{key} · render options", wf)
 
+    # 🎥 V2V (Wan VACE): วิดีโอควบคุม Canny / ภาพจริง + ภาพอ้างอิง + ตัด latent ส่วนอ้างอิงออก
+    p = REG["presets"]["wan21_vace_1_3b_v2v"]
+    def v2v(control):
+        return wb.build_video_shot(WF(p["workflow"]), p, mode="v2v", prompt="@tine00 as a silver knight.", width=SIZE[0],
+                                   height=SIZE[1], seconds=5, seed=9, characters=CHARS, loras=[], use_turbo=True,
+                                   first_frame=None, last_frame=None, filename_prefix="t_v2v", control=control)
+    wf = v2v({"video": "_v2v/clip_16fps.mp4", "type": "canny", "strength": 0.8, "reference": "tine00.png"})
+    lat = wf[wb.find(wf, "RMB:latent")]["inputs"]
+    assert wf[lat["control_video"][0]]["class_type"] == "Canny" and lat["strength"] == 0.8 and lat["length"] == 81
+    assert wf[lat["reference_image"][0]]["inputs"]["image"] == "tine00.png"
+    assert wf[wb.find(wf, "RMB:control_video_in")]["inputs"]["file"] == "_v2v/clip_16fps.mp4"
+    assert wf[wb.find(wf, "RMB:trim")]["inputs"]["trim_amount"] == [wb.find(wf, "RMB:latent"), 3]
+    assert wf[wb.find(wf, "RMB:prompt")]["inputs"]["text"] == "tine00 as a silver knight."
+    assert wf[wb.find(wf, "RMB:ksampler")]["inputs"]["steps"] == 20 and wf[wb.find(wf, "RMB:video")]["inputs"]["fps"] == 16
+    validate("wan vace v2v · Canny + ภาพอ้างอิง", wf)
+    wf = v2v({"video": "_v2v/clip_16fps.mp4", "type": "raw"})
+    lat = wf[wb.find(wf, "RMB:latent")]["inputs"]
+    assert wf[lat["control_video"][0]]["class_type"] == "GetVideoComponents" and "reference_image" not in lat
+    assert not any(n["class_type"] == "Canny" for n in wf.values()), "โหมดภาพจริงต้องไม่มีโหนด Canny ค้าง"
+    validate("wan vace v2v · ภาพจริง", wf)
+    wf = v2v(None)
+    assert "control_video" not in wf[wb.find(wf, "RMB:latent")]["inputs"] and not any(n["class_type"] == "LoadVideo" for n in wf.values())
+    wf = video("h3_fl2va_turbo")
+    assert not any(n["class_type"] == "WanVaceToVideo" for n in wf.values())
+
+    # Gemini: แตก Storyboard แบบล็อกตัวละคร + สไตล์จากภาพหลัก (ตรวจคำสั่งที่ส่ง ไม่เรียก API จริง)
+    from gemini import Gemini
+    g, sent = Gemini.__new__(Gemini), []
+    g._generate = lambda instr, **kw: (sent.append(instr), json.dumps({"shots": [
+        {"seconds": 5, "th": "a", "prompt": "<Picture 1> walks", "chain": True},
+        {"seconds": 7, "th": "b", "prompt": "<Picture 1> sits", "chain": True}]}))[1]
+    shots = g.split_script("เดินเข้าร้าน", style="H3", mode="ref2va", characters=[], shots=2, durations=[4, 5, 8],
+                           lock={"character": "young woman, red hoodie", "style": "neon noir"})
+    assert "LOCKED LOOK" in sent[0] and "red hoodie" in sent[0] and "neon noir" in sent[0] and "exactly 2 shots" in sent[0]
+    assert [x["seconds"] for x in shots] == [5, 8] and shots[0]["chain"] is False
+    g.split_script("x", style="H3", mode="ref2va", characters=[], shots=None, durations=[5])
+    assert "LOCKED LOOK" not in sent[1]
+
     assert [wb.frames_for_seconds(s) for s in (3, 4, 5, 8, 10)] == [73, 107, 124, 192, 243]
     assert [wb.frames_for(s, {"fps": 16, "rule": "wan"}) for s in (3, 5, 10)] == [49, 81, 161]
     assert [wb.frames_for(s, {"fps": 24, "rule": "4k1"}) for s in (3, 5, 10)] == [73, 121, 241]

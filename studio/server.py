@@ -27,6 +27,7 @@ from aiohttp import ClientConnectorError, ClientSession, ClientTimeout, WSMsgTyp
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import notify  # noqa: E402
+from autoflow import AutoFlow  # noqa: E402
 from comfy_client import ComfyClient  # noqa: E402
 from gemini import Gemini, GeminiUnavailable  # noqa: E402
 from jobs import JobManager  # noqa: E402
@@ -37,12 +38,14 @@ from cu_ledger import CULedger  # noqa: E402
 from elevenlabs import ElevenLabs, ElevenLabsError  # noqa: E402
 import naming  # noqa: E402
 import workflow_builder as wb  # noqa: E402
+import userdata  # noqa: E402
+from cpp3d import Cpp3D, LICENSE_NOTE as CPP3D_LICENSE  # noqa: E402
 
 STATIC = os.path.join(HERE, "static")
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".webp")
 VIDEO_EXT = (".mp4", ".mov", ".webm", ".mkv")
 AUDIO_EXT = (".wav", ".mp3", ".flac", ".m4a", ".ogg", ".aac")
-UI_VERSION = "2.4.0"
+UI_VERSION = "2.7.0"
 DEFAULT_WORK_DIR = "/content/drive/MyDrive/ComfyUI/RMB_Video_Source"
 
 
@@ -110,17 +113,22 @@ class Ctx:
                            os.path.join(os.path.dirname(os.path.abspath(self.work_dir)), "colab_cu_ledger.json"))
         self._cu_read_at = 0.0
         self.log = LogTail(args.comfy_log)
+        self.slog = userdata.StudioLog()                    # log ของ Studio / Backend API
+        self.hidden = userdata.HiddenHistory(self.work_dir)  # การ์ดที่ "ลบเฉพาะจากหน้าเว็บ"
+        self.chips = userdata.ChipStore(self.work_dir)       # สถิติ/พรีเซตคีย์ลัด Prompt
         self._registry = None
         self._registry_at = 0
         self.gemini = Gemini((self.registry() or {}).get("gemini"))
+        self.cpp3d = Cpp3D(getattr(args, "cpp3d_dir", None), (self.registry() or {}).get("cpp3d"))   # 🧊 C++ 3D Scene
         self.eleven = ElevenLabs(self.work_dir)
+        self.autoflow = AutoFlow()
         self.tunnel_url = os.environ.get("RMB_TUNNEL_URL")
         self.needs_restart = False
         self.git = self._git_info()
         self.started_at = time.time()
         self._models_cache = (0, {})
         self.jobs: JobManager | None = None
-        self.autoflow: AutoflowWorker | None = None
+        self.af_worker: AutoflowWorker | None = None   # 🤖 AutoFlow Background Worker (เฟส 4)
         self.gpu_lock: asyncio.Lock | None = None
 
     # ------------------------------------------------------------ registry + workflows
@@ -255,6 +263,7 @@ def wf_info(ctx: Ctx, name: str | None) -> dict:
                 "shift": "h3" if "RMB:audio_vae" in titles else ("sd3" if any(t.startswith("RMB:shift") for t in titles) else None),
                 "precision": "UNETLoader" in classes,
                 "video": "SaveVideo" in classes,
+                "v2v": "WanVaceToVideo" in classes,
             }
         return _WF_INFO[key]
     except (OSError, ValueError):
@@ -288,6 +297,7 @@ def ui_state(ctx: Ctx) -> dict:
                         "caps": wf_info(ctx, p.get("workflow")),
                         "has_turbo": bool(p.get("turbo_lora")), "refs": bool(p.get("refs")),
                         "chain": p.get("chain", "none"), "last_frame": bool(p.get("last_frame_input")),
+                        "v2v": p.get("v2v"),
                         "fps": (p.get("frames") or {}).get("fps"),
                         "bundles": p.get("bundles", []),
                         "missing": mc["missing"](p.get("bundles")),
@@ -300,7 +310,8 @@ def ui_state(ctx: Ctx) -> dict:
             "favorites": sorted(ctx.favorites()), "ui_version": UI_VERSION,
             "guard": reg.get("guard", {}), "timing": ctx.stats.timing(), "chips": reg.get("prompt_chips", []),
             "work_dir": ctx.work_dir, "output_dir": ctx.output_dir, "ai": ctx.gemini.status(),
-            "webhook": notify.kind(notify.webhook_url()), "quota": reg.get("quota", {})}
+            "webhook": notify.kind(notify.webhook_url()), "quota": reg.get("quota", {}),
+            "cpp3d": ctx.cpp3d.status()}
 
 
 def system_status(ctx: Ctx) -> dict:
@@ -317,6 +328,7 @@ def system_status(ctx: Ctx) -> dict:
             "tunnel_url": ctx.tunnel_url, "log_seq": ctx.log.seq, "studio_uptime_s": time.time() - ctx.started_at,
             "preview": {"seq": c.preview["seq"], "at": c.preview["at"], "prompt_id": c.preview["prompt_id"]},
             "ui_version": UI_VERSION, "cu": cu_brief(ctx), "gemini": gemini_brief(ctx), "eleven": eleven_brief(ctx),
+            "autoflow": ctx.autoflow.brief(),
             "busy": {"rendering": bool(c.render.get("prompt_id") or (ctx.jobs and ctx.jobs.current)),
                      "node": c.render.get("node_title"), "started_at": (job or {}).get("started_at"),
                      "queued": sum(1 for j in (ctx.jobs.jobs.values() if ctx.jobs else []) if j.get("status") == "queued")}}
@@ -375,7 +387,7 @@ async def api_state(request):
 @routes.get("/api/autoflow")
 async def api_autoflow_status(request):
     """สถานะ AutoFlow worker (สวิตช์ 🤖 ในหน้า Studio)"""
-    af = request.app["ctx"].autoflow
+    af = request.app["ctx"].af_worker
     return J(af.status() if af else {"enabled": False, "state": "off", "configured": False})
 
 
@@ -384,7 +396,7 @@ async def api_autoflow_set(request):
     """เปิด/ปิด AutoFlow worker: {"enabled": true|false, "auto_unassign": true|false, "audio_mode": "fully_copy"|"reference"}"""
     ctx = request.app["ctx"]
     body = await request.json()
-    af = ctx.autoflow
+    af = ctx.af_worker
     if body.get("enabled") is False:
         await af.stop()
     af.configure(enabled=True if body.get("enabled") is True else None, auto_unassign=body.get("auto_unassign"),
@@ -412,9 +424,10 @@ async def api_models_check(request):
 @routes.get("/api/logs")
 async def api_logs(request):
     ctx = request.app["ctx"]
-    lines = ctx.log.since(int(request.query.get("since", 0)), request.query.get("level", "all"),
-                          int(request.query.get("limit", 400)))
-    return J({"seq": ctx.log.seq, "lines": lines})
+    src = ctx.slog if request.query.get("src") == "studio" else ctx.log
+    lines = src.since(int(request.query.get("since", 0)), request.query.get("level", "all"),
+                      int(request.query.get("limit", 400)))
+    return J({"seq": src.seq, "lines": lines})
 
 
 @routes.get("/api/refmods")
@@ -538,7 +551,10 @@ async def api_outputs(request):
             for f in files:
                 if f.lower().endswith(IMAGE_EXT + VIDEO_EXT) and not f.startswith("."):
                     p = os.path.join(root, f)
-                    items.append({"path": os.path.relpath(p, ctx.output_dir).replace("\\", "/"),
+                    rel = os.path.relpath(p, ctx.output_dir).replace("\\", "/")
+                    if ctx.hidden.file_hidden(rel):
+                        continue
+                    items.append({"path": rel,
                                   "size_mb": round(os.path.getsize(p) / 1024**2, 1), "mtime": os.path.getmtime(p)})
         return sorted(items, key=lambda x: -x["mtime"])[:int(request.query.get("limit", 60))]
 
@@ -579,6 +595,67 @@ async def api_last_frame(request):
                 pass
     await asyncio.to_thread(prune)
     return J({"ok": True, "name": f"{LASTFRAME_DIR}/{name}", "media": ctx.ref_media()})
+
+
+KEYFRAME_DIR = "keyframes"
+
+
+def _ref_video_path(ctx, b: dict) -> str | None:
+    """วิดีโอต้นแบบ: จาก refmods/ (video) หรือจาก outputs/ (file)"""
+    if b.get("video"):
+        p = _safe(ctx.input_dir, str(b["video"]))
+    else:
+        p = _safe(ctx.output_dir, str(b.get("file") or ""))
+    return p if p and os.path.isfile(p) and p.lower().endswith(VIDEO_EXT) else None
+
+
+@routes.post("/api/v2i/keyframes")
+async def api_v2i_keyframes(request):
+    """🎥 Ref Video → Image: ดึงคีย์เฟรมเว้นระยะเท่ากัน N ภาพ → refmods/keyframes/<ชื่อ>_kNN.jpg
+    ใช้เป็นภาพอ้างอิง <Picture N> / เฟรมแรก หรือส่งให้ Gemini อ่านสไตล์"""
+    ctx, b = request.app["ctx"], await request.json()
+    src = _ref_video_path(ctx, b)
+    if not src:
+        return J({"error": "ไม่พบไฟล์วิดีโอต้นแบบ"}, 404)
+    try:
+        n = max(1, min(12, int(b.get("n") or 6)))
+    except (TypeError, ValueError):
+        n = 6
+    dur = await asyncio.to_thread(_media_duration, src) or 0.0
+    if dur <= 0:
+        return J({"error": "อ่านความยาววิดีโอไม่ได้ (ไฟล์เสียหรือไม่ใช่วิดีโอ)"}, 400)
+    out_dir = os.path.join(ctx.input_dir, KEYFRAME_DIR)
+    os.makedirs(out_dir, exist_ok=True)
+    stem = _clean_name(os.path.splitext(os.path.basename(src))[0])[:60] or "video"
+    names = []
+    for i in range(n):
+        t = dur * (i + 0.5) / n                  # กลางแต่ละช่วง (ไม่เอาเฟรมดำต้น/ท้ายคลิป)
+        name = f"{stem}_k{i + 1:02d}.jpg"
+        proc = await asyncio.create_subprocess_exec(
+            "ffmpeg", "-y", "-loglevel", "error", "-ss", f"{t:.3f}", "-i", src, "-frames:v", "1", "-q:v", "2",
+            os.path.join(out_dir, name), stderr=asyncio.subprocess.PIPE)
+        _, err = await proc.communicate()
+        if proc.returncode == 0 and os.path.exists(os.path.join(out_dir, name)):
+            names.append({"name": f"{KEYFRAME_DIR}/{name}", "t": round(t, 2)})
+    if not names:
+        return J({"error": "ดึงคีย์เฟรมไม่สำเร็จ"}, 500)
+    return J({"ok": True, "frames": names, "duration": dur, "media": ctx.ref_media()})
+
+
+@routes.post("/api/outputs/to-ref")
+async def api_outputs_to_ref(request):
+    """ส่งผลงานใน outputs/ (ภาพหรือวิดีโอ) ไปเป็นไฟล์อ้างอิงใน refmods/outputs/ (ภาพหลักของ Storyboard / วิดีโอต้นแบบ V2V)"""
+    ctx, b = request.app["ctx"], await request.json()
+    src = _safe(ctx.output_dir, str(b.get("file") or ""))
+    if not src or not os.path.isfile(src) or not src.lower().endswith(IMAGE_EXT + VIDEO_EXT):
+        return J({"error": "ไม่พบไฟล์ภาพ/วิดีโอใน outputs/"}, 404)
+    dst_dir = os.path.join(ctx.input_dir, "outputs")
+    os.makedirs(dst_dir, exist_ok=True)
+    name = os.path.basename(src)
+    dst = os.path.join(dst_dir, name)
+    if not os.path.exists(dst):
+        await asyncio.to_thread(_copy_part, src, dst)
+    return J({"ok": True, "name": f"outputs/{name}", "media": ctx.ref_media()})
 
 
 # ------------------------------------------------------------ โปรไฟล์ตัวละคร (เก็บบน Drive)
@@ -655,6 +732,8 @@ def dashboard_data(ctx: Ctx) -> dict:
         for f in files:
             if f.lower().endswith((".mp4", ".webm", ".mov", ".png", ".jpg", ".jpeg", ".webp")) and not f.startswith("."):
                 p = os.path.join(root, f)
+                if ctx.hidden.file_hidden(os.path.relpath(p, ctx.output_dir).replace("\\", "/")):
+                    continue
                 try:
                     items.append((os.path.getmtime(p), p))
                 except OSError:
@@ -689,6 +768,7 @@ def dashboard_data(ctx: Ctx) -> dict:
     c = ctx.comfy
     gem = ctx.gemini.health()
     el = eleven_brief(ctx)
+    af = ctx.autoflow.brief()
     drive = ctx.monitor.drive
     g = ctx.monitor.gpu
     gk = ctx.cu.summary()["gpu_key"]
@@ -707,11 +787,13 @@ def dashboard_data(ctx: Ctx) -> dict:
         {"key": "gemini", "name": "Gemini API", "state": {"off": "warn"}.get(gem["state"], gem["state"]), "text": gem["text"]},
         gpu_svc,
         {"key": "eleven", "name": "ElevenLabs TTS", "state": "warn" if el["state"] == "off" else el["state"], "text": el["text"]},
+        {"key": "autoflow", "name": "AutoFlow (Broker / Webhook)", "state": {"unset": "off"}.get(af["state"], af["state"]),
+         "text": af["text"]},
         {"key": "registry", "name": "Model Registry",
          "state": "ok" if ready == len(mc["bundles"]) else "warn" if ready else "bad",
          "text": f"พร้อม {ready}/{len(mc['bundles'])} ชุด", "ready": ready, "total": len(mc["bundles"])},
     ]
-    order = {"drive": 0, "comfy": 1, "gemini": 2, "gpu": 3, "eleven": 4, "registry": 5}
+    order = {"drive": 0, "comfy": 1, "gemini": 2, "gpu": 3, "eleven": 4, "autoflow": 5, "registry": 6}
     services.sort(key=lambda x: order.get(x["key"], 9))
     return {"stats": st, "storage": {"folders": drive.get("folders") or [], "free_gb": drive.get("free_gb"),
                                      "total_gb": drive.get("total_gb"), "sizes_at": drive.get("sizes_at")},
@@ -844,7 +926,8 @@ async def api_output_file(request):
 
 @routes.get("/api/jobs")
 async def api_jobs(request):
-    return J(request.app["ctx"].jobs.list())
+    ctx = request.app["ctx"]
+    return J([j for j in ctx.jobs.list() if not ctx.hidden.job_hidden(j)])
 
 
 @routes.post("/api/jobs")
@@ -854,6 +937,195 @@ async def api_jobs_create(request):
     except ValueError as e:
         return J({"error": str(e)}, 400)
     return J(request.app["ctx"].jobs.public(job["id"]))
+
+
+# ----------------------------------------------------------------------- 🗑 ลบการ์ดประวัติ
+@routes.post("/api/history/delete")
+async def api_history_delete(request):
+    """{"job_id": "..."} หรือ {"file": "clip.mp4"} + {"mode": "ui_only" | "both"}
+    ui_only = ซ่อนจากหน้าเว็บ (จำใน hidden_history.json) · both = ลบไฟล์ .mp4 + ภาพปก + .json ออกจาก outputs/ ถาวร"""
+    ctx = request.app["ctx"]
+    try:
+        b = await request.json()
+    except ValueError:
+        return J({"error": "ข้อมูลไม่ถูกต้อง"}, 400)
+    mode, jid, file = b.get("mode"), b.get("job_id") or "", b.get("file") or ""
+    if mode not in ("ui_only", "both"):
+        return J({"error": "mode ต้องเป็น ui_only หรือ both"}, 400)
+    job = ctx.jobs.jobs.get(jid) if jid else None
+    if jid and not job:
+        return J({"error": "ไม่พบงานนี้"}, 404)
+    if not job and not file:
+        return J({"error": "ระบุ job_id หรือ file"}, 400)
+    if job and job.get("status") in ("running", "queued"):
+        return J({"error": "งานนี้ยังทำงานอยู่ หยุดงานก่อนแล้วค่อยลบ"}, 409)
+    main = userdata.job_files(job) if job else [file]
+    for rel in main:
+        if not userdata.safe_output(ctx.output_dir, rel):
+            ctx.slog.add(f"🗑 ปฏิเสธการลบนอก outputs/: {rel}", "warn")
+            return J({"error": "อนุญาตเฉพาะไฟล์ในโฟลเดอร์ outputs/ ของโปรเจกต์"}, 400)
+    if file and not job and not os.path.isfile(os.path.join(ctx.output_dir, file)):
+        return J({"error": "ไม่พบไฟล์"}, 404)
+    if mode == "ui_only":
+        ctx.hidden.hide(jobs=[jid] if job else [], files=main)
+        ctx.slog.add(f"🙈 ซ่อนการ์ด {job['name'] if job else file} (ไฟล์ใน Drive ยังอยู่)")
+        return J({"ok": True, "mode": mode, "hidden": ctx.hidden.count()})
+
+    def run():
+        targets = []
+        for rel in main:
+            for c in userdata.companions(ctx.output_dir, rel):
+                if c not in targets:
+                    targets.append(c)
+        return userdata.delete_outputs(ctx.output_dir, targets)
+    res = await asyncio.to_thread(run)
+    gone = set(res["deleted"]) | set(res["missing"])
+    if job:
+        ctx.jobs.remove(jid)
+        ctx.hidden.forget(jobs=[jid])
+    removed_jobs = ctx.jobs.drop_files(gone)
+    ctx.hidden.forget(files=gone)
+    ctx.monitor.refresh_sizes()
+    ctx.slog.add(f"🗑 ลบถาวร {len(res['deleted'])} ไฟล์: {', '.join(res['deleted'])[:400]}",
+                 "warn" if res["refused"] else "info")
+    return J({"ok": not res["refused"], "mode": mode, **res, "removed_jobs": removed_jobs + ([jid] if job else [])})
+
+
+@routes.get("/api/history/hidden")
+async def api_history_hidden(request):
+    h = request.app["ctx"].hidden
+    return J({"count": h.count(), "jobs": sorted(h.jobs), "files": sorted(h.files)})
+
+
+@routes.post("/api/history/unhide")
+async def api_history_unhide(request):
+    ctx = request.app["ctx"]
+    n = ctx.hidden.clear()
+    ctx.slog.add(f"👁 แสดงการ์ดที่ซ่อนไว้กลับมา {n} รายการ")
+    return J({"ok": True, "restored": n})
+
+
+# ----------------------------------------------------------------------- ⌨ คีย์ลัด Prompt
+def _chips(ctx):
+    return J(ctx.chips.state(ctx.registry().get("prompt_chips", [])))
+
+
+@routes.get("/api/chips")
+async def api_chips(request):
+    return _chips(request.app["ctx"])
+
+
+@routes.post("/api/chips/use")
+async def api_chips_use(request):
+    ctx, b = request.app["ctx"], await request.json()
+    if b.get("id"):
+        await asyncio.to_thread(ctx.chips.use, str(b["id"])[:120])
+    return J({"ok": True})
+
+
+@routes.post("/api/chips/sync")
+async def api_chips_sync(request):
+    ctx, b = request.app["ctx"], await request.json()
+    await asyncio.to_thread(ctx.chips.merge, b.get("usage") or {})
+    return _chips(ctx)
+
+
+@routes.post("/api/chips/custom")
+async def api_chips_add(request):
+    ctx, b = request.app["ctx"], await request.json()
+    try:
+        c = ctx.chips.add(b.get("label", ""), b.get("text", ""))
+    except ValueError as e:
+        return J({"error": str(e)}, 400)
+    ctx.slog.add(f"➕ เพิ่มพรีเซตคีย์ลัด {c['label']}")
+    return _chips(ctx)
+
+
+@routes.post("/api/chips/remove")
+async def api_chips_remove(request):
+    ctx, b = request.app["ctx"], await request.json()
+    ctx.chips.remove(str(b.get("id") or ""))
+    return _chips(ctx)
+
+
+@routes.post("/api/chips/restore")
+async def api_chips_restore(request):
+    ctx = request.app["ctx"]
+    ctx.chips.restore()
+    return _chips(ctx)
+
+
+# ----------------------------------------------------------------------- 🧊 C++ 3D Scene
+@routes.get("/api/cpp3d/status")
+async def api_cpp3d_status(request):
+    return J(await asyncio.to_thread(request.app["ctx"].cpp3d.status))
+
+
+@routes.get("/api/cpp3d/styles")
+async def api_cpp3d_styles(request):
+    eng, q = request.app["ctx"].cpp3d, request.query
+    if not eng.available:
+        return J({"items": [], "collections": [], "total": 0})
+    items = await asyncio.to_thread(eng.search, q.get("q", ""), min(200, int(q.get("limit", 60))), q.get("collection", ""))
+    cols = sorted({s["collection"] for s in eng.styles() if s["collection"]})
+    return J({"items": items, "collections": cols, "total": len(eng.styles())})
+
+
+@routes.get("/api/cpp3d/styles/{n}")
+async def api_cpp3d_style(request):
+    eng = request.app["ctx"].cpp3d
+    try:
+        d = eng.recipe(int(request.match_info["n"]))
+    except Exception:
+        return J({"error": "ไม่พบสไตล์"}, 404)
+    r = d.get("recipe") or {}
+    return J({"n": d["number"], "id": d["id"], "style": d.get("style"), "title": d.get("title"), "action": d.get("action"),
+              "mechanism": d.get("mechanism"), "transfer": d.get("transfer"), "risk": d.get("risk"), "poster": d.get("poster"),
+              "collection": d.get("collection"), "recipe": {k: r.get(k) for k in ("mood", "scale", "camera", "movement", "light",
+                                                                                  "tags", "form", "surface", "optics", "timing")},
+              "license": CPP3D_LICENSE})
+
+
+@routes.get("/api/cpp3d/still/{n}")
+async def api_cpp3d_still(request):
+    try:
+        p = request.app["ctx"].cpp3d.still(int(request.match_info["n"]))
+    except ValueError:
+        p = None
+    if not p:
+        return J({"error": "not found"}, 404)
+    return web.FileResponse(p, headers={"Cache-Control": "max-age=86400"})
+
+
+@routes.post("/api/render_cpp_3d")
+async def api_render_cpp_3d(request):
+    try:
+        job = request.app["ctx"].jobs.submit_cpp3d(await request.json())
+    except ValueError as e:
+        return J({"error": str(e)}, 400)
+    return J(request.app["ctx"].jobs.public(job["id"]))
+
+
+@routes.post("/api/cpp3d/to-ref")
+async def api_cpp3d_to_ref(request):
+    """ส่งคลิปจาก outputs/ ไปเป็นวิดีโออ้างอิง (refmods/cpp3d/) สำหรับโหมด V2V/Ref2VA ของ ComfyUI"""
+    ctx, b = request.app["ctx"], await request.json()
+    src = _safe(ctx.output_dir, str(b.get("file") or ""))
+    if not src or not src.lower().endswith(VIDEO_EXT):
+        return J({"error": "ไม่พบไฟล์วิดีโอใน outputs/"}, 404)
+    dst_dir = os.path.join(ctx.input_dir, "cpp3d")
+    os.makedirs(dst_dir, exist_ok=True)
+    name = os.path.basename(src)   # ชื่อใน outputs/ ไม่ซ้ำอยู่แล้ว ถ้าเคยส่งไปแล้วใช้ไฟล์เดิม
+    dst = os.path.join(dst_dir, name)
+    if not os.path.exists(dst):
+        await asyncio.to_thread(_copy_part, src, dst)
+    return J({"ok": True, "name": f"cpp3d/{name}", "media": ctx.ref_media()})
+
+
+def _copy_part(src, dst):
+    import shutil
+    shutil.copyfile(src, dst + ".part")
+    os.replace(dst + ".part", dst)
 
 
 # ----------------------------------------------------------------------- ✨ Upscale Video Only
@@ -881,6 +1153,8 @@ async def api_upscale_sources(request):
             for f in files:
                 if f.lower().endswith((".mp4", ".mov", ".webm", ".mkv")) and not f.startswith("."):
                     p = os.path.join(root, f)
+                    if ctx.hidden.file_hidden(os.path.relpath(p, ctx.output_dir).replace(os.sep, "/")):
+                        continue
                     out.append({"file": os.path.relpath(p, ctx.output_dir).replace(os.sep, "/"),
                                 "mtime": os.path.getmtime(p), "size_mb": round(os.path.getsize(p) / 1024**2, 1)})
         return sorted(out, key=lambda x: -x["mtime"])[:300]
@@ -1092,14 +1366,34 @@ async def _ai(request, fn):
         return J({"error": _gemini_error(e)}, 502)
 
 
+@routes.post("/api/autoflow/check")
+async def api_autoflow_check(request):
+    """กดที่ไฟ AutoFlow: ตรวจ Broker ใหม่ทันที ถ้ามีแค่ Webhook ส่งข้อความทดสอบ 1 ครั้ง (ผู้ใช้กดเอง)"""
+    ctx = request.app["ctx"]
+    cfg = __import__("autoflow").config()
+    if cfg["webhook"] and not cfg["broker"]:
+        await asyncio.to_thread(notify.send_sync, "ping", "🔔 RMB Studio ทดสอบ AutoFlow", "ทดสอบการเชื่อมต่อจาก RMB Video Studio")
+    if cfg["broker"]:
+        await asyncio.to_thread(ctx.autoflow.check)
+    return J(ctx.autoflow.brief())
+
+
 @routes.post("/api/ai/split")
 async def api_ai_split(request):
     async def fn(ctx, b):
         style, mode = _preset_style(ctx, b.get("preset"))
         durations = ctx.registry().get("video", {}).get("durations", [3, 4, 5, 8, 10])
+        lock = None
+        if b.get("lock_image"):        # 🎬 แตกเป็น Storyboard จากภาพหลัก: ล็อกตัวละคร + สไตล์ทุกช็อต
+            p = _safe(ctx.input_dir, str(b["lock_image"]))
+            if not p or not os.path.isfile(p):
+                raise FileNotFoundError("ไม่พบภาพหลักใน refmods/")
+            data = await asyncio.to_thread(lambda: open(p, "rb").read())
+            lock = await asyncio.to_thread(ctx.gemini.lock_reference, data)
         shots = await asyncio.to_thread(ctx.gemini.split_script, b.get("script", ""), style=style, mode=mode,
-                                        characters=b.get("characters", []), shots=b.get("shots"), durations=durations)
-        return {"shots": shots}
+                                        characters=b.get("characters", []), shots=b.get("shots"), durations=durations,
+                                        lock=lock)
+        return {"shots": shots, "lock": lock}
     return await _ai(request, fn)
 
 
@@ -1118,6 +1412,20 @@ async def api_ai_image(request):
         data = await asyncio.to_thread(read)
         return await asyncio.to_thread(ctx.gemini.image_prompt, data, style=style, mode=mode,
                                        name=b.get("name") or os.path.splitext(os.path.basename(p))[0])
+    return await _ai(request, fn)
+
+
+@routes.post("/api/ai/video-style")
+async def api_ai_video_style(request):
+    """🎥 V2I: ให้ Gemini อ่านคีย์เฟรม (ภาพใน refmods/) แล้วสรุปสไตล์ + prompt ตั้งต้น"""
+    async def fn(ctx, b):
+        paths = [_safe(ctx.input_dir, str(x)) for x in (b.get("images") or [])[:6]]
+        paths = [p for p in paths if p and os.path.isfile(p)]
+        if not paths:
+            raise FileNotFoundError("ยังไม่มีคีย์เฟรม: กด 🖼 ดึงคีย์เฟรม ก่อน")
+        style, mode = _preset_style(ctx, b.get("preset"))
+        frames = await asyncio.to_thread(lambda: [open(p, "rb").read() for p in paths])
+        return await asyncio.to_thread(ctx.gemini.video_style, frames, style=style, mode=mode)
     return await _ai(request, fn)
 
 
@@ -1155,6 +1463,7 @@ async def ws_live(request):
     ws = web.WebSocketResponse(heartbeat=25)
     await ws.prepare(request)
     seq = max(0, ctx.log.seq - 300)
+    sseq = max(0, ctx.slog.seq - 300)
     watch = {"job": None}
 
     async def reader():
@@ -1173,6 +1482,10 @@ async def ws_live(request):
             if new:
                 seq = new[-1][0]
                 payload["log"] = new
+            snew = ctx.slog.since(sseq, limit=300)
+            if snew:
+                sseq = snew[-1][0]
+                payload["slog"] = snew
             jid = watch["job"] or ctx.jobs.current
             if jid and jid in ctx.jobs.jobs:
                 payload["job"] = ctx.jobs.public(jid)
@@ -1252,14 +1565,20 @@ async def on_startup(app):
     ctx.cu.start()
     app["gemini_health"] = asyncio.create_task(_gemini_health_loop(ctx))
     app["janitor"] = asyncio.create_task(_janitor_loop(ctx))
+    app["autoflow"] = asyncio.create_task(_autoflow_loop(ctx))
     await ctx.comfy.start()
     ctx.jobs = JobManager(ctx)
     ctx.gpu_lock = asyncio.Lock()
     app["worker"] = asyncio.create_task(ctx.jobs.worker())
-    ctx.autoflow = AutoflowWorker(ctx)
-    if ctx.autoflow.enabled:                 # RMB_AUTOFLOW=1 เปิดตั้งแต่เริ่ม (ค่าเริ่มต้นปิด: โหมด Manual เหมือนเดิม)
-        ctx.autoflow.start()
+    app["cpu_worker"] = asyncio.create_task(ctx.jobs.cpu_worker())
+    if ctx.cpp3d.available:
+        app["cpp3d_probe"] = asyncio.create_task(asyncio.to_thread(ctx.cpp3d.status))   # หาคอมไพเลอร์ล่วงหน้า
+    # AutoFlow Background Worker (เฟส 4) แยกชื่อจาก ctx.autoflow ซึ่งเป็นไฟสถานะ Broker/Webhook ของ v2.7
+    ctx.af_worker = AutoflowWorker(ctx)
+    if ctx.af_worker.enabled:                # RMB_AUTOFLOW=1 เปิดตั้งแต่เริ่ม (ค่าเริ่มต้นปิด: โหมด Manual เหมือนเดิม)
+        ctx.af_worker.start()
     app["proxy_session"] = ClientSession(timeout=ClientTimeout(total=None, sock_connect=10), auto_decompress=False)
+    ctx.slog.add(f"RMB Video Studio v{UI_VERSION} เริ่มทำงาน · ComfyUI {ctx.args.comfy_url}")
 
 
 def janitor_once(ctx, max_age_s: float = 6 * 3600) -> dict:
@@ -1309,19 +1628,60 @@ async def _gemini_health_loop(ctx):
         await asyncio.sleep(600)
 
 
+async def _autoflow_loop(ctx):
+    """ตรวจ Broker ทุก 5 นาที (หรือทันทีเมื่อค่าตั้งเปลี่ยน) ไม่ได้ตั้งค่า = ไม่ยิงอะไรเลย"""
+    while True:
+        if ctx.autoflow.due():
+            try:
+                await asyncio.to_thread(ctx.autoflow.check)
+            except Exception as e:   # ห้ามให้ loop ตาย
+                ctx.autoflow.result = {"state": "bad", "text": f"ตรวจ AutoFlow ไม่สำเร็จ: {type(e).__name__}"}
+        await asyncio.sleep(15)
+
+
 async def on_cleanup(app):
     app["gemini_health"].cancel()
+    app["autoflow"].cancel()
     app["janitor"].cancel()
     app["ctx"].cu.stop()
     app["worker"].cancel()
-    if app["ctx"].autoflow:
-        await app["ctx"].autoflow.stop()
+    if app["ctx"].af_worker:
+        await app["ctx"].af_worker.stop()
     await app["proxy_session"].close()
     await app["ctx"].comfy.close()
 
 
+QUIET_GET = ("/api/system-status", "/api/logs", "/api/jobs", "/api/dashboard", "/api/cu", "/api/outputs/",
+             "/api/upscale/probe", "/api/refmods", "/api/chips")
+
+
+@web.middleware
+async def api_log_mw(request, handler):
+    """บันทึกการเรียก Backend API ลง 📜 Live Log (คำสั่งที่เปลี่ยนข้อมูล, คำขอที่ผิดพลาด, คำขอที่ช้า)"""
+    path = request.path
+    if not path.startswith("/api/"):
+        return await handler(request)
+    ctx, t0 = request.app["ctx"], time.monotonic()
+    try:
+        resp = await handler(request)
+    except web.HTTPException as e:
+        ctx.slog.add(f"{request.method} {path} → {e.status}", "warn" if e.status < 500 else "error")
+        raise
+    except Exception as e:  # noqa: BLE001
+        ctx.slog.add(f"{request.method} {path} → 500 {type(e).__name__}: {e}", "error")
+        raise
+    ms = (time.monotonic() - t0) * 1000
+    st = getattr(resp, "status", 200)
+    if path in ("/api/chips/use", "/api/chips/sync") and st < 400:
+        return resp
+    if st >= 400 or request.method != "GET" or (ms > 3000 and not path.startswith(QUIET_GET)):
+        ctx.slog.add(f"{request.method} {path} → {st} · {ms:.0f} ms",
+                     "error" if st >= 500 else "warn" if st >= 400 else "info")
+    return resp
+
+
 def make_app(args) -> web.Application:
-    app = web.Application(client_max_size=200 * 1024**2)
+    app = web.Application(client_max_size=200 * 1024**2, middlewares=[api_log_mw])
     app["ctx"] = Ctx(args)
     app.add_routes(routes)
     app.router.add_static("/static/", STATIC)
@@ -1339,6 +1699,8 @@ def main(argv=None):
     ap.add_argument("--output-dir", default=None, help="output ของ ComfyUI (ค่าเริ่มต้น WORK_DIR/outputs)")
     ap.add_argument("--local-models-dir", default="/content/ComfyUI/models")
     ap.add_argument("--comfy-log", default="/content/comfyui.log")
+    ap.add_argument("--cpp3d-dir", default=os.environ.get("RMB_CPP3D_DIR", "/content/cpp-3d-styles"),
+                    help="sparse clone ของ petergpt/cpp-3d-styles (ขั้นที่ 2 ของ notebook)")
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=7860)
     args = ap.parse_args(argv)

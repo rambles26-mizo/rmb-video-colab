@@ -20,25 +20,26 @@
       <small id="brandSub" class="muted">กำลังโหลด...</small>
     </div>
   </div>
-  <nav class="viewtabs" id="viewTabs">
-    <button data-view="studio" class="on">Studio</button>
-    <button data-view="dashboard">Dashboard<i class="qdot" id="qDot" hidden></i></button>
+  <nav class="viewtabs" id="viewTabs" aria-label="หน้าจอหลัก">
+    <button data-view="studio" class="on" title="🎬 สร้างงาน (Studio) · Alt+Q"><i>🎬</i><span>สร้างงาน</span></button>
+    <button data-view="story" title="🎞 สตอรี่บอร์ด (Storyboard): ตารางช็อตเต็มจอ แก้ Prompt/ภาพรายช็อต แล้วเรนเดอร์ทั้งโปรเจกต์ · Alt+W"><i>🎞</i><span>สตอรี่บอร์ด</span><b class="vt-n" id="vtStoryN" hidden></b></button>
+    <button data-view="tools" title="✨ เครื่องมือเสริม (Tools &amp; 3D): Upscale Video Only และ 🧊 C++ 3D Scene · Alt+E"><i>✨</i><span>เครื่องมือเสริม</span></button>
+    <button data-view="gallery" title="📁 คลังผลงาน (Gallery): การ์ดประวัติทั้งหมดแบบเต็มจอ · Alt+R"><i>📁</i><span>คลังผลงาน</span></button>
+    <i class="vt-sep" aria-hidden="true"></i>
+    <button data-view="dashboard" title="📊 Dashboard: CU, สุขภาพเครื่อง, สถิติ · Alt+D"><i>📊</i><span>Dashboard</span><i class="qdot" id="qDot" hidden></i></button>
   </nav>
-  <nav class="modes" id="modes">
-    <button data-mode="ref2va" class="on">✨ Ref2VA</button>
-    <button data-mode="fl2va">🎞️ FL2VA / T2V</button>
-    <button data-mode="image">🖼️ Image</button>
-  </nav>
+  <button class="loglink" id="logDrawerBtn" title="📜 Live Log: log สดของ ComfyUI และ Backend API" aria-controls="logDrawer">📜<span> Live Log</span><i class="ldot" id="logDot" hidden></i></button>
   <div class="hdr-right">
-    <div class="sdots" aria-label="สถานะระบบ">
-      <span class="sdot" id="pillDrive" data-tip="Google Drive"><i class="led"></i><span>Drive</span></span>
-      <span class="sdot" id="pillComfy" data-tip="ComfyUI"><i class="led"></i><span>ComfyUI</span></span>
-      <span class="sdot" id="pillGemini" data-tip="Gemini API"><i class="led"></i><span>Gemini</span></span>
-      <span class="sdot" id="pillGpu" data-tip="GPU"><i class="led"></i><span>GPU</span></span>
-    </div>
     <span class="ticker idle" id="ticker" data-tip="อัตราประมวลผล / รับส่งข้อมูลจริงของเครื่อง Colab">
       <i class="arr up">▲</i><i class="arr down">▼</i><b id="tkVal">0.0</b><small id="tkUnit">KB/s</small><span id="tkExtra"></span>
     </span>
+    <div class="sdots compact" aria-label="สถานะระบบ">
+      <span class="sdot" id="pillComfy" data-tip="ComfyUI"><i class="led"></i><span>ComfyUI</span></span>
+      <span class="sdot" id="pillDrive" data-tip="Google Drive"><i class="led"></i><span>Drive</span></span>
+      <span class="sdot" id="pillGemini" data-tip="Gemini API"><i class="led"></i><span>Gemini</span></span>
+      <span class="sdot" id="pillAuto" data-tip="AutoFlow · ยังไม่ได้ตั้งค่า"><i class="led"></i><span>AutoFlow</span></span>
+      <span class="sdot" id="pillGpu" data-tip="GPU" hidden><i class="led"></i><span>GPU</span></span>
+    </div>
     <div class="cu-wrap">
       <button class="cu-badge" id="cuBadge" data-tip="ยอด Compute Units คงเหลือ (บัญชีกลางบน Drive) คลิกเพื่อปรับยอด">⚡ <b id="cuVal">---.--</b> <small>CU</small><small class="cu-rate" id="cuRate"></small></button>
       <div class="cu-pop glass" id="cuPop" hidden>
@@ -60,6 +61,24 @@
   </div>
 </header>
 <div id="banner" class="banner" hidden></div>
+
+<!-- ======================= Pipeline Stepper (แสดงทุกแท็บ) ======================= -->
+<div class="pipe glass" id="pipe" aria-live="polite">
+  <ol class="psteps" id="pSteps">
+    <li data-k="prepare"><i>1</i><span>เตรียมระบบ</span></li>
+    <li data-k="shots"><i>2</i><span>สร้างภาพ/ช็อต</span></li>
+    <li data-k="render"><i>3</i><span>เรนเดอร์วิดีโอ</span></li>
+    <li data-k="upscale"><i>4</i><span>อัปสเกล</span></li>
+    <li data-k="save"><i>5</i><span>บันทึก Drive</span></li>
+  </ol>
+  <div class="pinfo">
+    <span class="led" id="pLed"></span><b id="pLabel">พร้อม</b><span class="muted small pdetail" id="pDetail">งานถัดไปจะแสดงขั้นตอนที่นี่</span>
+  </div>
+  <div class="pbar"><i id="pBar"></i></div>
+  <span class="mono ppct" id="pPct">–</span>
+  <span class="small muted peta">ETA <b class="mono" id="pEta">--</b></span>
+  <button class="x" id="pOpen" title="ดูงานนี้">↗</button>
+</div>
 
 <!-- ======================= Workstation (3 columns) ======================= -->
 <main id="workstation" class="ws">
@@ -186,6 +205,42 @@
 
   <!-- ---------------- CENTER: output stage, render bar & prompt ---------------- -->
   <section class="col col-center">
+    <div class="card inmode-card">
+      <div class="inmodes" id="inModes" role="tablist" aria-label="โหมดอินพุต">
+        <button data-in="p2i" title="Prompt → Image → Storyboard: สร้างภาพหลักจากข้อความ แล้วกด 🎬 แตกเป็น Storyboard · Alt+1"><i>🖼</i><b>Prompt → Image</b><small>→ Storyboard</small></button>
+        <button data-in="t2v" title="Prompt → Video (T2V): วิดีโอจากข้อความล้วน · Alt+2"><i>📝</i><b>Prompt → Video</b><small>T2V</small></button>
+        <button data-in="i2v" title="Image Ref → Video (I2V / Ref2V): วิดีโอจากภาพตัวละคร/ภาพอ้างอิง · Alt+3"><i>🧍</i><b>Image Ref → Video</b><small>I2V / Ref2V</small></button>
+        <button data-in="i2s" title="Image Ref → Storyboard: ใช้ภาพอ้างอิงล็อกตัวละครแล้วแตกเป็นหลายช็อต · Alt+4"><i>🎞</i><b>Image Ref → Story</b><small>ล็อกตัวละคร</small></button>
+        <button data-in="v2x" title="Ref Video → Image / Clone: ดึงคีย์เฟรม/สไตล์ (V2I) หรือโคลนการเคลื่อนไหว (V2V) · Alt+5"><i>🎥</i><b>Ref Video → Clone</b><small>V2I / V2V</small></button>
+        <button data-in="fl2v" title="First-Last Frame → Video (FL2V): กำหนดภาพเริ่มและภาพจบ · Alt+6"><i>⏭</i><b>First-Last → Video</b><small>FL2V</small></button>
+      </div>
+      <div class="inhint small" id="inHint"></div>
+      <div class="v2x" id="v2xPanel" hidden>
+        <div class="seg" id="v2xSeg"><button data-v="v2i">🖼 V2I · ดึงคีย์เฟรม / อ่านสไตล์</button><button data-v="v2v">🎥 V2V · โคลนการเคลื่อนไหว</button></div>
+        <div class="v2x-body">
+          <div class="v2x-vid" id="v2xVid"><span class="muted small">🎥 ยังไม่ได้เลือกวิดีโอต้นแบบ</span></div>
+          <div class="v2x-ctl">
+            <label class="lbl">วิดีโอต้นแบบ (refmods/)
+              <span class="row tight"><select id="v2xFile"></select><label class="ok-btn sm upl2" title="อัปโหลดวิดีโอ (แปลงเป็น 24 fps ≤ 15 วิ อัตโนมัติ)">⬆<input type="file" accept="video/*" id="v2xUp" hidden></label></span>
+            </label>
+            <div id="v2iBox">
+              <div class="row wrap gap"><label class="small">คีย์เฟรม <input id="v2iN" type="number" min="2" max="12" value="6" class="w80"></label>
+                <button id="v2iGo" class="sm">🖼 ดึงคีย์เฟรม</button><button id="v2iStyle" class="ai sm" title="ให้ Gemini อ่านคีย์เฟรมแล้วสรุปสไตล์ + เขียน Prompt">✨ อ่านสไตล์ภาพ</button></div>
+              <div class="tiny muted">คลิกคีย์เฟรม = ใส่เป็นภาพอ้างอิง (Picture) · ดับเบิลคลิก = ใช้เป็นเฟรมแรกในโหมด First-Last</div>
+            </div>
+            <div id="v2vBox">
+              <div class="lbl">ตัวควบคุมการเคลื่อนไหว
+                <div class="seg" id="v2vType"><button data-v="canny" title="ใช้เส้นขอบของวิดีโอ: คงท่าทาง/องค์ประกอบ เปลี่ยนหน้าตาได้มาก">✏️ เส้นขอบ (Canny)</button><button data-v="raw" title="ใช้ภาพจริงทั้งเฟรม: ผลใกล้ต้นฉบับ">🎞 ภาพจริง</button></div></div>
+              <label class="lbl">ความแรงของการควบคุม <b class="mono" id="v2vStrV">1.00</b><input id="v2vStr" type="range" min="0.3" max="1.5" step="0.05" value="1"></label>
+              <label class="lbl">ภาพอ้างอิงหน้าตา/สไตล์ (ไม่บังคับ)<select id="v2vRef"></select></label>
+              <div class="tiny muted" id="v2vNote"></div>
+            </div>
+          </div>
+        </div>
+        <div class="kf-strip" id="v2iFrames"></div>
+        <div class="v2i-out small" id="v2iOut" hidden></div>
+      </div>
+    </div>
     <div class="card stage-card">
       <div class="card-h"><span class="dot"></span>แสดงผลลัพธ์ล่าสุด (Output Stage)<span class="sp"></span><span class="badge mono" id="resBadge">864 × 480</span></div>
       <div class="stage" id="stage">
@@ -211,8 +266,10 @@
         <button id="lastFrameBtn" class="sm accent-btn" disabled title="ดึงเฟรมสุดท้ายของวิดีโอที่แสดงอยู่ ไปเป็นภาพเริ่มของช็อตถัดไป">📸 ใช้เฟรมสุดท้ายต่อช็อตถัดไป</button>
         <span class="small muted" id="lastFrameNote"></span>
         <span class="sp"></span>
+        <button id="toStoryBtn" class="sm story-btn" hidden title="ใช้ภาพนี้เป็นภาพหลัก (ล็อกตัวละคร + สไตล์) แล้วให้ Gemini แตกเป็นหลายช็อตในแท็บสตอรี่บอร์ด">🎬 แตกเป็น Storyboard</button>
         <button id="upOnlyBtn" class="sm up-btn" title="อัพสเกลไฟล์ .mp4 ที่มีอยู่ (จาก outputs/ หรืออัปโหลดจากเครื่อง) โดยไม่ต้องเจนใหม่">✨ Upscale Video Only</button>
       </div>
+      <div class="hstrip-h"><span class="tiny muted">Recent Takes</span><span class="sp"></span><button class="link tiny" id="toGallery">📁 ดูทั้งหมดในคลังผลงาน →</button></div>
       <div class="hstrip" id="histStrip"></div>
     </div>
 
@@ -242,7 +299,7 @@
     <div class="card prompt-card">
       <div class="card-h"><span class="dot"></span>คำสั่งบรรยาย (Prompt)</div>
       <div class="row wrap gap toolbar">
-        <button id="storyBtn" class="sm" title="สลับโหมดช็อตเดียว / หลายช็อต">🎬 หลายช็อต (Storyboard)</button>
+        <button id="storyBtn" class="sm" title="เปิดแท็บสตอรี่บอร์ด (หลายช็อตเต็มจอ)">🎞 สตอรี่บอร์ด</button>
         <button id="beatBtn" class="sm" title="แทรกตัวคั่นจังหวะสำหรับคลิปยาว 20–60 วินาที">＋ คั่นจังหวะ ||</button>
         <button id="translateBtn" class="ai sm">✨ แปลงไทย → Prompt</button>
         <button id="undoBtn" class="sm" title="คืนข้อความก่อนแปล" disabled>↶</button>
@@ -250,20 +307,9 @@
         <span class="sp"></span>
         <span class="small muted" id="promptInfo"></span>
       </div>
-      <div class="qchips" id="chips" title="คลิกเพื่อแทรกตรงตำแหน่งเคอร์เซอร์"></div>
+      <div class="qchips" id="chips" title="คลิกเพื่อแทรกตรงตำแหน่งเคอร์เซอร์ (ปุ่มที่ใช้บ่อยขึ้นมาก่อนอัตโนมัติ)"></div>
       <div id="singleBox">
         <textarea id="prompt" rows="9" placeholder="พิมพ์บรรยายเป็นภาษาไทย เช่น &lt;Picture 1&gt; หญิงสาวยืนในร้านกาแฟ พูดว่า &quot;สวัสดีค่ะ&quot; กล้องค่อย ๆ ดันเข้า แล้วกด ✨ แปลงไทย → Prompt&#10;คลิปยาว 20–60 วินาที: กด ＋ คั่นจังหวะ || เพื่อแบ่งบทพูดแต่ละช่วง"></textarea>
-      </div>
-      <div id="storyBox" hidden>
-        <details class="ai-box" id="splitBox">
-          <summary>✨ แตกสคริปต์ภาษาไทยเป็นหลายช็อต <span class="ai-tag">Gemini</span></summary>
-          <textarea id="script" rows="3" placeholder="เล่าเรื่องทั้งฉากเป็นภาษาไทย"></textarea>
-          <div class="row"><label class="small">จำนวนช็อต <input id="splitN" type="number" min="1" max="12" placeholder="อัตโนมัติ" class="w80"></label><span class="sp"></span><button id="splitBtn" class="ai sm">✨ แตกเป็นช็อต</button></div>
-        </details>
-        <div id="shots"></div>
-        <div class="row"><button id="addShot" class="sm">+ เพิ่มช็อต</button><span class="sp"></span>
-          <span class="small muted" id="queueInfo"></span>
-          <button id="queueBtn" class="sm primary-sm" title="เรนเดอร์ไล่ช็อต 1 ถึงช็อตสุดท้ายอัตโนมัติ">▶ เรนเดอร์ทั้งคิว</button></div>
       </div>
       <details class="sub">
         <summary class="small muted">สไตล์รวม (ใส่หน้า prompt ทุกช็อต)</summary>
@@ -479,6 +525,146 @@
   </details>
 </main>
 
+<!-- ======================= 🎞 สตอรี่บอร์ด (เต็มจอ) ======================= -->
+<main id="storyView" class="vw story" hidden>
+  <section class="story-main" id="storyMain">
+      <div id="storyBox">
+        <details class="card ai-box sb-head" id="splitBox" open>
+          <summary class="card-h"><span class="dot"></span>✨ แตกสคริปต์เป็นหลายช็อต <span class="ai-tag">Gemini</span><span class="sp"></span><span class="chev">▾</span></summary>
+          <div class="sb-grid">
+            <div class="sb-lock">
+              <div class="sb-lockimg" id="lockThumb"><span class="muted tiny">ภาพหลัก</span></div>
+              <label class="lbl">ภาพหลัก (ล็อกตัวละคร + สไตล์ทุกช็อต)<select id="lockImg"></select></label>
+              <div class="tiny muted" id="lockInfo"></div>
+            </div>
+            <div class="sb-script">
+              <textarea id="script" rows="4" placeholder="เล่าเรื่องทั้งฉากเป็นภาษาไทย เช่น หญิงสาวเดินเข้าร้านกาแฟตอนฝนตก สั่งกาแฟ แล้วนั่งมองหน้าต่าง"></textarea>
+              <div class="row wrap gap"><label class="small">จำนวนช็อต <input id="splitN" type="number" min="1" max="12" placeholder="อัตโนมัติ" class="w80"></label><span class="sp"></span>
+                <button id="splitBtn" class="ai sm">🎬 แตกเป็น Storyboard</button></div>
+            </div>
+          </div>
+        </details>
+        <div id="shots"></div>
+        <div class="row"><button id="addShot" class="sm">+ เพิ่มช็อต</button><span class="sp"></span>
+          <span class="small muted" id="queueInfo"></span>
+          <button id="queueBtn" class="sm primary-sm" title="เรนเดอร์ไล่ช็อต 1 ถึงช็อตสุดท้ายอัตโนมัติ">▶ เรนเดอร์ทั้งคิว</button></div>
+      </div>
+  </section>
+  <aside class="story-side" id="storySide">
+    <div class="card sb-sum">
+      <div class="card-h"><span class="dot"></span>🎞 โปรเจกต์สตอรี่บอร์ด<span class="sp"></span><span class="badge" id="sbCount">0 ช็อต</span></div>
+      <label class="lbl">โมเดล<select id="sbPreset"></select></label>
+      <div class="kv2 small"><span>ขนาด · สัดส่วน</span><b class="mono" id="sbSize">–</b></div>
+      <div class="kv2 small"><span>ความยาวรวม</span><b class="mono" id="sbDur">–</b></div>
+      <div class="kv2 small"><span>อัพสเกล</span><b id="sbUp">–</b></div>
+      <div class="kv2 small"><span>ภาพอ้างอิง</span><b id="sbRefs">–</b></div>
+      <div class="row wrap gap"><button class="sm" id="sbToStudio" title="ภาพอ้างอิง, LoRA, ขนาด, อัพสเกล และพารามิเตอร์อื่น ๆ ใช้ค่าเดียวกับหน้าสร้างงาน">⚙ ปรับค่าในหน้าสร้างงาน</button></div>
+    </div>
+    <div id="sbRenderHome"></div>
+    <div class="card sb-chips"><div class="card-h"><span class="dot"></span>⌨ คีย์ลัด Prompt <span class="tiny muted">(แทรกในช็อตที่คลิกล่าสุด)</span></div><div id="sbChipsHome"></div></div>
+  </aside>
+</main>
+
+<!-- ======================= ✨ เครื่องมือเสริม (Tools & 3D) ======================= -->
+<main id="toolsView" class="vw tools" hidden>
+  <div class="tools-bar">
+    <div class="seg" id="toolsSeg"><button data-sub="up">✨ Upscale Video Only</button><button data-sub="c3" class="c3-tab">🧊 C++ 3D Scene</button></div>
+    <span class="tiny muted" id="toolsNote"></span>
+  </div>
+  <section class="card tools-up" id="toolsUp">
+    <div class="card-h"><span class="dot"></span>✨ อัพสเกลไฟล์วิดีโอที่มีอยู่ <small class="muted">(Upscale Video Only · ไม่เจนใหม่)</small></div>
+    <div class="up-grid">
+      <div class="up-src">
+        <label class="up-drop" id="upDrop">
+          <input type="file" id="upFile" accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm,.mkv" multiple hidden>
+          <b>⬆ ลากไฟล์ .mp4 มาวาง หรือคลิกเลือกจากเครื่อง</b>
+          <small class="muted">อัปโหลดลง <code>outputs/uploads/</code> บน Drive (ไม่แปลงไฟล์ ไม่ตัดความยาว)</small>
+          <div class="up-prog" id="upProg" hidden><i></i></div>
+        </label>
+        <div class="row up-filter"><b class="small">📁 เลือกจาก outputs/</b><span class="sp"></span><input id="upSearch" placeholder="ค้นหาชื่อไฟล์..." autocomplete="off"></div>
+        <div class="up-list" id="upList"><div class="muted small">กำลังโหลด...</div></div>
+      </div>
+      <div class="up-cfg">
+        <div class="sub-h">สูตรอัพสเกล</div>
+        <div class="up-opts" id="upOpts"></div>
+        <div class="sub-h">ไฟล์ที่จะอัพสเกล <span class="badge" id="upCount">0</span><span class="sp"></span><button class="sm" id="upClear">ล้าง</button></div>
+        <div class="up-sel" id="upSel"><div class="muted small">ยังไม่ได้เลือกไฟล์</div></div>
+        <div class="guard ok up-warn" id="upWarn" hidden></div>
+        <div class="row"><span class="small muted" id="upEta"></span><span class="sp"></span>
+          <button class="primary-sm" id="upGo" disabled>✨ เริ่มอัพสเกล</button></div>
+      </div>
+    </div>
+  </section>
+  <section id="cpp3dView" class="c3">
+  <section class="col c3-lib">
+    <div class="card c3-libcard">
+      <div class="card-h"><span class="dot c3dot"></span>🧊 คลังสไตล์ C++ 3D <span class="badge" id="c3Total">0</span><span class="sp"></span>
+        <span class="c3-lic" title="ที่มา: github.com/petergpt/cpp-3d-styles · Copyright (c) 2026 petergpt and contributors">⚖ MIT - ตรวจสอบสิทธิ์รายไฟล์ก่อนใช้เชิงพาณิชย์</span></div>
+      <div class="row c3-filter">
+        <input id="c3Search" type="search" placeholder="ค้นหา: เลขสไตล์ (#503) หรือคำ เช่น rain neon reflections, paper, glass">
+        <select id="c3Col" class="w-auto"><option value="">ทุกหมวด</option></select>
+      </div>
+      <div class="c3-grid" id="c3Grid"></div>
+      <div class="c3-empty" id="c3Empty" hidden></div>
+    </div>
+  </section>
+  <section class="col c3-side">
+    <div class="banner warn-banner" id="c3Off" hidden></div>
+    <div class="card c3-pick" id="c3Pick">
+      <div class="c3-pickhead">
+        <div class="c3-still" id="c3Still"></div>
+        <div class="c3-pickinfo">
+          <div class="row"><b class="c3-num" id="c3Num">#–</b><b id="c3Name">เลือกสไตล์จากคลังด้านซ้าย</b></div>
+          <div class="small muted" id="c3Sig"></div>
+          <div class="c3-tags" id="c3Tags"></div>
+        </div>
+      </div>
+      <details class="c3-more"><summary class="small">สูตรของสไตล์นี้ (Gemini ใช้ดัดแปลงโค้ด)</summary><div class="small muted" id="c3Recipe"></div></details>
+    </div>
+    <div class="card">
+      <div class="card-h"><span class="dot c3dot"></span>บรรยายฉาก</div>
+      <textarea id="c3Brief" rows="4" maxlength="2000" placeholder="เช่น เรือข้ามฟากลำสุดท้ายเพิ่งออกไป เห็นแสงไฟสะท้อนในแอ่งน้ำบนท่าเรือ ล้อจักรยานกลิ้งเข้ามาแล้วหยุด"></textarea>
+      <div class="grid2 c3-opts">
+        <label class="lbl">ความยาว<div class="seg" id="c3Sec"><button data-v="3">3 วิ</button><button data-v="4">4 วิ</button><button data-v="5">5 วิ</button><button data-v="6" class="on">6 วิ</button></div></label>
+        <label class="lbl">สัดส่วนภาพ<div class="seg" id="c3Aspect"><button data-v="16:9" class="on">16:9</button><button data-v="9:16">9:16</button></div></label>
+      </div>
+      <label class="check"><input type="checkbox" id="c3Ai" checked> ✨ ให้ Gemini ดัดแปลงโค้ด C++ ตามคำบรรยาย <span class="ai-tag">Gemini</span></label>
+      <div class="hint" id="c3AiHint"></div>
+      <div class="row c3-go"><input id="c3Name2" placeholder="ชื่องาน (ไม่บังคับ)" class="w-name"><span class="sp"></span>
+        <button class="primary" id="c3Go">🧊 สร้างโค้ด + เรนเดอร์</button></div>
+      <div class="tiny muted">ใช้ CPU ในคิวแยก ไม่แย่ง GPU ของ ComfyUI · ไม่มีคำบรรยายหรือไม่มีคีย์ Gemini = เรนเดอร์ฉากต้นฉบับของสไตล์</div>
+    </div>
+    <div class="card c3-out">
+      <div class="card-h"><span class="dot c3dot"></span>ผลลัพธ์<span class="sp"></span><span class="small muted" id="c3Status">ยังไม่มีงาน</span></div>
+      <div class="progress"><div id="c3Bar"></div></div>
+      <div class="c3-stage" id="c3Stage"><div class="empty">ผลงานจะแสดงที่นี่</div></div>
+      <div class="row wrap gap c3-acts" id="c3Acts" hidden>
+        <a class="btnlike sm" id="c3Dl" download>⬇ MP4</a>
+        <a class="btnlike sm" id="c3Zip" download>📦 ซอร์ส C++ (.zip)</a>
+        <button class="sm up-btn" id="c3Up" title="ส่งเข้า ✨ Upscale Video Only">✨ อัพสเกล</button>
+        <button class="sm accent-btn" id="c3Ref" title="ส่งไปโหมด 🎥 Ref Video → Clone ในหน้าสร้างงาน (Wan VACE โคลนการเคลื่อนไหว)">🎥 ใช้เป็นวิดีโอต้นแบบ (V2V)</button>
+        <button class="sm" id="c3Again" title="เรนเดอร์ใหม่ด้วยค่าเดิม">↻ อีกเทค</button>
+      </div>
+      <pre class="log c3-log" id="c3Log">&gt; เลือกสไตล์ บรรยายฉาก แล้วกด 🧊 สร้างโค้ด + เรนเดอร์</pre>
+      <div class="c3-recent" id="c3Recent"></div>
+    </div>
+  </section>
+</section>
+</main>
+
+<!-- ======================= 📁 คลังผลงาน (Gallery เต็มจอ) ======================= -->
+<main id="galleryView" class="vw gal" hidden>
+  <div class="card gal-bar">
+    <div class="seg" id="galSrc"><button data-src="jobs" class="on">🗂 งานทั้งหมด</button><button data-src="files">📄 ไฟล์ใน outputs/</button></div>
+    <div class="seg mini" id="galType"><button data-t="all" class="on">ทั้งหมด</button><button data-t="video">วิดีโอ</button><button data-t="image">ภาพ</button><button data-t="upscale">อัพสเกล</button><button data-t="cpp3d">C++ 3D</button></div>
+    <input id="galSearch" type="search" placeholder="ค้นหาชื่อ / Prompt / โมเดล..." autocomplete="off">
+    <span class="sp"></span><span class="small muted" id="galCount">–</span>
+    <button class="sm" id="galRefresh" title="โหลดใหม่">⟳</button>
+  </div>
+  <div class="gal-grid" id="galGrid"></div>
+  <div class="gal-more" id="galMore" hidden><button class="sm" id="galMoreBtn">โหลดเพิ่ม</button></div>
+</main>
+
 <!-- ======================= Bottom Telemetry Footer ======================= -->
 <footer class="telemetry glass">
   <span class="tm"><i class="led" id="tCpuLed"></i>CPU <span class="tbar"><i id="tCpuBar"></i></span><b class="mono" id="tCpu">0%</b></span>
@@ -501,6 +687,7 @@
     <div class="row wrap gap" style="margin-top:12px">
       <button id="exportBtn">⬇ Export ค่าเป็นไฟล์</button>
       <a class="btnlike" href="comfy/" target="_blank" rel="noopener">🧩 เปิดหน้า ComfyUI เต็ม ↗</a>
+      <button id="unhideBtn" title="การ์ดประวัติที่เลือก “ลบเฉพาะจากหน้าเว็บ” ไว้ (ไฟล์ใน Drive ยังอยู่)">👁 แสดงการ์ดที่ซ่อนไว้ <b id="hiddenCount">0</b></button>
       <button id="restartBtn2">↻ รีสตาร์ท Studio</button>
     </div>
     <h4>คีย์ลัด</h4>
@@ -508,7 +695,8 @@
       <li><kbd>Ctrl</kbd> + <kbd>Enter</kbd> เรนเดอร์</li>
       <li><kbd>Esc</kbd> ปิดหน้าต่าง / ออกจากเต็มจอ</li>
       <li><kbd>Ctrl</kbd> + <kbd>S</kbd> เซฟ Preset ค่าที่ชอบ</li>
-      <li><kbd>Alt</kbd> + <kbd>1</kbd>/<kbd>2</kbd>/<kbd>3</kbd> สลับโหมด</li>
+      <li><kbd>Alt</kbd> + <kbd>1</kbd>–<kbd>6</kbd> สลับโหมดอินพุต</li>
+      <li><kbd>Alt</kbd> + <kbd>Q</kbd>/<kbd>W</kbd>/<kbd>E</kbd>/<kbd>R</kbd>/<kbd>D</kbd> สลับแท็บ สร้างงาน / สตอรี่บอร์ด / เครื่องมือ / คลังผลงาน / Dashboard</li>
     </ul>
   </div>
 </div>
@@ -523,32 +711,6 @@
   </div>
 </div>
 
-<div class="modal" id="upModal" hidden>
-  <div class="modal-box card wide up-box">
-    <div class="card-h">✨ อัพสเกลไฟล์วิดีโอที่มีอยู่ <small class="muted">(Upscale Video Only · ไม่เจนใหม่)</small><span class="sp"></span><button class="sq" data-close>✕</button></div>
-    <div class="up-grid">
-      <div class="up-src">
-        <label class="up-drop" id="upDrop">
-          <input type="file" id="upFile" accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm,.mkv" multiple hidden>
-          <b>⬆ ลากไฟล์ .mp4 มาวาง หรือคลิกเลือกจากเครื่อง</b>
-          <small class="muted">อัปโหลดลง <code>outputs/uploads/</code> บน Drive (ไม่แปลงไฟล์ ไม่ตัดความยาว)</small>
-          <div class="up-prog" id="upProg" hidden><i></i></div>
-        </label>
-        <div class="row up-filter"><b class="small">📁 เลือกจาก outputs/</b><span class="sp"></span><input id="upSearch" placeholder="ค้นหาชื่อไฟล์..." autocomplete="off"></div>
-        <div class="up-list" id="upList"><div class="muted small">กำลังโหลด...</div></div>
-      </div>
-      <div class="up-cfg">
-        <div class="sub-h">สูตรอัพสเกล</div>
-        <div class="up-opts" id="upOpts"></div>
-        <div class="sub-h">ไฟล์ที่จะอัพสเกล <span class="badge" id="upCount">0</span><span class="sp"></span><button class="sm" id="upClear">ล้าง</button></div>
-        <div class="up-sel" id="upSel"><div class="muted small">ยังไม่ได้เลือกไฟล์</div></div>
-        <div class="guard ok up-warn" id="upWarn" hidden></div>
-        <div class="row"><span class="small muted" id="upEta"></span><span class="sp"></span>
-          <button class="primary-sm" id="upGo" disabled>✨ เริ่มอัพสเกล</button></div>
-      </div>
-    </div>
-  </div>
-</div>
 
 <!-- ======================= templates ======================= -->
 <template id="tplLora">
@@ -569,13 +731,59 @@
       <button class="x up" title="เลื่อนขึ้น">↑</button><button class="x down" title="เลื่อนลง">↓</button><button class="x del" title="ลบช็อต">✕</button>
     </div>
     <textarea class="prompt" rows="3" placeholder="พิมพ์ไทยหรืออังกฤษ แล้วกด ✨ แปลงไทย → Prompt ด้านบน"></textarea>
+    <div class="shot-ff"><span class="ffthumb"></span><select class="ff" title="ภาพเริ่มของช็อตนี้ (เฟรมแรก / ภาพนำทาง) ใช้เมื่อไม่ได้ติ๊กเชื่อมภาพต่อเนื่อง"></select></div>
   </div>
 </template>
+
+<!-- ======================= 🧊 C++ 3D Scene (CPU, แยกจาก ComfyUI) ======================= -->
+
+<!-- ======================= 📜 Live Log drawer ======================= -->
+<div class="drawer-bg" id="logDrawerBg" hidden></div>
+<aside class="drawer glass" id="logDrawer" hidden aria-label="Live Log">
+  <div class="card-h"><span class="dot"></span>📜 Live Log<span class="sp"></span><button class="sq" id="ldClose" title="ปิด (Esc)">✕</button></div>
+  <div class="row wrap ld-bar">
+    <div class="seg mini" id="ldSrc"><button data-src="comfy" class="on">ComfyUI</button><button data-src="studio">Backend API</button><button data-src="job">งานปัจจุบัน</button></div>
+    <div class="seg mini" id="ldLevel"><button data-lv="all" class="on">All</button><button data-lv="warn">Warn</button><button data-lv="error">Error</button></div>
+    <span class="sp"></span>
+    <button class="sm" id="ldFollow" title="เลื่อนตามบรรทัดล่าสุดอัตโนมัติ">⤓ ตามล่าสุด</button>
+    <button class="sm" id="ldCopy">📋 Copy Log</button>
+    <button class="sm" id="ldClear">🗑 Clear</button>
+  </div>
+  <pre class="log ld-log" id="ldLog"></pre>
+  <div class="tiny muted ld-foot"><span id="ldCount">0 บรรทัด</span><span class="sp"></span><span id="ldLive">● สด</span></div>
+</aside>
+
+<!-- ======================= 🗑 ลบการ์ดประวัติ ======================= -->
+<div class="modal" id="delModal" hidden>
+  <div class="modal-box card del-box">
+    <div class="card-h">🗑 ลบการ์ดประวัติ<span class="sp"></span><button class="sq" data-close>✕</button></div>
+    <div class="del-head"><div class="del-thumb" id="delThumb"></div><div><b id="delName" class="wrap-any">–</b><div class="tiny muted wrap-any" id="delFiles"></div></div></div>
+    <button class="del-opt" id="delUi"><b>🙈 ลบเฉพาะจากหน้าเว็บ (เก็บไฟล์ใน Drive)</b><small>ซ่อนการ์ดนี้จาก Studio ทันที จำไว้ใน hidden_history.json แม้รีเฟรชก็ไม่กลับมา ไฟล์ต้นฉบับใน Google Drive ไม่ถูกแตะ</small></button>
+    <button class="del-opt danger" id="delBoth"><b>🔥 ลบออกทั้งสองที่ (ลบถาวรจาก Drive)</b><small>ลบไฟล์วิดีโอ .mp4, ภาพปก .png/.jpg และไฟล์เมตา .json ของงานนี้ออกจาก outputs/ ทันที กู้คืนจาก Studio ไม่ได้</small></button>
+    <div class="row"><span class="tiny muted" id="delNote"></span><span class="sp"></span><button class="sm" data-close>ยกเลิก</button></div>
+  </div>
+</div>
+
+<!-- ======================= ＋ พรีเซตคีย์ลัด ======================= -->
+<div class="modal" id="chipModal" hidden>
+  <div class="modal-box card">
+    <div class="card-h">＋ พรีเซตคีย์ลัด Prompt<span class="sp"></span><button class="sq" data-close>✕</button></div>
+    <label class="lbl">ชื่อปุ่ม (Label)<input id="chipLabel" maxlength="40" placeholder="เช่น Rain Window"></label>
+    <label class="lbl">ข้อความ Prompt ที่จะแทรก<textarea id="chipText" rows="3" maxlength="500" placeholder="เช่น raindrops on the window, soft city bokeh"></textarea></label>
+    <div class="row" style="margin-top:10px"><span class="tiny muted">บันทึกลง prompt_chips.json บน Drive ใช้ได้ทุกเครื่อง</span><span class="sp"></span><button class="sm" data-close>ยกเลิก</button><button class="sm primary-sm" id="chipSave">บันทึก</button></div>
+  </div>
+</div>
 
 <script src="static/app.js"></script>
 <script src="static/dashboard.js"></script>
 <script src="static/eleven.js"></script>
 <script src="static/upscale.js"></script>
+<script src="static/livelog.js"></script>
+<script src="static/manage.js"></script>
+<script src="static/cpp3d.js"></script>
+<script src="static/tabs.js"></script>
+<script src="static/flow.js"></script>
+<script src="static/gallery.js"></script>
 <script src="static/autoflow.js"></script>
 </body>
 </html>
