@@ -1,0 +1,72 @@
+/* RMB Studio · v2.11 Design Tokens: ไอคอนเส้นบาง + ธีม Dark Neon Gradient
+   ถอดกลับได้ทั้งไฟล์: ลบ <link> ของไฟล์นี้ใน index.html (และ <script> icons.js) หน้าเว็บกลับเป็น v2.10 ทันที
+   กติกา: นีออนอยู่ที่ "พื้นหลังแอป + แถบบน" เท่านั้น · กล่องงาน (Prompt, การ์ดช็อต, ฟอร์ม, กล่องงาน) = Darkroom Glass เรียบ อ่านง่าย
+   ธีมสว่าง (☀) ไม่เปลี่ยน ยกเว้นขนาด/เส้นของไอคอน */
+
+/* ---------------- ไอคอนเส้นบาง (ทุกธีม) ---------------- */
+.ico { width: 1.15em; height: 1.15em; flex: none; display: inline-block; vertical-align: -.2em; fill: none; stroke: currentColor;
+  stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; overflow: visible; }
+button .ico, .btnlike .ico { width: 15px; height: 15px; vertical-align: -3px; }
+.pill.icon .ico { width: 16px; height: 16px; stroke-width: 1.5; }
+.viewtabs button > i .ico, .sn-item > i .ico, .sn-btn > i .ico { width: 17px; height: 17px; vertical-align: -3px; stroke-width: 1.55; }
+.inmodes button > i .ico { width: 19px; height: 19px; }
+.hm-ico .ico { width: 24px; height: 24px; stroke-width: 1.5; }
+.card-h .ico, .sub-h .ico { width: 15px; height: 15px; opacity: .9; }
+.drop .ico { width: 22px; height: 22px; opacity: .7; }
+.small .ico, .tiny .ico, .badge .ico { width: 1.1em; height: 1.1em; }
+
+/* ---------------- Dark Neon tokens ---------------- */
+[data-theme="dark"] {
+  --bg: #08080e;
+  --neon-pink: #ff2d95; --neon-violet: #8b5cf6; --neon-blue: #3b82f6; --neon-red: #ef4444;
+  /* Darkroom Glass: กล่องงานเรียบ ทึบพอให้ตัวหนังสือชัด */
+  --glass: rgba(17, 18, 26, .94);          /* #11121a */
+  --glass2: #161822;
+  --field: #0d0e15;
+  --line: rgba(255, 255, 255, .07); --line2: rgba(255, 255, 255, .12);
+  --shadow: 0 1px 0 rgba(255, 255, 255, .03) inset, 0 8px 24px rgba(0, 0, 0, .35);
+  --glow1: transparent; --glow2: transparent;
+}
+
+/* พื้นหลังแอป: ดำลึก + แสง ambient จาง ๆ ชมพู → ม่วง → น้ำเงิน → แดง (อยู่หลังทุกอย่าง ไม่ขยับ) */
+[data-theme="dark"] body { background: linear-gradient(180deg, #07070c 0%, #0c0c16 100%) fixed; }
+[data-theme="dark"] .bg-glow {
+  background:
+    radial-gradient(900px 520px at 6% -8%, rgba(255, 45, 149, .13), transparent 62%),
+    radial-gradient(820px 520px at 42% -14%, rgba(139, 92, 246, .14), transparent 64%),
+    radial-gradient(900px 560px at 98% 4%, rgba(59, 130, 246, .12), transparent 62%),
+    radial-gradient(760px 520px at 104% 108%, rgba(239, 68, 68, .08), transparent 60%),
+    radial-gradient(700px 480px at -6% 110%, rgba(139, 92, 246, .07), transparent 60%);
+}
+
+/* แถบบน (Header / Top Status Bar): เข้มโปร่ง + เส้นนีออนบางด้านล่าง */
+[data-theme="dark"] .topbar {
+  background: linear-gradient(90deg, rgba(255, 45, 149, .10), rgba(139, 92, 246, .10) 35%, rgba(59, 130, 246, .09) 70%, rgba(239, 68, 68, .07)), rgba(9, 9, 15, .82);
+  border-bottom: 1px solid transparent;
+  border-image: linear-gradient(90deg, rgba(255, 45, 149, .55), rgba(139, 92, 246, .55), rgba(59, 130, 246, .5), rgba(239, 68, 68, .45)) 1;
+}
+[data-theme="dark"] .logo { background: linear-gradient(135deg, var(--neon-pink), var(--neon-violet) 50%, var(--neon-blue)); box-shadow: 0 0 14px rgba(139, 92, 246, .45); }
+[data-theme="dark"] .topbar .pill, [data-theme="dark"] .topbar .sdots.compact, [data-theme="dark"] .topbar .freegb,
+[data-theme="dark"] .topbar .memhud, [data-theme="dark"] .topbar .ticker, [data-theme="dark"] .topbar .loglink { background: rgba(10, 10, 18, .55); border-color: rgba(255, 255, 255, .1); }
+
+/* แถบขั้นตอน / เมนูซ้าย / ท้ายจอ: เข้มเรียบ ไม่มีนีออน */
+[data-theme="dark"] .pipe, [data-theme="dark"] .sidenav, [data-theme="dark"] .telemetry { background: rgba(11, 11, 18, .9); border-color: var(--line); }
+[data-theme="dark"] .sn-item.on { background: linear-gradient(135deg, rgba(139, 92, 246, .9), rgba(59, 130, 246, .85)); box-shadow: none; }
+[data-theme="dark"] .viewtabs button.on { background: linear-gradient(135deg, rgba(139, 92, 246, .9), rgba(59, 130, 246, .85)); box-shadow: none; }
+
+/* Content Isolation: กล่องงานทุกชนิดพื้นเรียบ ไม่มีแสงเรือง */
+[data-theme="dark"] .card, [data-theme="dark"] .hm-card, [data-theme="dark"] .modal-box, [data-theme="dark"] .drawer,
+[data-theme="dark"] .gcard, [data-theme="dark"] .cu-pop { background: #13141d; border-color: var(--line); backdrop-filter: none; -webkit-backdrop-filter: none; }
+[data-theme="dark"] .card .card, [data-theme="dark"] .sub { background: #161822; }
+[data-theme="dark"] textarea, [data-theme="dark"] input:not([type=range]):not([type=checkbox]):not([type=radio]), [data-theme="dark"] select {
+  background: #0f1017; border-color: rgba(255, 255, 255, .1); }
+[data-theme="dark"] textarea:focus, [data-theme="dark"] input:focus, [data-theme="dark"] select:focus { border-color: rgba(139, 92, 246, .6); outline: none; }
+[data-theme="dark"] .hm-card:hover { box-shadow: 0 0 0 1px rgba(139, 92, 246, .35); }
+[data-theme="dark"] .sp-tl { background: #11121a; backdrop-filter: none; }
+
+/* ปุ่ม Action หลัก: เด่นแต่ไม่ฟุ้ง */
+[data-theme="dark"] button.primary { background: linear-gradient(135deg, #7c5cf0, #3b82f6); box-shadow: 0 2px 10px rgba(91, 110, 246, .28); }
+[data-theme="dark"] button.primary-sm { background: linear-gradient(135deg, #7c5cf0, #3b82f6); }
+[data-theme="dark"] button.primary.busy { background: linear-gradient(135deg, #5d6378, #4a4f63); box-shadow: none; }
+[data-theme="dark"] .pbar i { box-shadow: none; }
+[data-theme="dark"] .psteps li.cur i { box-shadow: 0 0 6px rgba(139, 92, 246, .45); }

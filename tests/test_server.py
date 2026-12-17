@@ -253,7 +253,7 @@ async def main():
             async with s.get(f"{base}/") as r:
                 html = await r.text()
             ok(all(k in html for k in ('id="sideNav"', 'id="homeView"', 'data-view="studio"', 'id="viewTabs"', "static/shell.js",
-                                       'id="upGo"', 'id="spUpAppr"', 'id="afPill"', 'id="pillAuto"', 'id="cmpModal"', "static/compare.js")),
+                                       'id="upGo"', 'id="spUpAppr"', 'id="afPill"', 'id="pillAuto"', 'id="cmpModal"', "static/compare.js", "static/icons.js", "static/theme-neon.css")),
                "index.html: มีเมนูซ้าย + Home และยังมีแท็บเดิม / Upscale / Upscale Approved / ปุ่ม AutoFlow ครบ")
 
             # ---------------- logs
