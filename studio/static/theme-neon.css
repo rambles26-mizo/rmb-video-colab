@@ -53,6 +53,7 @@ button .ico, .btnlike .ico { width: 15px; height: 15px; vertical-align: -3px; }
 [data-theme="dark"] .pipe, [data-theme="dark"] .sidenav, [data-theme="dark"] .telemetry { background: rgba(11, 11, 18, .9); border-color: var(--line); }
 [data-theme="dark"] .sn-item.on { background: linear-gradient(135deg, rgba(139, 92, 246, .9), rgba(59, 130, 246, .85)); box-shadow: none; }
 [data-theme="dark"] .viewtabs button.on { background: linear-gradient(135deg, rgba(139, 92, 246, .9), rgba(59, 130, 246, .85)); box-shadow: none; }
+[data-theme="dark"] .st-tabs button.on { background: linear-gradient(135deg, rgba(139, 92, 246, .9), rgba(59, 130, 246, .85)); box-shadow: none; }
 
 /* Content Isolation: กล่องงานทุกชนิดพื้นเรียบ ไม่มีแสงเรือง */
 [data-theme="dark"] .card, [data-theme="dark"] .hm-card, [data-theme="dark"] .modal-box, [data-theme="dark"] .drawer,

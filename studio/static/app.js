@@ -516,7 +516,7 @@ $("#splitBtn").onclick = (e) => {
       if (!S.style.trim() && r.lock.style) { S.style = r.lock.style; $("#style").value = S.style; }
       setText("#lockInfo", `🔒 ${r.lock.th || r.lock.character}`);
     }
-    renderShots(); save(); toast(`แตกเป็น ${r.shots.length} ช็อตแล้ว${r.lock ? " (ล็อกตัวละคร + สไตล์จากภาพหลัก)" : ""} ตรวจและแก้ได้ก่อนเรนเดอร์`, 5000);
+    renderShots(); save(); RMB.storySub?.("shots"); toast(`แตกเป็น ${r.shots.length} ช็อตแล้ว${r.lock ? " (ล็อกตัวละคร + สไตล์จากภาพหลัก)" : ""} ตรวจและแก้ได้ก่อนเรนเดอร์`, 5000);
   });
 };
 

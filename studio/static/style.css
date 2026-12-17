@@ -955,3 +955,46 @@ body.side-mini .sn-group + .sn-group { border-top: 1px solid var(--line); paddin
 .cmp-tag.l { left: 10px; } .cmp-tag.r { right: 10px; }
 #cmpPos { width: 100%; }
 .up-cmp { padding: 2px 7px; }
+
+/* ============ v2.12 · Phase 2a แท็บย่อย Drama / Storyboard (storytabs.js) ============
+   การ์ดเดิมติด data-st="<แท็บ>" · ไม่มี data-sub (ไม่โหลด storytabs.js) หรือ ☰ ทั้งหมด = หน้าเดียวแบบเดิม */
+.st-tabs { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 3px; padding: 4px; border-radius: 12px;
+  background: var(--field); border: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; flex: none; }
+.st-tabs::-webkit-scrollbar { display: none; }
+.st-tabs button { border: 0; background: transparent; padding: 6px 12px; font-size: 12.5px; white-space: nowrap; border-radius: 9px; color: var(--muted); }
+.st-tabs button:hover { color: var(--text); background: rgba(127,127,160,.10); }
+.st-tabs button.on { color: #fff; background: linear-gradient(135deg, #2fb8ff, var(--accent)); }
+.st-tabs .st-all { font-size: 11.5px; }
+.st-n { font-size: 10.5px; font-weight: 600; padding: 0 6px; border-radius: 999px; background: rgba(127,127,160,.18); margin-left: 2px; }
+.st-n:empty { display: none; }
+.st-tabs button.on .st-n { background: rgba(255,255,255,.22); }
+#storyView[data-sub="script"] #storyMain [data-st]:not([data-st~="script"]),
+#storyView[data-sub="chars"] #storyMain [data-st]:not([data-st~="chars"]),
+#storyView[data-sub="scenes"] #storyMain [data-st]:not([data-st~="scenes"]),
+#storyView[data-sub="shots"] #storyMain [data-st]:not([data-st~="shots"]),
+#storyView[data-sub="timeline"] #storyMain [data-st]:not([data-st~="timeline"]),
+#storyView:not([data-sub]) #storyMain [data-st~="new"],
+#storyView[data-sub="all"] #storyMain [data-st~="new"] { display: none !important; }
+.st-panel { display: flex; flex-direction: column; gap: 9px; }
+.st-chars { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 9px; }
+.st-char { display: flex; gap: 10px; border: 1px solid var(--line); border-radius: 11px; padding: 8px; background: rgba(127,127,160,.04); min-width: 0; }
+.st-char img { width: 84px; height: 112px; object-fit: cover; border-radius: 8px; background: var(--stage); flex: none; }
+.st-cbody { display: flex; flex-direction: column; gap: 5px; min-width: 0; flex: 1; }
+.st-cbody small { color: var(--muted); font-size: 11.5px; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.st-cbody .row { margin-top: auto; }
+.st-imgs { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; }
+.st-imgs figure { margin: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--stage); display: flex; flex-direction: column; }
+.st-imgs img { width: 100%; aspect-ratio: 3/4; object-fit: cover; display: block; }
+.st-imgs figcaption { padding: 3px 6px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.st-imgs button { margin: 4px 6px 6px; justify-content: center; }
+.st-char.locked, .st-imgs figure.locked { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.st-scenes { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 9px; }
+.st-scene { border: 1px solid var(--line); border-radius: 11px; padding: 9px 10px; display: flex; flex-direction: column; gap: 6px; background: rgba(127,127,160,.04); }
+.st-scene p { margin: 0; line-height: 1.5; }
+.st-sh { display: flex; align-items: baseline; gap: 8px; }
+.st-sh b { font-size: 15px; }
+.st-dot { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); }
+.st-dot::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--line2); }
+.st-dot[data-s="approved"]::before { background: var(--ok); } .st-dot[data-s="draft"]::before { background: var(--warn); }
+.st-prev video { width: 100%; max-height: 52vh; border-radius: 10px; background: #000; }
+#spTimeline .tl-clip.sel { outline: 2px solid var(--accent); outline-offset: 1px; }

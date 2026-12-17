@@ -194,6 +194,7 @@
     if (text && !$("#script").value.trim()) $("#script").value = text;
     RMB.applyUI(); RMB.save();
     RMB.setView("story");
+    RMB.storySub?.("script");
     $("#splitBox").open = true;
     if (!$("#script").value.trim()) { $("#script").focus(); return toast("เล่าเรื่องในกล่องสคริปต์ แล้วกด 🎬 แตกเป็น Storyboard", 6000); }
     if (!RMB.state.ai.enabled) return toast("ล็อกภาพหลักแล้ว · ใส่ GEMINI_API_KEY เพื่อให้แตกช็อตอัตโนมัติ (หรือเพิ่มช็อตเอง)", 7000);
