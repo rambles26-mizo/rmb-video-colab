@@ -922,6 +922,11 @@ body.view-cpp3d:not(.view-dashboard) .modes { visibility: visible; }
 .sn-item.soon { opacity: .55; }
 .sn-tag { margin-left: auto; font-style: normal; font-size: 10px; padding: 0 6px; border-radius: 999px; border: 1px solid var(--line2); color: var(--muted); white-space: nowrap; }
 .sn-item.on .sn-tag { color: #fff; border-color: rgba(255,255,255,.5); }
+.sn-tag[class*="live-"] { display: inline-flex; align-items: center; gap: 4px; }
+.sn-tag[class*="live-"] i { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); flex: none; }
+.sn-tag.live-on { color: var(--ok); border-color: rgba(53,227,154,.45); } .sn-tag.live-on i { background: var(--ok); box-shadow: 0 0 6px var(--ok); }
+.sn-tag.live-stale { color: var(--warn); border-color: rgba(245,184,74,.45); } .sn-tag.live-stale i { background: var(--warn); }
+.sn-tag.live-off i { background: var(--line2); }
 .sn-foot { display: flex; flex-direction: column; gap: 2px; border-top: 1px solid var(--line); padding-top: 6px; }
 .sn-btn { font-size: 12px; color: var(--muted); }
 body.side-mini .sn-item > span, body.side-mini .sn-btn > span, body.side-mini .sn-gl, body.side-mini .sn-tag { display: none; }

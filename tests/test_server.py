@@ -17,6 +17,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import time
 import types
 import re
 import uuid
@@ -250,6 +251,24 @@ async def main():
                "/api/studios: เมนูซ้ายครบ (Home, Image, Video, Enhance, Drama, Music, Gallery, Flow, 3D)")
             ok(sid["enhance"]["sub"] == "up" and sid["drama"]["view"] == "story" and sid["music"]["kind"] == "external",
                "/api/studios: ชี้ไปหน้าเดิม (Upscale / Storyboard) และ Music เป็นลิงก์ Colab แยก")
+            # เฟส 3b: Colab แยกแจ้งลิงก์ผ่าน /RMB_AutoFlow/_System/studios/<id>.json
+            af_root = os.path.join(tmp, "RMB_AutoFlow")
+            os.makedirs(os.path.join(af_root, "_System", "studios"))
+            with open(os.path.join(af_root, "_System", "studios", "music.json"), "w", encoding="utf-8") as fh:
+                json.dump({"id": "music", "url": "https://music-x.trycloudflare.com", "state": "running",
+                           "updated_at": time.time(), "ttl_s": 180}, fh)
+            old_af = os.environ.get("RMB_AUTOFLOW_ROOT")
+            os.environ["RMB_AUTOFLOW_ROOT"] = af_root
+            try:
+                async with s.get(f"{base}/api/studios?force=1") as r:
+                    mu = {x["id"]: x for x in (await r.json())["items"]}["music"]
+            finally:
+                if old_af is None:
+                    os.environ.pop("RMB_AUTOFLOW_ROOT", None)
+                else:
+                    os.environ["RMB_AUTOFLOW_ROOT"] = old_af
+            ok(mu["url"] == "https://music-x.trycloudflare.com" and mu["live"] == "on" and mu["source"] == "beacon",
+               "/api/studios: Music ได้ลิงก์ + ไฟสถานะจาก _System/studios/music.json (ไม่ต้องกรอก Secret)")
             async with s.get(f"{base}/") as r:
                 html = await r.text()
             ok(all(k in html for k in ('id="sideNav"', 'id="homeView"', 'data-view="studio"', 'id="viewTabs"', "static/shell.js",

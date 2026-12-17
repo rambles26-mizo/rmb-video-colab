@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import sys
@@ -101,6 +102,54 @@ def main():
         ok(d["items"] == [] and d["errors"], "ไฟล์หลักเสีย → เมนูว่าง (หน้าเว็บกลับไปใช้แท็บบนแบบเดิม) ไม่ล้ม")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+
+    # ---------------------------------------------------------------- เฟส 3b: Colab แจ้งลิงก์ผ่าน _System/studios/<id>.json
+    af = tempfile.mkdtemp(prefix="rmb_af_")
+    try:
+        bd = os.path.join(af, "_System", "studios")
+        os.makedirs(bd)
+        now = 1_800_000_000.0
+
+        def beacon(bid, **kw):
+            with open(os.path.join(bd, f"{bid}.json"), "w", encoding="utf-8") as fh:
+                json.dump(kw, fh)
+
+        ok(studios.read_beacons(os.path.join(af, "nope")) == {} and studios.read_beacons(None) == {}, "beacon: ไม่มีโฟลเดอร์ = ว่าง ไม่ล้ม")
+        beacon("music", id="music", url="https://abc-def.trycloudflare.com", state="running", updated_at=now - 20, ttl_s=180)
+        bc = studios.read_beacons(af, now)
+        ok(bc["music"]["live"] == "on" and bc["music"]["url"] == "https://abc-def.trycloudflare.com" and bc["music"]["age_s"] == 20,
+           "beacon: ไฟล์สด (20 วิ) = live on + ลิงก์")
+        d = studios.load(ROOT, None, {}, af)
+        m = {x["id"]: x for x in d["items"]}["music"]
+        ok(m["url"] == "https://abc-def.trycloudflare.com" and m["source"] == "beacon" and m["live"] == "on" and not m["hint"],
+           "Music ได้ลิงก์จากไฟล์บน Drive โดยไม่ต้องกรอก Secret")
+        d = studios.load(ROOT, None, {"RMB_MUSIC_STUDIO_URL": "https://manual.example/"}, af)
+        m = {x["id"]: x for x in d["items"]}["music"]
+        ok(m["url"] == "https://manual.example/" and m["source"] == "env" and m["live"] == "on", "Secret ที่ตั้งเองชนะไฟล์แจ้งลิงก์ (ไฟยังบอกสถานะ Colab)")
+        ok(studios.read_beacons(af, now + 600)["music"]["live"] == "stale", "beacon: เงียบเกิน ttl (timeout) = stale")
+        d = studios.validate(studios._read(os.path.join(ROOT, "config", "studios.yaml")), {}, studios.read_beacons(af, now + 600))
+        m = {x["id"]: x for x in d["items"]}["music"]
+        ok(m["live"] == "stale" and m["url"] and "อาจปิดไปแล้ว" in m["hint"] and "10 นาที" in m["hint"], "stale: ยังให้ลิงก์ล่าสุด + เตือนว่าอาจปิดแล้ว")
+        beacon("music", id="music", url="https://abc-def.trycloudflare.com", state="stopped", updated_at=now)
+        d = studios.validate(studios._read(os.path.join(ROOT, "config", "studios.yaml")), {}, studios.read_beacons(af, now))
+        m = {x["id"]: x for x in d["items"]}["music"]
+        ok(m["live"] == "off" and m["url"] is None and "ปิดอยู่" in m["hint"], "stopped: ไม่ให้ลิงก์ที่ตายแล้ว + บอกว่า Colab ปิดอยู่")
+        beacon("music", id="music", url="javascript:alert(1)", state="running", updated_at=now)
+        beacon("image", id="other", url="https://x.example/", updated_at=now)
+        beacon("Bad-Name", url="https://x.example/", updated_at=now)
+        with open(os.path.join(bd, "video.json"), "w") as fh:
+            fh.write("{broken")
+        bc = studios.read_beacons(af, now)
+        ok(bc["music"]["url"] is None and "image" not in bc and "video" not in bc and len(bc) == 1,
+           "beacon: ลิงก์ไม่ใช่ http(s) / id ไม่ตรงชื่อไฟล์ / ชื่อไฟล์ผิด / JSON เสีย → ข้าม")
+        beacon("music", url="https://abc.trycloudflare.com", updated_at="x")
+        ok("music" not in studios.read_beacons(af, now), "beacon: updated_at ไม่ใช่ตัวเลข → ข้าม")
+        beacon("gallery", url="https://evil.example/", state="running", updated_at=now)
+        d = studios.validate(studios._read(os.path.join(ROOT, "config", "studios.yaml")), {}, studios.read_beacons(af, now))
+        g = {x["id"]: x for x in d["items"]}["gallery"]
+        ok(g["kind"] == "view" and g["url"] is None and g["live"] is None, "beacon ใช้กับรายการ external เท่านั้น (หน้าเดิมไม่ถูกเปลี่ยนเป็นลิงก์)")
+    finally:
+        shutil.rmtree(af, ignore_errors=True)
     print(f"ALL OK ({CHECKS} checks)")
 
 
