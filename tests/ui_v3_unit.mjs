@@ -7,6 +7,7 @@ import { inboxFrom, stepClass } from "../studio/static/v3/pages/home.js";
 import { tagOf, filterAssets, countTypes, appendToken, sizeLabel } from "../studio/static/v3/pages/assets.js";
 import { shotState, groupScenes, matchShot, summary, refTags, takeLetter, finalizeFiles, manualProjectId } from "../studio/static/v3/pages/drama.js";
 import { clock, spanLabel, letter, chunkState, planCounts, refChoice, refOverride } from "../studio/static/v3/pages/clone.js";
+import { frameStep, tc, badgeParts, diffHtml, SPEEDS, ZOOMS } from "../studio/static/v3/pages/compare.js";
 import { WORKSPACES, IN_MODES, outputsFor, countsFor, sourceOf, resOf, structOf } from "../studio/static/v3/parts/outputs.js";
 
 let checks = 0;
@@ -277,6 +278,18 @@ function ok(cond, msg) {
     && refChoice({ background: "" }, "prop") === "", "Clone: ค่า select ภาพเฉพาะชิ้น (ตาม Global / ไม่ใช้ / ภาพ)");
   ok(refOverride("", "") === null && JSON.stringify(refOverride("-", "f.png")) === '{"prop":"","background":"f.png"}',
     "Clone: select → refs_override ของ API");
+}
+
+// ---------------- P6.7 Before / After Pro ----------------
+{
+  ok(frameStep(1, 24, 1, 10) === +(25 / 24).toFixed(4) && frameStep(1, 24, -1, 10) === +(23 / 24).toFixed(4), "Compare: 1f › / ‹ 1f = 1/fps");
+  ok(frameStep(0, 24, -1, 5) === 0 && frameStep(5, 24, 1, 5) === 5 && frameStep(0, 0, 1) === +(1 / 24).toFixed(4), "Compare: เฟรมไม่เกินขอบ 0 / ความยาว · fps ไม่รู้ = 24");
+  ok(tc(65.5, 24) === "1:05.12" && tc(0) === "0:00.00", "Compare: เวลา m:ss.ff");
+  ok(badgeParts({ steps: 4, sampler: "res_multistep", model: "MiniMax H3 Ref2VA", resolution: "864x480", seed: 5 }).join(" | ")
+    === "steps 4 | res_multistep | MiniMax H3 Ref2VA | 864x480 | seed 5" && badgeParts({}).every((x) => x === "—"), "Compare: ป้าย steps | sampler | model | resolution | seed");
+  const dh = diffHtml([{ key: "seed", a: 1, b: 2, same: false }, { key: "steps", a: 4, b: 4, same: true }]);
+  ok(dh.includes('<tr class="diff"><th>seed') && dh.includes('<tr class=""><th>steps'), "Compare: ตารางเทียบไฮไลต์ค่าที่ต่าง");
+  ok(SPEEDS.join() === "0.25,0.5,1" && ZOOMS.join() === "1,2,4", "Compare: ความเร็ว 0.25/0.5/1 · ซูม 100%/2x/4x");
 }
 
 console.log(`ALL OK (${checks} checks)`);

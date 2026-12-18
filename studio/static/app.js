@@ -1012,7 +1012,7 @@ async function loadHistoryStrip() {
   });
   if (RMB.currentOutput) $$("#histStrip .hcard").forEach((c) => c.classList.toggle("on", c.dataset.url === outUrl(RMB.currentOutput)));
 }
-async function reuseJob(id) {
+async function reuseJob(id, opts = {}) {
   try {
     const j = await api(`api/jobs/${id}`), req = j.request;
     const p = presets().find((x) => x.key === req.preset);
@@ -1029,7 +1029,9 @@ async function reuseJob(id) {
       S.storyboard = true; S.shots = shots.map((x, i) => ({ seconds: Number(x.seconds || 5), chain: i > 0 && !!x.chain, prompt: x.prompt,
         first_frame: x.first_frame && !/\[(temp|output)\]$/.test(x.first_frame) ? x.first_frame : "" }));
     }
-    S.seed = Number(req.seed); S.seedLock = true;
+    // v3 P6.7 ใช้สูตร A/B: newSeed = seed ใหม่ (ปลดล็อก) · ไม่ส่ง = seed เดิมล็อกไว้เหมือนเดิม
+    if (opts.newSeed) { S.seed = Math.floor(Math.random() * 2 ** 31) + 1; S.seedLock = false; }
+    else { S.seed = Number(opts.seed ?? req.seed); S.seedLock = true; }
     const w = Number(req.width), h = Number(req.height), r = w / h;
     S.aspect = Object.entries({ "16:9": 16 / 9, "9:16": 9 / 16, "21:9": 21 / 9 }).sort((a, b) => Math.abs(a[1] - r) - Math.abs(b[1] - r))[0][0];
     S.size = `${w}x${h}`;
@@ -1044,9 +1046,11 @@ async function reuseJob(id) {
     RMB.queue = null;
     applyUI(); save();
     setView(S.storyboard ? "story" : "studio");
-    toast(`♻ ดึงค่าของ ${j.name} แล้ว (seed ${S.seed} ล็อกไว้) แก้แล้วกดเรนเดอร์ได้เลย`, 6000);
-  } catch (e) { toast("ดึงค่าไม่สำเร็จ: " + e.message, 6000); }
+    toast(`♻ ดึงค่าของ ${j.name} แล้ว (${opts.newSeed ? `seed ใหม่ ${S.seed}` : `seed ${S.seed} ล็อกไว้`}) แก้แล้วกดเรนเดอร์ได้เลย`, 6000);
+    return true;
+  } catch (e) { toast("ดึงค่าไม่สำเร็จ: " + e.message, 6000); return false; }
 }
+RMB.reuseJob = reuseJob;
 
 // ====================================================================== Character profiles + quick chips
 let chars = [];

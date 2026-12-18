@@ -1134,6 +1134,33 @@ async def main():
                "GET /api/clone/plans: สรุปแผน")
             async with s.get(f"{base}/api/clone/plan?id=nope") as r:
                 ok(r.status == 404, "Clone: ไม่พบแผน → 404")
+            # ---------------- v2.26 (v3 P6.7) Before / After Pro: สูตร + เทียบค่า + Export
+            fa, fb = plan["chunks"][2]["takes"][0]["file"], plan["chunks"][2]["takes"][1]["file"]
+            async with s.get(f"{base}/api/recipe", params={"file": fa, "b": fb}) as r:
+                rc = await r.json()
+            ra, rb = rc.get("a", {}), rc.get("b", {})
+            dk = {d["key"]: d for d in rc.get("diff", [])}
+            ok(r.status == 200 and ra["job"] and ra["preset"] == "h3_ref2va_singularity_turbo" and ra["model"] == "MiniMax H3 Ref2VA"
+               and ra["steps"] == 4 and ra["sampler"] == "res_multistep" and rb["seed"] == 77 and ra["resolution"]
+               and ra["badge"].startswith("steps 4 | res_multistep | MiniMax H3 Ref2VA |") and ra["rerunnable"],
+               f"GET /api/recipe: สูตรจากประวัติงาน ({ra.get('badge')})")
+            ok(not dk["seed"]["same"] and dk["steps"]["same"] and dk["model"]["same"], "Recipe diff: seed ต่าง · steps / model เหมือน")
+            async with s.get(f"{base}/api/recipe", params={"file": "sb_c_missing.mp4"}) as r:
+                ok(r.status == 404, "Recipe: ไม่พบไฟล์ → 404")
+            async with s.get(f"{base}/api/recipe", params={"file": plan["chunks"][0]["takes"][0]["upscaled"]}) as r:
+                ru = await r.json()
+            ok(ru["upscale"] and ru["source"] == plan["chunks"][0]["takes"][0]["file"] and ru["job"],
+               f"Recipe ของไฟล์ Upscale: สูตรต้นฉบับ + สูตร Upscale ({ru.get('upscale')})")
+            for mode in ("sbs", "slider"):
+                async with s.post(f"{base}/api/compare/export", json={"a": fa, "b": fb, "mode": mode, "pos": 40, "badges": True}) as r:
+                    ce = await r.json()
+                ok(r.status == 200 and ce["file"].startswith("compare/") and ce["badges"] and os.path.isfile(os.path.join(out, ce["file"]))
+                   and naming.probe(os.path.join(out, ce["file"])) == tuple(ce["size"]),
+                   f"Export วิดีโอเทียบ {mode} + ฝังป้าย → outputs/{ce.get('file')} {ce.get('size')}")
+            sa = naming.probe(os.path.join(out, fa))
+            ok(ce["size"][1] == sa[1] if sa[1] <= 1080 else True, "Slider: ขนาดเท่าคลิป A")
+            async with s.post(f"{base}/api/compare/export", json={"a": fa, "b": "../../etc/passwd"}) as r:
+                ok(r.status == 400, "Export: ไฟล์นอก outputs/ → 400")
             # ---------------- v2.15 Mini-Timeline: Trim In/Out (ไม่บังคับ)
             subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=320x180:rate=24",
                             "-f", "lavfi", "-i", "sine=frequency=500", "-t", "3", "-pix_fmt", "yuv420p", "-c:a", "aac",

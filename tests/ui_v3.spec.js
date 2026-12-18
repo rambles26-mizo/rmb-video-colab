@@ -509,6 +509,63 @@ function ok(cond, msg) {
     ok(await page.evaluate(() => document.documentElement.scrollWidth <= 391), "390 px: Clone Mode ไม่ล้นจอ");
     await shot("v3p65_clone_390.png");
     await page.setViewportSize({ width: 1440, height: 900 });
+
+    // ---------------- P6.7 Before / After Pro ----------------
+    const cplan = await page.evaluate(async () => RMB.api("api/clone/plan?id=" + RMB.v3.clone.state().plan));
+    const fa = cplan.chunks[0].takes[0].file, fb = cplan.chunks[0].takes[1].file;
+    await goto(`#/enhance/compare?a=${encodeURIComponent(fa)}&b=${encodeURIComponent(fb)}`);
+    await page.waitForFunction(() => document.querySelectorAll("#v3CpBadgeA span").length >= 5 && document.querySelectorAll("#v3CpBadgeB span").length >= 5, null, { timeout: 15000 });
+    const cp0 = await page.evaluate(() => ({
+      on: document.documentElement.classList.contains("v3-compare-on") && getComputedStyle(document.getElementById("v3Compare")).display === "flex",
+      legacy: getComputedStyle(document.getElementById("toolsUp")).display, mode: document.getElementById("v3CpStage").dataset.mode,
+      a: document.getElementById("v3CpA").value, badge: document.getElementById("v3CpBadgeA").textContent,
+      use: [...document.querySelectorAll("[data-use]")].map((b) => !b.disabled) }));
+    ok(cp0.on && cp0.legacy === "none" && cp0.a === fa, "#/enhance/compare?a=&b= → Before / After Pro (ซ่อนหน้า Upscale เดิม)");
+    ok(cp0.mode === "sbs" && /steps 4.*res_multistep.*MiniMax H3 Ref2VA.*seed/.test(cp0.badge), "ป้ายสูตรบน Clip A: " + cp0.badge);
+    ok(cp0.use.every(Boolean), "ปุ่มใช้สูตร A / B (seed เดิม / ใหม่) กดได้");
+    await page.click("#v3CpDiffBtn");
+    ok(await page.evaluate(() => !document.getElementById("v3CpDiff").hidden && [...document.querySelectorAll("#v3CpDiff tr.diff th")].some((x) => /seed/i.test(x.textContent))),
+      "⇵ ตารางเทียบค่า: แถว Seed ไฮไลต์ (A/B ต่าง seed)");
+    await page.click('#v3CpMode [data-v="slider"]');
+    await page.click('#v3CpZoom [data-v="2"]');
+    await page.click('#v3CpSpeed [data-v="0.5"]');
+    await page.click('#v3CpAudio [data-v="b"]');
+    await page.waitForTimeout(300);   // ซูมมี transition 0.15 วิ
+    const cp1 = await page.evaluate(() => ({ s: RMB.v3.compare.state(), rate: [document.getElementById("v3CpVA").playbackRate, document.getElementById("v3CpVB").playbackRate],
+      muted: [document.getElementById("v3CpVA").muted, document.getElementById("v3CpVB").muted],
+      clip: getComputedStyle(document.querySelector('.v3-cp-pane[data-k="a"]')).clipPath, z: getComputedStyle(document.getElementById("v3CpVA")).transform }));
+    ok(cp1.s.mode === "slider" && cp1.clip.includes("inset") && cp1.z.startsWith("matrix(2"), "รูดเทียบ + ซูม 2x");
+    ok(cp1.rate.join() === "0.5,0.5" && cp1.muted.join() === "true,false", "ความเร็ว 0.5x ทั้งคู่ · เสียงจาก Clip B");
+    const box = await page.locator("#v3CpStage").boundingBox();
+    await page.mouse.click(box.x + box.width * 0.3, box.y + box.height * 0.5);
+    ok(await page.evaluate(() => Math.abs(RMB.v3.compare.state().pos - 30) < 3), "คลิกบนภาพ = ย้ายเส้นรูดเทียบ");
+    await page.click("#v3CpNext"); await page.click("#v3CpNext");
+    ok(await page.evaluate(() => Math.abs(RMB.v3.compare.state().t - 2 / 24) < 0.02 && Math.abs(document.getElementById("v3CpVB").currentTime - 2 / 24) < 0.02),
+      "1f › 2 ครั้ง = 2 เฟรม ทั้ง A และ B");
+    await page.click("#v3CpRestart");
+    ok(await page.evaluate(() => RMB.v3.compare.state().t === 0), "⏮ เริ่มที่ 0:00");
+    await page.click("#v3CpExport");
+    await page.waitForSelector("#v3CpOut a", { timeout: 30000 });
+    ok(await page.evaluate(() => /^api\/outputs\/compare\/compare_.*_slider\.mp4$/.test(document.querySelector("#v3CpOut a").getAttribute("href"))),
+      "🎞 Export วิดีโอเทียบ (Slider + ฝังป้าย) → outputs/compare/");
+    await shot("v3p67_compare_1440.png");
+    await page.click('#v3CpMode [data-v="sbs"]');
+    await page.click('#v3CpZoom [data-v="1"]');
+    await shot("v3p67_compare_sbs_1440.png");
+    const seedB = await page.evaluate(() => RMB.v3.compare.state().rb.seed);
+    await page.click('[data-use="b"][data-seed="same"]');
+    await page.waitForFunction(() => location.hash.startsWith("#/create/video"), null, { timeout: 10000 });
+    ok(await page.evaluate((sd) => S.seed === sd && S.seedLock === true, seedB), "ใช้สูตร B (seed เดิม) → Video Studio โหลดค่า + seed " + seedB);
+    await goto("#/enhance/compare");
+    await page.click('[data-use="a"][data-seed="new"]');
+    await page.waitForFunction(() => location.hash.startsWith("#/create/video"), null, { timeout: 10000 });
+    ok(await page.evaluate(() => S.seedLock === false), "A (seed ใหม่) → ปลดล็อก seed");
+    await goto("#/enhance/compare");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(200);
+    ok(await page.evaluate(() => document.documentElement.scrollWidth <= 391), "390 px: Before / After ไม่ล้นจอ");
+    await shot("v3p67_compare_390.png");
+    await page.setViewportSize({ width: 1440, height: 900 });
     await page.evaluate(() => { S.shots = [{ prompt: "", seconds: 5, chain: false }]; RMB.renderShots(); RMB.save(); });
     await goto("#/system/telemetry");
 
