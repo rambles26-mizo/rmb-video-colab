@@ -1,0 +1,62 @@
+/* RMB Studio v3 · P6.7 Before / After Pro (#/enhance/compare · ผูกกับ html.v3-compare-on ที่ตั้งเฉพาะโหมด v3) */
+.v3-compare { display: none; }
+html.v3-compare-on #toolsView > :not(#v3Compare) { display: none !important; }
+html.v3-compare-on #toolsView .v3-compare { display: flex; }
+.v3-compare [hidden] { display: none !important; }
+
+.v3-compare { flex-direction: column; gap: 8px; padding: 10px; min-height: 0; overflow-y: auto; scrollbar-width: thin; --cp-h: 52vh; border-radius: var(--r-panel); border: 1px solid var(--line);
+  background: var(--v3-surface, var(--glass)); --cp-zoom: 1; --cp-pos: 50%; --cp-ar: 16 / 9; }
+.v3-cp-tb, .v3-cp-tr, .v3-cp-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.v3-cp-tb .sp, .v3-cp-tr .sp, .v3-cp-bar .sp { flex: 1; }
+.v3-cp-title { font-size: 15px; font-weight: 650; white-space: nowrap; }
+.v3-cp-pick { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
+#v3Compare select { width: auto; height: 30px; padding: 4px 8px; font-size: 12.5px; max-width: 300px; min-width: 0; }
+.v3-cp-ab { font-style: normal; font-weight: 700; font-size: 12px; width: 22px; height: 22px; display: grid; place-items: center; border-radius: 7px; color: #fff; flex: none; }
+.v3-cp-ab.a { background: var(--c-enhance, #F5A524); color: #1b1300; }
+.v3-cp-ab.b { background: var(--c-create, #A47CFF); }
+.v3-cp-tr small { font-size: 11px; color: var(--muted); }
+.v3-cp-tc { font-size: 12.5px; min-width: 70px; }
+#v3Compare .v3-seg { display: inline-grid; grid-auto-flow: column; flex: none; }
+#v3Compare .v3-seg button { padding: 4px 9px; font-size: 12px; }
+
+.v3-cp-stage { position: relative; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; flex: none; min-height: 160px; user-select: none; align-items: center; }
+.v3-cp-pane { position: relative; min-width: 0; border-radius: 12px; overflow: hidden; background: #000; aspect-ratio: var(--cp-ar); justify-self: center;
+  width: min(100%, calc(var(--cp-h) * (var(--cp-ar)))); }
+.v3-cp-pane[data-k=a] { order: 0; } .v3-cp-pane[data-k=b] { order: 1; }
+.v3-cp-vw { position: absolute; inset: 0; overflow: hidden; }
+.v3-cp-vw video { width: 100%; height: 100%; object-fit: contain; transform: scale(var(--cp-zoom)); transform-origin: center; transition: transform .15s; display: block; }
+.v3-cp-badge { position: absolute; z-index: 3; left: 6px; top: 6px; right: 6px; display: flex; gap: 3px; flex-wrap: wrap; pointer-events: none; }
+.v3-cp-badge:empty { display: none; }
+.v3-cp-badge b, .v3-cp-badge span { font-size: 10.5px; padding: 2px 7px; border-radius: var(--r-pill); background: rgba(0, 0, 0, .66); color: #fff; white-space: nowrap; font-family: var(--mono, monospace); }
+.v3-cp-badge b { background: var(--c-enhance, #F5A524); color: #1b1300; }
+.v3-cp-pane[data-k=b] .v3-cp-badge b { background: var(--c-create, #A47CFF); color: #fff; }
+.v3-cp-badge .up { background: color-mix(in oklab, var(--s-good) 70%, #000); }
+.v3-cp-line { display: none; }
+.v3-cp-zoom { position: absolute; z-index: 4; right: 8px; bottom: 8px; background: rgba(0, 0, 0, .55); border-radius: 9px; }
+.v3-cp-none { display: none; position: absolute; inset: 0; place-items: center; color: var(--muted); }
+.v3-cp-stage:not([data-has="1"]) .v3-cp-none { display: grid; }
+
+/* รูดเทียบ: B เต็มกรอบ A ทับซ้ายถึง --cp-pos */
+.v3-cp-stage[data-mode=slider] { display: block; aspect-ratio: var(--cp-ar); margin: 0 auto; width: min(100%, calc(var(--cp-h) * (var(--cp-ar)))); min-height: 0; cursor: ew-resize; }
+.v3-cp-stage[data-mode=slider] .v3-cp-pane { width: auto; justify-self: stretch; align-self: stretch; }
+.v3-cp-stage[data-mode=slider] .v3-cp-pane { position: absolute; inset: 0; border-radius: 12px; aspect-ratio: auto; }
+.v3-cp-stage[data-mode=slider] .v3-cp-pane[data-k=a] { clip-path: inset(0 calc(100% - var(--cp-pos)) 0 0); z-index: 2; }
+.v3-cp-stage[data-mode=slider] .v3-cp-pane[data-k=a] .v3-cp-badge { right: auto; max-width: 48%; }
+.v3-cp-stage[data-mode=slider] .v3-cp-pane[data-k=b] .v3-cp-badge { left: auto; justify-content: flex-end; max-width: 48%; }
+.v3-cp-stage[data-mode=slider] .v3-cp-line { display: block; position: absolute; z-index: 3; top: 0; bottom: 0; left: var(--cp-pos); width: 2px; margin-left: -1px; background: #fff; pointer-events: none; }
+.v3-cp-line i { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); font-style: normal; background: #fff; color: #000; border-radius: 50%; width: 26px; height: 26px; display: grid; place-items: center; font-size: 13px; }
+
+.v3-cp-diff { width: 100%; border-collapse: collapse; font-size: 12px; }
+.v3-cp-diff th, .v3-cp-diff td { padding: 4px 8px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.v3-cp-diff thead th { color: var(--muted); font-weight: 600; }
+.v3-cp-diff tbody th { color: var(--muted); font-weight: 500; white-space: nowrap; width: 110px; }
+.v3-cp-diff tr.diff td { color: var(--text); background: color-mix(in oklab, var(--s-warn) 14%, transparent); }
+.v3-cp-bar { padding: 6px 0 2px; border-top: 1px solid var(--line); position: sticky; bottom: -10px; z-index: 5; background: var(--v3-surface, var(--glass)); backdrop-filter: blur(14px); }
+.v3-cp-sw { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; white-space: nowrap; }
+.v3-cp-out a { font-size: 12px; color: var(--c-enhance, #F5A524); }
+#v3CpDiffBtn.on { border-color: var(--c-enhance); color: var(--text); }
+
+@media (max-width: 760px) {
+  .v3-cp-stage { grid-template-columns: 1fr; }
+  #v3Compare select { max-width: 140px; }
+}

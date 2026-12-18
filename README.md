@@ -39,6 +39,13 @@
 | 6 | คู่มือหน้าเว็บ |
 | 7 | ปิดทุกอย่างและซิงก์ Drive |
 
+## v2.26: Before / After Pro เทียบสูตร A/B (โหมด v3)
+- เมนู Enhance → ⇆ Before / After: เลือก Clip A / Clip B จาก outputs/ (หรือกด ⇆ Before/After จากคลังผลงาน / Upscale)
+- ซ้าย-ขวา หรือ รูดเทียบ · ป้ายสูตร `steps | sampler | model | resolution | seed` บนทั้ง 2 คลิป · ⇵ ตารางเทียบค่า (ค่าที่ต่างมีไฮไลต์)
+- ▶ เล่นพร้อมกัน · ⏮ 0:00 · ‹ 1f / 1f › (ปุ่ม , .) · ความเร็ว 0.25x / 0.5x / 1x · เสียงจาก Clip A / B · ซูม 100% / 2x / 4x
+- 🎞 Export วิดีโอเทียบเป็น MP4 เดียว (Side-by-Side / Slider, เลือกฝังป้ายสูตร) ด้วย FFmpeg บน CPU → `outputs/compare/`
+- ใช้สูตร A / B (seed เดิม) หรือ A / B (seed ใหม่) → กลับ Video Studio พร้อมค่าทั้งหมด
+
 ## v2.25: Clone Mode ตัดวิดีโอเป็นชิ้น 6 วิ (โหมด v3)
 - เมนู Create → ✂️ Clone Mode: เลือกวิดีโอต้นแบบใน refmods/ + ภาพหน้า (@tag = `<Picture 1>`) แล้วกด ✂️ ตัดชิ้น 6 วิ · 33 วิ ได้ 6 ชิ้น (6+6+6+6+6+3)
 - Global Style & Override (พับไว้): พรอมต์รวมที่ต่อท้ายทุกชิ้น + ภาพ Prop `<Picture 2>` + ภาพฉาก `<Picture 3>`

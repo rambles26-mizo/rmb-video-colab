@@ -46,6 +46,7 @@ import overview  # noqa: E402
 import charsheet  # noqa: E402
 import assets as assetlib  # noqa: E402
 import clone_mode  # noqa: E402
+import compare_tools  # noqa: E402
 import drive_paths  # noqa: E402
 import pipeline_manifest as pm  # noqa: E402
 import pipeline_runner  # noqa: E402
@@ -56,7 +57,7 @@ STATIC = os.path.join(HERE, "static")
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".webp")
 VIDEO_EXT = (".mp4", ".mov", ".webm", ".mkv")
 AUDIO_EXT = (".wav", ".mp3", ".flac", ".m4a", ".ogg", ".aac")
-UI_VERSION = "2.25.0"
+UI_VERSION = "2.26.0"
 DEFAULT_WORK_DIR = "/content/drive/MyDrive/ComfyUI/RMB_Video_Source"
 
 
@@ -1891,6 +1892,73 @@ async def api_compare(request):
     if not pair:
         return J({"error": "ไม่พบไฟล์ต้นฉบับของไฟล์นี้ (ต้องเป็นไฟล์อัพสเกล _UP- ที่ต้นฉบับยังอยู่ในโฟลเดอร์เดียวกัน)"}, 404)
     return J(pair)
+
+
+def _recipe(ctx, rel: str) -> dict:
+    """สูตรของไฟล์ (ประวัติงาน → stats) + ขนาด / fps / ความยาวจริง"""
+    jobs = ctx.jobs.jobs if ctx.jobs else {}
+    r = compare_tools.recipe_for(jobs, rel, ctx.registry() or {})
+    if not r.get("preset"):
+        rec = ctx.stats.by_file().get(rel) or {}
+        if rec.get("preset"):
+            r.update({"preset": rec["preset"], "model": compare_tools.short_model(rec.get("label")), "mode": rec.get("mode")})
+    p = _safe(ctx.output_dir, rel)
+    info = compare_tools.probe(p) if p and not is_image(p) else {"size": list(naming.probe(p) or []) or None} if p else {}
+    r = compare_tools.with_media(r, info)
+    r["audio"] = bool(info.get("audio"))
+    r["badge"] = compare_tools.badge(r)
+    return r
+
+
+@routes.get("/api/recipe")
+async def api_recipe(request):
+    """⇆ v3 P6.7 สูตรของไฟล์ผลงาน: ?file=<outputs/...> [&b=<ไฟล์ที่ 2> → เพิ่ม diff]"""
+    ctx = request.app["ctx"]
+    a = (request.query.get("file") or "").replace("\\", "/").lstrip("/")
+    if not _safe(ctx.output_dir, a):
+        return J({"error": "ไม่พบไฟล์"}, 404)
+    ra = await asyncio.to_thread(_recipe, ctx, a)
+    b = (request.query.get("b") or "").replace("\\", "/").lstrip("/")
+    if not b:
+        return J(ra)
+    if not _safe(ctx.output_dir, b):
+        return J({"error": "ไม่พบไฟล์ B"}, 404)
+    rb = await asyncio.to_thread(_recipe, ctx, b)
+    return J({"a": ra, "b": rb, "diff": compare_tools.diff_rows(ra, rb)})
+
+
+@routes.post("/api/compare/export")
+async def api_compare_export(request):
+    """⇆ v3 P6.7 Export วิดีโอเทียบ (FFmpeg บน CPU): {"a", "b", "mode": "sbs"|"slider", "pos": 0-100, "badges": bool, "audio": "a"|"b"}
+    → outputs/compare/compare_<เวลา>_<mode>.mp4"""
+    ctx = request.app["ctx"]
+    try:
+        b = await request.json()
+    except ValueError:
+        return J({"error": "ข้อมูลไม่ถูกต้อง"}, 400)
+    pa, pb = _safe(ctx.output_dir, str(b.get("a") or "")), _safe(ctx.output_dir, str(b.get("b") or ""))
+    if not pa or not pb or is_image(pa) or is_image(pb):
+        return J({"error": "เลือกวิดีโอ A และ B ใน outputs/ ก่อน"}, 400)
+    mode = "slider" if b.get("mode") == "slider" else "sbs"
+    try:
+        pos = float(b.get("pos", 50))
+    except (TypeError, ValueError):
+        pos = 50.0
+    badges = None
+    if b.get("badges"):
+        ra = await asyncio.to_thread(_recipe, ctx, b["a"])
+        rb = await asyncio.to_thread(_recipe, ctx, b["b"])
+        badges = ("A  " + ra["badge"], "B  " + rb["badge"])
+    dst = await asyncio.to_thread(naming.unique, os.path.join(ctx.output_dir, "compare",
+                                                              f"compare_{time.strftime('%Y%m%d_%H%M%S')}_{mode}.mp4"))
+    try:
+        info = await asyncio.to_thread(compare_tools.export_compare, pa, pb, dst, mode, pos, badges,
+                                       "b" if b.get("audio") == "b" else "a")
+    except (ValueError, RuntimeError) as e:
+        return J({"error": str(e)}, 400 if isinstance(e, ValueError) else 500)
+    rel = os.path.relpath(dst, ctx.output_dir).replace(os.sep, "/")
+    ctx.slog.add(f"⇆ Export วิดีโอเทียบ ({mode}) → outputs/{rel}")
+    return J({"ok": True, "file": rel, "mode": mode, "badges": bool(badges), **info, "seconds": _media_duration(dst)})
 
 
 @routes.get("/api/upscale/probe")
