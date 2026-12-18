@@ -31,6 +31,7 @@ os.environ.pop("RMB_WEBHOOK_URL", None)
 for _k in ("RMB_BROKER_URL", "RMB_BROKER_TOKEN", "RMB_BROKER_SECRET", "RMB_AUTOFLOW"):
     os.environ.pop(_k, None)
 import server  # noqa: E402
+import naming  # noqa: E402
 
 
 def free_port() -> int:
@@ -987,6 +988,48 @@ async def main():
                f"รวมสตอรี่บอร์ดเป็น 1 MP4 ใน outputs/story/ ({cj.get('error') or cj.get('file')})")
             ok(abs((cj.get("seconds") or 0) - (server._media_duration(os.path.join(out, src_rel)) + 1)) < 0.5,
                f"ความยาวไฟล์รวม = ผลรวมทุกช็อต ({cj.get('seconds')})")
+            # ---------------- v2.24 (v3 P6) DrivePaths + Finalize → Projects/<id>/06_Final/
+            st_root = os.path.join(tmp, "RMB_Studio")
+            os.makedirs(os.path.join(st_root, "Projects", "20261215_Demo"))
+            old_st = os.environ.get("RMB_STUDIO_ROOT")
+            os.environ["RMB_STUDIO_ROOT"] = st_root
+            try:
+                async with s.get(f"{base}/api/paths?project=20261215_Demo") as r:
+                    pj = await r.json()
+                ok(r.status == 200 and pj["root"] == st_root and pj["source"] == "env:RMB_STUDIO_ROOT" and pj["renamed"]
+                   and pj["roles"]["gallery"]["path"].endswith("02_Gallery_Global") and pj["project"]["roles"]["project"]["exists"]
+                   and not pj["project"]["roles"]["final"]["exists"] and pj["work"]["outputs"]["path"] == out,
+                   "GET /api/paths: บทบาท + มีอยู่จริงไหม (ไม่สร้างโฟลเดอร์)")
+                async with s.get(f"{base}/api/paths?project=../x") as r:
+                    ok(r.status == 400, "/api/paths project ไม่ถูกต้อง → 400")
+                fin = {"project": "20261215_Demo", "files": [{"file": cj["file"]}, {"file": src_rel, "source": "i2v", "take": 1}]}
+                async with s.post(f"{base}/api/finalize", json=fin) as r:
+                    fj = await r.json()
+                fd = os.path.join(st_root, "Projects", "20261215_Demo", "06_Final")
+                names = [x["name"] for x in fj.get("files", [])]
+                p0, p1 = (naming.parse_structured(n) for n in names) if len(names) == 2 else (None, None)
+                ok(r.status == 200 and p0 and p1 and p0["source"] == "story" and p0["take"] == "full" and p0["project"] == "Demo"
+                   and p1["source"] == "i2v" and p1["take"] == "B" and p1["res"] == "480p" and all(os.path.isfile(os.path.join(fd, n)) for n in names)
+                   and os.path.isfile(os.path.join(out, cj["file"])) and not any(f.endswith(".part") for f in os.listdir(fd)),
+                   f"Finalize → 06_Final/ ชื่อแบบมีโครงสร้าง ไฟล์เดิมยังอยู่ ({', '.join(names)})")
+                async with s.post(f"{base}/api/finalize", json=fin) as r:
+                    fj2 = await r.json()
+                ok(r.status == 200 and all(x["skipped"] for x in fj2["files"]) and len(os.listdir(fd)) == 2, "Finalize ซ้ำ = ข้าม (ไม่มีไฟล์ซ้ำ)")
+                async with s.post(f"{base}/api/finalize", json={"project": "manual_drama", "files": [cj["file"]]}) as r:
+                    ok(r.status == 404 and (await r.json()).get("missing"), "โปรเจกต์ที่ไม่มีบน Drive → 404 (ไม่สร้างเอง)")
+                async with s.post(f"{base}/api/finalize", json={"project": "manual_drama", "files": [cj["file"]], "create": True}) as r:
+                    ok(r.status == 200 and os.path.isdir(os.path.join(st_root, "Projects", "manual_drama", "06_Final"))
+                       and not os.path.exists(os.path.join(st_root, "Projects", "manual_drama", "manifest.json")),
+                       "create: true → สร้าง Projects/manual_drama/06_Final/ (ไม่มี manifest = AutoFlow ไม่เห็น)")
+                for bad, code in (({"project": "x", "files": ["../../etc/passwd"], "create": True}, 404), ({"project": "../x", "files": [cj["file"]]}, 400),
+                                  ({"project": "20261215_Demo", "files": []}, 400)):
+                    async with s.post(f"{base}/api/finalize", json=bad) as r:
+                        ok(r.status == code, f"Finalize ปฏิเสธ {bad} → {code}")
+            finally:
+                if old_st is None:
+                    os.environ.pop("RMB_STUDIO_ROOT", None)
+                else:
+                    os.environ["RMB_STUDIO_ROOT"] = old_st
             # ---------------- v2.15 Mini-Timeline: Trim In/Out (ไม่บังคับ)
             subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=320x180:rate=24",
                             "-f", "lavfi", "-i", "sine=frequency=500", "-t", "3", "-pix_fmt", "yuv420p", "-c:a", "aac",

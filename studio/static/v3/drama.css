@@ -128,3 +128,17 @@ html.ui-v3.v3-drama-legacy .v3-dr-back { display: flex; justify-content: flex-en
   .v3-clip { width: 128px; }
   #v3DrQ { width: 100%; flex: 1 1 100%; }
 }
+
+/* P6 Finalize → Projects/<id>/06_Final/ */
+.v3-dr-tl { position: relative; }
+.v3-dr-fin { position: absolute; right: 10px; bottom: calc(100% + 6px); z-index: 30; width: min(380px, calc(100% - 20px)); display: flex; flex-direction: column; gap: 7px;
+  padding: 12px; border-radius: var(--r-panel); border: 1px solid var(--line2); background: var(--v3-bg-1, #14151c); box-shadow: 0 12px 40px rgba(0, 0, 0, .5); }
+.v3-dr-fin[hidden] { display: none; }
+.v3-dr-finh { display: flex; align-items: center; gap: 6px; }
+.v3-dr-finh .sp { flex: 1; }
+.v3-dr-fin label { display: flex; flex-direction: column; gap: 2px; margin: 0; }
+.v3-dr-fin label small, .v3-dr-finnote { color: var(--muted); font-size: 11px; }
+.v3-dr-fin select { height: 30px; padding: 4px 8px; font-size: 12.5px; }
+.v3-dr-fin .v3-dr-chk { flex-direction: row; align-items: center; gap: 6px; font-size: 12.5px; }
+.v3-dr-finout { white-space: pre-wrap; font-size: 11px; color: var(--s-good); max-height: 120px; overflow: auto; }
+.v3-dr-finout:empty { display: none; }

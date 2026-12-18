@@ -5,8 +5,8 @@ import { DICT, KEYWORDS } from "../studio/static/v3/i18n.js";
 import { ROUTES, GROUPS, parse, format, toLegacy, fromLegacy, sameLegacy } from "../studio/static/v3/router.js";
 import { inboxFrom, stepClass } from "../studio/static/v3/pages/home.js";
 import { tagOf, filterAssets, countTypes, appendToken, sizeLabel } from "../studio/static/v3/pages/assets.js";
-import { shotState, groupScenes, matchShot, summary, refTags, takeLetter } from "../studio/static/v3/pages/drama.js";
-import { WORKSPACES, IN_MODES, outputsFor, countsFor, sourceOf, resOf } from "../studio/static/v3/parts/outputs.js";
+import { shotState, groupScenes, matchShot, summary, refTags, takeLetter, finalizeFiles, manualProjectId } from "../studio/static/v3/pages/drama.js";
+import { WORKSPACES, IN_MODES, outputsFor, countsFor, sourceOf, resOf, structOf } from "../studio/static/v3/parts/outputs.js";
 
 let checks = 0;
 function ok(cond, msg) {
@@ -239,6 +239,25 @@ function ok(cond, msg) {
     && appendToken("", "<Audio 1>") === "<Audio 1>" && appendToken("x <Audio 1>.", "<Audio 1>") === "x <Audio 1>." && appendToken("a @hero2", "@hero") === "a @hero2 @hero",
     "แทรกท้าย Prompt ไม่ซ้ำ (@hero ≠ @hero2)");
   ok(sizeLabel(512) === "512 B" && sizeLabel(2048) === "2 KB" && sizeLabel(3 << 20) === "3.0 MB", "ขนาดไฟล์");
+}
+
+
+// ---------------- P6 ชื่อไฟล์แบบมีโครงสร้าง + Finalize ----------------
+{
+  const st = structOf("story/20261218_20261215_RainyBangkok_up-sv2-fvsr_2K_B_3f9c2a.mp4");
+  ok(st && st.project === "20261215_RainyBangkok" && st.source === "up-sv2-fvsr" && st.res === "2K" && st.take === "B" && st.id === "3f9c2a",
+    "structOf อ่านชื่อแบบมีโครงสร้าง (ตรงกับ naming.parse_structured)");
+  ok(structOf("H3_Ref2VA_20261214_150002_864x480.mp4") === null, "ชื่อแบบเดิม → null");
+  const jobs = { order: ["j1"], byId: { j1: { id: "j1", mode: "ref2va", status: "done", results: [{ shot: 1, file: { filename: "20261218_mv_i2v_1080p_B_abcdef.mp4" } }] } } };
+  const c = outputsFor("create/video", jobs)[0];
+  ok(c.src === "i2v" && c.res === "1080p" && c.take === "B", "การ์ดผลงาน: ชิป source / res / take จากชื่อไฟล์");
+  const cur = (s) => s.takes?.[s.take ?? s.takes.length - 1];
+  const sh = [{ approved: true, takes: [{ file: "a.mp4" }, { file: "a2.mp4", up: "a2_UP.mp4" }] }, { approved: true, take: 0, takes: [{ file: "b.mp4" }] },
+    { approved: false, takes: [{ file: "c.mp4" }] }, { approved: true, off: true, takes: [{ file: "d.mp4" }] }, { approved: true }];
+  ok(JSON.stringify(finalizeFiles(sh, cur, "i2v")) === '[{"file":"a2_UP.mp4","take":1},{"file":"b.mp4","take":0,"source":"i2v"}]',
+    "Finalize: เฉพาะ Take ที่อนุมัติในตอน (ไฟล์อัพสเกลถ้ามี)");
+  ok(manualProjectId("Rainy drama!", new Date(2026, 11, 18)) === "20261218_Rainy_drama" && manualProjectId("", new Date(2026, 0, 2)) === "20260102_story",
+    "รหัสโปรเจกต์ Manual = YYYYMMDD_ชื่องาน");
 }
 
 console.log(`ALL OK (${checks} checks)`);
