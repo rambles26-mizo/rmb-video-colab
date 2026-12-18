@@ -11,7 +11,8 @@
 (() => {
   const view = $("#storyView"), seg = $("#storySeg");
   if (!view || !seg) return;
-  const KEYS = ["script", "chars", "scenes", "shots", "timeline", "all"];
+  // v2.33: แท็บ "board" (Drama / Storyboard Board) มีเฉพาะโหมด v3 · Classic = 6 แท็บเดิม
+  const KEYS = [...(document.documentElement.classList.contains("ui-v3") ? ["board"] : []), "script", "chars", "scenes", "shots", "timeline", "all"];
   const LS = "rmbStorySub";
   const info = () => RMB.storyInfo || {};
   const live = () => S.shots.filter((x) => (x.prompt || "").trim());

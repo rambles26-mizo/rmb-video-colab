@@ -14,6 +14,7 @@ import { mountClone } from "./pages/clone.js";
 import { mountCompare } from "./pages/compare.js";
 import { mountWs2 } from "./parts/ws2.js";
 import { mountDelete } from "./parts/delete.js";
+import { mountBoard } from "./pages/board.js";
 
 const RMB = window.RMB;
 const html = document.documentElement;
@@ -196,5 +197,12 @@ if (isV3) {
   catch (e) { console.error("[rmb v3] delete", e); }
 }
 
-RMB.v3 = { store, routes: ROUTES, groups: GROUPS, parse, format, go, shell, workspace, home, drama, assets, clone, compare, ws2, del, active: isV3, isLeader: () => leader, ready: true };
+// ---------------- v2.33 Drama / Storyboard Board 2 คอลัมน์: #/production/drama/board (เฉพาะโหมด v3) ----------------
+let board = null;
+if (isV3) {
+  try { board = mountBoard({ store, RMB }); }
+  catch (e) { console.error("[rmb v3] board", e); }
+}
+
+RMB.v3 = { store, routes: ROUTES, groups: GROUPS, parse, format, go, shell, workspace, home, drama, assets, clone, compare, ws2, del, board, active: isV3, isLeader: () => leader, ready: true };
 html.dataset.v3Ready = "1";

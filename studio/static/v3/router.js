@@ -14,7 +14,7 @@ export const ROUTES = [
   { path: "enhance/upscale", icon: "diamond", studio: "enhance", group: "enhance", label: "Upscale", legacy: { view: "tools", sub: "up" } },
   { path: "enhance/compare", icon: "arrows", group: "enhance", label: "Before / After", legacy: { view: "tools", sub: "up" } },
   { path: "production/drama", icon: "film", studio: "drama", group: "production", label: "Drama / Storyboard", param: "tab",
-    tabs: ["script", "chars", "scenes", "shots", "timeline", "all"], legacy: { view: "story" } },
+    tabs: ["board", "script", "chars", "scenes", "shots", "timeline", "all"], legacy: { view: "story" } },
   { path: "production/mv", icon: "mic", group: "production", label: "MV / Concert", legacy: { view: "story", storyTab: "chars" } },
   { path: "production/music", icon: "music", studio: "music", group: "production", label: "Music Studio", legacy: { view: "home", studio: "music" } },
   { path: "production/3d", icon: "cube", studio: "cpp3d", group: "production", label: "3D Scene", legacy: { view: "tools", sub: "c3" } },
