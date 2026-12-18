@@ -10,6 +10,7 @@ import { clock, spanLabel, letter, chunkState, planCounts, refChoice, refOverrid
 import { frameStep, tc, badgeParts, diffHtml, SPEEDS, ZOOMS } from "../studio/static/v3/pages/compare.js";
 import { STAGES, stageStates, timingOf, fmtDur, metaLine, MODE_SHORT, W2_PATHS } from "../studio/static/v3/parts/ws2.js";
 import { deleteBody, UNDO_MS } from "../studio/static/v3/parts/delete.js";
+import { boardStatus, cameraNote, sceneNums, summary as bdSummary, renderTargets, imageRequest, isImg, STATUS_KEYS, DURS, STYLES } from "../studio/static/v3/pages/board.js";
 import { WORKSPACES, IN_MODES, outputsFor, countsFor, sourceOf, resOf, structOf } from "../studio/static/v3/parts/outputs.js";
 
 let checks = 0;
@@ -318,6 +319,28 @@ function ok(cond, msg) {
 {
   ok(JSON.stringify(deleteBody({ job_id: "j1", file: "x.mp4" }, "ui_only")) === '{"mode":"ui_only","job_id":"j1"}'
     && JSON.stringify(deleteBody({ file: "a/b.mp4" })) === '{"file":"a/b.mp4"}' && UNDO_MS === 5000, "Delete: body ของงาน / ไฟล์ · Undo 5 วิ");
+}
+
+// ---------------- v2.33 Drama / Storyboard Board ----------------
+{
+  ok(parse("#/production/drama/board").tab === "board" && parse("#/production/drama/shots").tab === "shots", "Board: route #/production/drama/board");
+  ok(STATUS_KEYS.join() === "pending,image,video,approved" && DURS.includes(6) && STYLES.length >= 4, "Board: 4 สถานะ · มี 6 วิ (ตัวร่าง L4) · สไตล์สำเร็จรูป");
+  const v = [{ file: "a.mp4" }];
+  ok(boardStatus({ prompt: "x" }) === "pending" && boardStatus({ image: "i.png" }) === "image" && boardStatus({ image: "i.png", takes: v }) === "video"
+    && boardStatus({ image: "i.png", okImg: true }) === "approved" && boardStatus({ takes: v, approved: true }) === "approved"
+    && boardStatus({ okImg: true }) === "pending" && boardStatus({ image: "i.png" }, true) === "busy" && boardStatus({ _busy: "queued" }) === "busy",
+    "Board: สถานะ Pending → Image Ready → Video Ready → Approved (+ กำลังทำ)");
+  ok(cameraNote("Wide shot, slow dolly-in") === "Wide shot · Dolly-in" && cameraNote("ภาพใกล้ใบหน้า") === "Close-up" && cameraNote("a cat") === "", "Board: โน้ตกล้องจาก Prompt");
+  ok(sceneNums([{}, { chain: true }, { chain: false }, { chain: true }]).join() === "1,1,2,2", "Board: ฉาก S01/S02 ตามการต่อเฟรม");
+  const sh = [{ prompt: "a", seconds: 6, image: "1.png", okImg: true }, { prompt: "b", seconds: 6, takes: v }, { prompt: " ", seconds: 6 }, { prompt: "c", seconds: 4.5 }];
+  const sm = bdSummary(sh);
+  ok(sm.shots === 3 && sm.seconds === 16.5 && sm.approved === 1 && sm.video === 1 && sm.pending === 1, "Board: สรุป 3 ช็อต · 16.5 วิ (ไม่นับช็อตว่าง)");
+  ok(renderTargets([...sh, { prompt: "d", okImg: true, image: "x.png", takes: v }, { prompt: "e", okImg: true, image: "y.png", off: true }]).join() === "0",
+    "Board: Render Video = เฉพาะช็อตที่ Approve + ยังไม่มีวิดีโอ + อยู่ในตอน");
+  const rq = imageRequest({ name: "rain", preset: "wan", upscale: "x", style: "", shots: [], ref_videos: ["v.mp4"], width: 864, height: 480 }, { prompt: "hello" }, 2, "flux_schnell", "Noir");
+  ok(rq.preset === "flux_schnell" && rq.name === "rain_sb03" && rq.upscale === "off" && rq.shots.length === 1 && rq.shots[0].prompt === "hello"
+    && rq.style === "Noir" && rq.ref_videos.length === 0 && rq.width === 864 && rq.seed === -1, "Board: คำขอสร้างภาพ 1 ช็อต = preset ภาพ · ไม่อัพสเกล · seed ใหม่");
+  ok(isImg("a/b.PNG") && isImg("x.webp") && !isImg("c.mp4") && !isImg(null), "Board: แยกไฟล์ภาพ / วิดีโอ");
 }
 
 console.log(`ALL OK (${checks} checks)`);

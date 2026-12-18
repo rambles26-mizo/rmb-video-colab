@@ -28,6 +28,8 @@ function ok(cond, msg) {
     ok(await page.evaluate(() => !document.documentElement.classList.contains("ui-v3") && !RMB.v3.active), "ค่าเริ่มต้น = Classic");
     ok(await page.evaluate(() => document.querySelectorAll(".ico.duo").length === 0 && document.querySelectorAll(".ico").length > 20),
       "Classic: ไอคอนเส้นเดียวแบบเดิม ไม่มีชั้น 2 โทน");
+    ok(await page.evaluate(() => !document.querySelector('#storySeg button[data-k="board"]') && !document.getElementById("v3Board")
+      && (RMB.storySub("board"), document.getElementById("storyView").dataset.sub !== "board")), "Classic: ไม่มีแท็บ Board (6 แท็บเดิม)");
     const keep = ["viewTabs", "toolsSeg", "toolsUp", "cpp3dView", "pfDrop", "pfFile", "pfRoot", "storySeg", "mtl", "settingsBtn", "shellToggle"];
     const missing = await page.evaluate((ids) => ids.filter((i) => !document.getElementById(i)), keep);
     ok(missing.length === 0, "id เดิมยังอยู่ครบ: " + keep.join(", "));
@@ -771,6 +773,65 @@ function ok(cond, msg) {
       && document.documentElement.scrollWidth <= 391), "W2 390 px: พรีวิวอยู่บน ตัวควบคุมอยู่ล่าง ไม่มีแถบเลื่อนแนวนอน");
     await shot("v3w2_video_390.png");
     await page.setViewportSize({ width: 1440, height: 900 });
+
+    // ---------------- v2.33 Drama / Storyboard Board ----------------
+    await goto("#/production/drama");
+    await page.waitForTimeout(200);
+    ok(await page.evaluate(() => location.hash.startsWith("#/production/drama/board") && document.getElementById("storyView").dataset.sub === "board"
+      && document.documentElement.classList.contains("v3-board-on")), "Board: #/production/drama เปิด Board เป็นค่าเริ่มต้น");
+    ok(await page.evaluate(() => getComputedStyle(document.getElementById("v3Board")).display === "grid" && getComputedStyle(document.getElementById("storySide")).display === "none"
+      && getComputedStyle(document.getElementById("shots")).display === "none" && Math.round(document.querySelector(".v3-bd-left").getBoundingClientRect().width) === 360
+      && document.querySelector('#storySeg button[data-k="board"]').classList.contains("on")), "Board: 2 คอลัมน์ (ซ้าย 360 px) · ซ่อนแผงขวาและการ์ดเดิม");
+    const bdOld = await page.evaluate(() => JSON.stringify({ shots: S.shots, style: S.style, pics: S.pictures, seconds: S.seconds, prompt: S.prompt }));
+    await page.evaluate(() => {
+      S.shots = ["<Picture 1> walks into a neon café, wide shot, slow dolly-in", "<Picture 1> orders coffee, medium shot", "Close-up of a coffee cup", "Aerial shot of the rainy street"]
+        .map((prompt, i) => ({ prompt, seconds: 6, chain: i === 1 }));
+      S.pictures = [{ file: "from_image/hero.png", name: "mali" }];
+      RMB.renderShots(); RMB.save(); RMB.v3.board.paint(true);
+    });
+    ok(await page.evaluate(() => document.querySelectorAll("#v3BdGrid .v3-bd-card").length === 4 && /^4 ช็อต · 24 วิ$/.test(document.getElementById("v3BdSum").textContent)
+      && document.querySelectorAll('#v3BdGrid [data-ss="pending"]').length === 4 && document.querySelector(".v3-bd-meta").textContent.includes("Wide shot")
+      && document.querySelectorAll("#v3BdCast .v3-bd-actor").length === 1 && document.querySelector("#v3BdCast .v3-bd-actor span").textContent === "<Picture 1>"),
+      "Board: การ์ด 4 ช็อต · สรุป 4 ช็อต · 24 วิ · Pending · โน้ตกล้อง · นักแสดง <Picture 1>");
+    ok(await page.evaluate(() => [...document.querySelectorAll(".v3-bd-card")].every((c) => c.scrollHeight <= c.getBoundingClientRect().height + 1)), "Board: การ์ดไม่โดนตัด");
+    await page.selectOption("#v3BdDur", "4");
+    ok(await page.evaluate(() => S.shots.every((s) => s.seconds === 4) && document.getElementById("v3BdSum").textContent.includes("16")), "Board: ความยาวต่อช็อต 4 วิ ใช้กับทุกช็อต");
+    await page.click('#v3BdChips button[data-k="noir"]');
+    ok(await page.evaluate(() => S.style.startsWith("Film noir") && document.getElementById("style").value === S.style), "Board: สไตล์สำเร็จรูปเขียนลงสไตล์รวมเดิม");
+    await page.click('#v3BdAr button[data-ar="9:16"]');
+    ok(await page.evaluate(() => S.aspect === "9:16" && document.getElementById("v3BdGrid").dataset.ar === "916"), "Board: 9:16 → การ์ดแนวตั้ง");
+    await page.click('#v3BdAr button[data-ar="16:9"]');
+    await page.click("#v3BdGen");
+    await page.waitForFunction(() => S.shots.every((s) => s.image) && !Object.keys(RMB.v3.board.state().jobs).length, null, { timeout: 30000 });
+    await page.waitForTimeout(200);
+    ok(await page.evaluate(() => document.querySelectorAll('#v3BdGrid [data-ss="image"]').length === 4 && document.querySelectorAll("#v3BdGrid .v3-bd-th img").length === 4),
+      "Board: สร้างภาพ Storyboard ทั้งหมด → 4 ช็อต Image Ready");
+    ok(await page.evaluate(() => document.getElementById("v3BdRender").disabled), "Board: ยังไม่ Approve → ปุ่ม Render Video กดไม่ได้");
+    await page.click('.v3-bd-card[data-i="0"] [data-a="ok"]');
+    ok(await page.evaluate(() => S.shots[0].okImg && document.querySelector('.v3-bd-card[data-i="0"]').dataset.ss === "approved" && !document.getElementById("v3BdRender").disabled),
+      "Board: Approve ภาพช็อต 1 → Approved");
+    await page.click('.v3-bd-card[data-i="1"] [data-a="edit"]');
+    await page.fill('.v3-bd-card[data-i="1"] .v3-bd-edit', "<Picture 1> sips coffee, close-up");
+    await page.click('.v3-bd-card[data-i="1"] [data-a="save"]');
+    ok(await page.evaluate(() => S.shots[1].prompt === "<Picture 1> sips coffee, close-up" && document.querySelectorAll("#shots .shot .prompt")[1]?.value === S.shots[1].prompt
+      && !document.querySelector(".v3-bd-edit")), "Board: Edit Prompt บันทึกลงช็อตเดิม");
+    await page.click("#v3BdRender");
+    await page.waitForFunction(() => S.shots[0].takes?.length && !S.shots[0]._busy, null, { timeout: 30000 });
+    await page.waitForTimeout(200);
+    ok(await page.evaluate(() => S.shots[0].first_frame === "outputs/" + S.shots[0].image.split("/").pop() && !S.shots[1].takes?.length
+      && document.querySelector('.v3-bd-card[data-i="0"] .v3-bd-th video')), "Board: Render Video for Approved = เฉพาะช็อตที่ Approve · ใช้ภาพ Storyboard เป็นเฟรมแรก");
+    await shot("v3bd_board_1440.png");
+    await page.click('#v3BdView button[data-v="timeline"]');
+    ok(await page.evaluate(() => document.getElementById("storyView").dataset.sub === "timeline" && !document.documentElement.classList.contains("v3-board-on")
+      && location.hash.startsWith("#/production/drama/timeline")), "Board: Timeline → เปิด Timeline Editor");
+    await page.click('#storySeg button[data-k="board"]');
+    await page.click('.v3-bd-card[data-i="2"] [data-a="send"]');
+    await page.waitForFunction(() => location.hash.startsWith("#/create/video"));
+    await page.waitForTimeout(200);
+    ok(await page.evaluate(() => document.getElementById("prompt").value === "Close-up of a coffee cup" && S.seconds === 4 && /^outputs\//.test(S.firstFrame || "")),
+      "Board: Send to Video Studio → Prompt + ความยาว + ภาพเป็นเฟรมแรก");
+    await page.evaluate((o) => { const x = JSON.parse(o); Object.assign(S, { shots: x.shots, style: x.style, pictures: x.pics, prompt: x.prompt, firstFrame: "" });
+      document.getElementById("prompt").value = x.prompt || ""; RMB.renderShots(); RMB.save(); }, bdOld);
 
     // ---------------- จอมือถือ ----------------
     await page.setViewportSize({ width: 390, height: 844 });
