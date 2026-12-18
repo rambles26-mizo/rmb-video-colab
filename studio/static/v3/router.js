@@ -10,6 +10,7 @@ export const ROUTES = [
   { path: "create/image", icon: "photo", studio: "image", group: "create", label: "Image Studio", legacy: { view: "studio", inModes: ["p2i"] } },
   { path: "create/edit", icon: "pencil", studio: "image_edit", group: "create", label: "Image Edit", soon: true, legacy: { view: "home" } },
   { path: "create/clone", icon: "scissors", group: "create", label: "Clone Mode", legacy: { view: "story", storyTab: "chars" } },
+  { path: "create/faceswap", icon: "person", group: "create", label: "Face Swap", legacy: { view: "tools", sub: "up" } },
   { path: "create/assets", icon: "person", group: "create", label: "Clone & Assets", legacy: { view: "story", storyTab: "chars" } },
   { path: "enhance/upscale", icon: "diamond", studio: "enhance", group: "enhance", label: "Upscale", legacy: { view: "tools", sub: "up" } },
   { path: "enhance/compare", icon: "arrows", group: "enhance", label: "Before / After", legacy: { view: "tools", sub: "up" } },

@@ -28,7 +28,7 @@ CASES = {
     "CheckpointLoaderSimple": "load", "UNETLoader": "load", "LoraLoaderModelOnly": "load", "LoadImage": "load", "VAELoader": "load",
     "UpscaleModelLoader": "load", "ModelSamplingSD3": "load",
     "CLIPTextEncode": "encode", "WanImageToVideo": "encode", "EmptyHunyuanLatentVideo": "encode", "ConditioningZeroOut": "encode",
-    "KSampler": "sample", "KSamplerAdvanced": "sample", "SamplerCustomAdvanced": "sample", "BasicGuider": "sample", "RandomNoise": "sample",
+    "KSampler": "sample", "ReActorFaceSwap": "sample", "KSamplerAdvanced": "sample", "SamplerCustomAdvanced": "sample", "BasicGuider": "sample", "RandomNoise": "sample",
     "VAEDecode": "decode", "VAEDecodeTiled": "decode",
     "SaveVideo": "save", "SaveImage": "save", "CreateVideo": "save", "VHS_VideoCombine": "save",
     "PrimitiveNode": None, "ImageScale": None, "": None,

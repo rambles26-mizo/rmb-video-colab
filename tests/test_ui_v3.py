@@ -48,6 +48,9 @@ async def run_browser() -> None:
         for d in ("models", "refmods/from_image", "workflows"):
             os.makedirs(os.path.join(work, d), exist_ok=True)
         open(os.path.join(work, "refmods", "from_image", "hero.png"), "wb").write(ts.PNG)
+        for sub, name in (("insightface", "inswapper_128.onnx"), ("facerestore_models", "codeformer-v0.1.0.pth")):   # v2.34 Face Swap (โมเดลจำลองบน Drive)
+            os.makedirs(os.path.join(work, "models", sub), exist_ok=True)
+            open(os.path.join(work, "models", sub, name), "wb").write(b"m" * 4096)
         subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=320x180:rate=24", "-f", "lavfi",
                         "-i", "sine=frequency=330", "-t", "7", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest",
                         os.path.join(work, "refmods", "dance.mp4")], check=True)      # P6.5 Clone Mode

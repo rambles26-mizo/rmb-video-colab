@@ -15,6 +15,7 @@ import { mountCompare } from "./pages/compare.js";
 import { mountWs2 } from "./parts/ws2.js";
 import { mountDelete } from "./parts/delete.js";
 import { mountBoard } from "./pages/board.js";
+import { mountFaceSwap } from "./pages/faceswap.js";
 
 const RMB = window.RMB;
 const html = document.documentElement;
@@ -203,6 +204,12 @@ if (isV3) {
   try { board = mountBoard({ store, RMB }); }
   catch (e) { console.error("[rmb v3] board", e); }
 }
+// ---------------- v2.34 🎭 Face Swap (ComfyUI-ReActor): #/create/faceswap (เฉพาะโหมด v3) ----------------
+let faceswap = null;
+if (isV3) {
+  try { faceswap = mountFaceSwap({ store, RMB }); }
+  catch (e) { console.error("[rmb v3] faceswap", e); }
+}
 
-RMB.v3 = { store, routes: ROUTES, groups: GROUPS, parse, format, go, shell, workspace, home, drama, assets, clone, compare, ws2, del, board, active: isV3, isLeader: () => leader, ready: true };
+RMB.v3 = { store, routes: ROUTES, groups: GROUPS, parse, format, go, shell, workspace, home, drama, assets, clone, compare, ws2, del, board, faceswap, active: isV3, isLeader: () => leader, ready: true };
 html.dataset.v3Ready = "1";
