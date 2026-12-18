@@ -1,6 +1,6 @@
 # BUILD_STATUS
 
-**สถานะ: 🟡 IN_REVIEW · Studio v2.17.1 = ออกแบบการ์ด "อัปโหลด Manifest (.json)" ในแท็บ ▶ Automate Flow ใหม่ (Darkroom Glass มินิมอล, ไอคอน SVG เส้นบาง, ลากไฟล์มาวาง, แถวท้ายพาธ + คัดลอก + ทูลทิป) (branch `claude/project-thread-hojtsf` · หน้าเว็บอย่างเดียว · ไม่แตะ Broker / worker / jobs / Manual) · Automate Flow PR A (#19), B (#20), C (#21), D (#22) merge แล้ว · Broker v1.4.0 · ยังไม่ได้ทดสอบบน Colab L4 จริง**
+**สถานะ: 🟡 IN_REVIEW · Studio v2.18.0 = RMB Studio v3 เฟส P0 Foundations (โทเคนสี v3, ไอคอน 2 โทน, Store + Router แบบ ES module ไม่มี build, สวิตช์ Classic / v3 ค่าเริ่มต้น Classic) (branch `claude/project-thread-hiej7r` · หน้าเว็บอย่างเดียว · ไม่แตะ API / Broker / worker / jobs / Manual / Draft Mode / ล้าง VRAM) · Automate Flow PR A–D merge แล้ว · Broker v1.4.0 · ยังไม่ได้ทดสอบบน Colab L4 จริง**
 
 งาน: RMB AutoFlow ระบบผลิตวิดีโอ AI 2–5 นาทีอัตโนมัติ คู่ขนานกับโหมด Manual เดิม · เฟส 1 = Schema ไฟล์กลาง + State Broker + Claude Desktop · เฟส 2 = สคริปต์ฝั่ง Intel NUC · เฟส 3 = n8n workflows 3 ตัว + Skill `rmb-autoflow-director`
 
@@ -46,8 +46,16 @@ Branch: `feat/rmb-autoflow` · merge `main` (Studio v2.5 Live Log/ลบกา�
 | 35 | **Automate Flow PR C · หน้าเว็บ (Studio v2.17.0)**: แท็บ ▶ Automate Flow ใน ✨ เครื่องมือเสริม: รายการ pipeline บน Drive, เลือกไฟล์ manifest, สลับโหมด, `auto_approve`, ▶ Run Full Pipeline, แถบความคืบหน้ารายช็อต, ✅/🔄 รายช็อต + อนุมัติทั้งหมด, ⏹ หยุด, เปิด Final MP4 | `studio/static/pipeline.js`, `index.html`, `tabs.js`, `style.css`, `server.py` (`/options`), `tests/test_pipeline_ui.py` + `pipeline_ui.spec.js` | ✅ เสร็จ (PR #21) |
 | 36 | **Automate Flow PR D · webhook n8n / LINE OA**: `on_event` → JSON ไป `on_step_done` / `on_pipeline_done` / `on_error` เฉพาะ cross_colab, non-blocking (คิวเดียวเรียงลำดับ), timeout + retry 2 ครั้ง, idempotency key, HMAC ไม่บังคับ, ล้ม = log เตือน ไม่หยุด pipeline | `studio/pipeline_webhook.py`, `studio/server.py` (ผูก webhook), `rmb_video_studio.ipynb` (ส่ง Secret 2 ตัว), `tests/test_pipeline_webhook.py`, `docs/autoflow/n8n_pipeline/` | ✅ เสร็จ (PR #22) |
 | 37 | **Automate Flow · การ์ดอัปโหลด Manifest (Studio v2.17.1)**: ไอคอน SVG เส้นบางในป้ายเรืองจาง, ป้าย "อัปโหลด Manifest (.json)" + "ลากไฟล์มาวาง หรือคลิกเพื่อเลือกไฟล์", hover / ลากไฟล์ = ขอบไล่สีม่วง→น้ำเงิน, ลากไฟล์มาวางได้, Enter / Space เปิดตัวเลือกไฟล์, แถวท้าย: schema 1.0 + พาธเต็ม (ตัดซ้ายเมื่อล้น) + ปุ่มคัดลอก + ทูลทิป ⓘ | `studio/static/index.html`, `pipeline.js`, `style.css`, `studio/server.py` (`UI_VERSION`), `tests/pipeline_ui.spec.js` | 🟡 รอรีวิว |
+| 38 | **RMB Studio v3 · P0 Foundations (Studio v2.18.0)**: `static/v3/tokens.css` สีประจำ 6 หมวด + สีประจำเครื่องมือ + สีสถานะ + มุมโค้ง/ตัวอักษร (Classic ไม่เปลี่ยนหน้าตา) · ไอคอน 2 โทนใน `icons.js` (ชั้น `.i-fill` สี `--ac` เฉพาะโหมด v3, `RMB.icons.duo()` / `cat`) · `v3/store.js` (get / set / patch / subscribe / select / transaction · slice session, system, cu, jobs, projects, assets, studios, logs) อ่านสถานะจาก `/ws/live` เดิม + `/api/jobs` ทุก 10 วิ แท็บผู้นำเดียว (Web Locks + BroadcastChannel) · `v3/router.js` 17 route `#/create/video?p=<project>` ↔ `setView` / `toolsSub` / `setInMode` / `storySub` เดิม (เฉพาะโหมด v3) · สวิตช์ ⚙ ตั้งค่า > 🎨 หน้าตา หรือ `?ui=v3` / `?ui=classic` · ไม่มี API ใหม่ | `studio/static/v3/{tokens.css,store.js,router.js,boot.js}`, `icons.js`, `index.html`, `studio/server.py` (`UI_VERSION`), `tests/ui_v3_unit.mjs`, `tests/ui_v3.spec.js`, `tests/test_ui_v3.py`, `README.md` | 🟡 รอรีวิว |
 
-## Automate Flow · การ์ดอัปโหลด Manifest (รอบนี้ · Studio v2.17.1 · หน้าเว็บอย่างเดียว)
+## RMB Studio v3 · P0 Foundations (รอบนี้ · Studio v2.18.0 · หน้าเว็บอย่างเดียว)
+- แผนทั้งหมด (9 เฟส P0–P8 + ส่วนเพิ่มที่อนุมัติ 18 ธ.ค. 2026: Storyboard Board/Timeline + A/B Takes, หยุดหลังตัวร่างเป็นค่าเริ่มต้น, Output แยกหมวด + ชื่อไฟล์แบบมีโครงสร้าง, Manual เก็บใน Gallery จนกด Finalize) อยู่ในเอกสารแผน "RMB Studio v3 — UI/UX and Drive refactor plan"
+- ตัดสินแล้ว: คงชื่อโฟลเดอร์ย่อยของ AutoFlow (`01_Input` … `06_Final`) + DrivePaths แบบ role, เปลี่ยนชื่อ `MyDrive/RMB_AutoFlow` → `MyDrive/RMB_Studio` ในที่เดิม (folder ID เดิม), ใช้ ES module ไม่มีขั้น build
+- P0 ไม่เปลี่ยนหน้า Classic: โหมด v3 เปิดเองเท่านั้น (`localStorage.rmbUi = "v3"`) · ถอดออก = ลบ 2 บรรทัด (`v3/tokens.css`, `v3/boot.js`) ใน index.html
+- ทดสอบ: `python tests/test_ui_v3.py` (ตรรกะ 48 + หน้าเว็บ 27 ข้อ) · `test_server` 221, `test_pipeline_ui` 41, `test_studios` 30, `test_naming` 19 ผ่าน
+- ต่อไป: P1 Shell (แถบบน + เมนูซ้าย 6 หมวดจาก `studios.yaml` + แถบล่างมือถือ)
+
+## Automate Flow · การ์ดอัปโหลด Manifest (Studio v2.17.1 · หน้าเว็บอย่างเดียว)
 - id เดิมอยู่ครบ (`pfDrop`, `pfFile`, `pfRoot`) · พฤติกรรมเลือกไฟล์เดิมไม่เปลี่ยน (ย้ายโค้ดอ่านไฟล์ไปเป็น `loadFile()` ให้ทั้งตัวเลือกไฟล์และการลากวางใช้ร่วมกัน)
 - id ใหม่: `pfUpHint` (ข้อความรอง เปลี่ยนเป็น "ปล่อยเพื่อโหลดไฟล์" ตอนลากไฟล์เข้า), `pfCopyRoot` (คัดลอก `<root>/_System/pipelines/<pipeline_id>/`)
 - `#pfRoot` แสดงพาธเต็มแบบตัดด้านซ้ายเมื่อล้น (เห็น `_System/pipelines/` เสมอ) · พาธเต็ม + `job_manifest.json` อยู่ใน title · ทูลทิป ⓘ ใช้ `[data-tip]` เดิม (+ เปิดด้วยคีย์บอร์ดได้)

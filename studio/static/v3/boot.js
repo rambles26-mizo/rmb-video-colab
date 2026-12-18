@@ -1,0 +1,132 @@
+// RMB Studio v3 · P0 Boot: สร้าง Store + Router แล้วผูกกับหน้าเดิม
+// โหลดเป็น <script type="module"> หลังสคริปต์เดิมทุกตัว (module ทำงานหลังหน้า parse เสร็จ → RMB พร้อมแล้ว)
+//
+// โหมด Classic (ค่าเริ่มต้น): Store ทำงานเงียบ ๆ (อ่านข้อมูลจาก /ws/live ที่เปิดอยู่แล้ว + /api/jobs ทุก 10 วิ) ไม่เปลี่ยนหน้า/URL
+// โหมด v3: เพิ่ม hash route (#/create/video …) ↔ หน้าเดิม · สลับโหมดได้ที่ ⚙ ตั้งค่า > หน้าตา v3 หรือ ?ui=v3 / ?ui=classic
+import { createStore, systemFromStatus, jobsFromList } from "./store.js";
+import { ROUTES, GROUPS, parse, format, toLegacy, fromLegacy, sameLegacy } from "./router.js";
+
+const RMB = window.RMB;
+const html = document.documentElement;
+const isV3 = html.classList.contains("ui-v3");
+const store = createStore();
+
+// ---------------- session ----------------
+store.patch("session", {
+  ui: isV3 ? "v3" : "classic",
+  lang: localStorage.rmbLang === "en" ? "en" : "th",
+  theme: html.dataset.theme || "dark",
+  sideMini: localStorage.rmbSideMini === "1",
+});
+
+// ---------------- system + cu: ใช้ข้อมูลชุดเดียวกับ /ws/live ของ app.js (ไม่เปิดการเชื่อมต่อเพิ่ม) ----------------
+function onStatus(st) {
+  store.transaction(() => {
+    store.set("system", systemFromStatus(st));
+    if (st?.cu) store.patch("cu", { balance: st.cu.balance ?? null, rate: st.cu.rate ?? null, sessionCu: st.cu.session_cu ?? null, at: Date.now() });
+  });
+}
+RMB.tickHandlers?.push(onStatus);
+if (RMB.status) onStatus(RMB.status);
+
+// ---------------- jobs: แท็บผู้นำแท็บเดียวดึง /api/jobs แล้วแชร์ให้แท็บอื่นผ่าน BroadcastChannel ----------------
+const bc = "BroadcastChannel" in window ? new BroadcastChannel("rmb") : null;
+let leader = !navigator.locks;   // ไม่มี Web Locks = ทุกแท็บดึงเอง
+async function pollJobs() {
+  if (!leader || document.hidden) return;
+  try {
+    const data = await RMB.api("api/jobs");
+    const jobs = jobsFromList(data);
+    store.set("jobs", jobs);
+    bc?.postMessage({ t: "jobs", jobs });
+  } catch (_) { /* Studio รีสตาร์ท/ออฟไลน์: รอบหน้าลองใหม่ */ }
+}
+bc?.addEventListener("message", (e) => { if (!leader && e.data?.t === "jobs") store.set("jobs", e.data.jobs); });
+navigator.locks?.request("rmb-store-leader", () => {
+  leader = true;
+  pollJobs();
+  return new Promise(() => {});   // ถือสิทธิ์ผู้นำจนปิดแท็บ
+});
+pollJobs();
+setInterval(pollJobs, 10000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) pollJobs(); });
+
+// ---------------- router (เฉพาะโหมด v3) ----------------
+let current = null;
+let applying = false;
+
+function legacyState() {
+  return {
+    view: document.body.dataset.view,
+    sub: localStorage.rmbToolsSub || document.body.dataset.sub || "up",
+    inMode: RMB.curInMode?.(),
+    storyTab: document.querySelector("#storyView")?.dataset.sub || null,
+  };
+}
+
+function apply(parsed) {
+  const lg = toLegacy(parsed);
+  applying = true;
+  try {
+    if (lg.action === "settings") { document.querySelector("#settingsBtn")?.click(); return; }
+    if (lg.view && document.body.dataset.view !== lg.view) RMB.setView?.(lg.view);
+    if (lg.sub) RMB.toolsSub?.(lg.sub);
+    if (lg.inModes && !lg.inModes.includes(RMB.curInMode?.())) RMB.setInMode?.(lg.inModes[0]);
+    if (lg.storyTab) RMB.storySub?.(lg.storyTab);
+  } finally { applying = false; }
+  current = parsed;
+  store.transaction(() => {
+    store.set("session.route", { path: parsed.path, tab: parsed.tab, group: parsed.route.group });
+    if (parsed.query.p) store.set("session.projectId", parsed.query.p);
+  });
+}
+
+// ผู้ใช้กดแท็บ/เมนู/คีย์ลัดเดิม → hash ตาม (replaceState: ไม่เพิ่มประวัติ Back ทุกคลิก)
+function sync() {
+  if (applying) return;
+  const want = fromLegacy(legacyState());
+  const next = parse(format(want.path, { tab: want.tab }));
+  if (current && sameLegacy(current, next)) return;
+  current = next;
+  const query = store.get("session.projectId") ? { p: store.get("session.projectId") } : {};
+  history.replaceState(history.state, "", format(next.path, { tab: next.tab, query }));
+  store.set("session.route", { path: next.path, tab: next.tab, group: next.route.group });
+}
+
+function go(path, opts = {}) {
+  const hash = format(path, opts);
+  if (location.hash === hash) apply(parse(hash));
+  else location.hash = hash;
+}
+
+if (isV3) {
+  window.addEventListener("hashchange", () => apply(parse(location.hash)));
+  const prevView = RMB.onView;
+  RMB.onView = (v, prev) => { prevView?.(v, prev); queueMicrotask(sync); };
+  const prevIn = RMB.setInMode;
+  if (prevIn) RMB.setInMode = (k) => { prevIn(k); queueMicrotask(sync); };
+  const story = document.querySelector("#storyView");
+  const mo = new MutationObserver(() => queueMicrotask(sync));
+  mo.observe(document.body, { attributes: true, attributeFilter: ["data-view", "data-sub"] });
+  if (story) mo.observe(story, { attributes: true, attributeFilter: ["data-sub"] });
+  if (location.hash.startsWith("#/")) apply(parse(location.hash));
+  else sync();
+}
+
+// ---------------- สวิตช์ Classic / v3 ใน ⚙ ตั้งค่า ----------------
+const uiBtn = document.querySelector("#uiToggle");
+if (uiBtn) {
+  const label = document.querySelector("#uiState");
+  if (label) label.textContent = isV3 ? "v3 (ทดลอง)" : "Classic";
+  uiBtn.onclick = () => {
+    localStorage.rmbUi = isV3 ? "classic" : "v3";
+    const u = new URL(location.href);
+    u.searchParams.delete("ui");
+    if (isV3) u.hash = "";
+    if (u.toString() === location.href) location.reload();
+    else location.replace(u.toString());
+  };
+}
+
+RMB.v3 = { store, routes: ROUTES, groups: GROUPS, parse, format, go, active: isV3, isLeader: () => leader, ready: true };
+html.dataset.v3Ready = "1";

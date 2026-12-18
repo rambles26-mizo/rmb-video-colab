@@ -39,6 +39,11 @@
 | 6 | คู่มือหน้าเว็บ |
 | 7 | ปิดทุกอย่างและซิงก์ Drive |
 
+## v2.18: RMB Studio v3 เฟส P0 (ทดลอง)
+- ⚙ ตั้งค่า > 🎨 หน้าตา: สลับ **Classic** (ค่าเริ่มต้น หน้าเดิม) กับ **v3** (โทเคนสีใหม่ ไอคอน 2 โทน) หรือเปิดลิงก์ด้วย `?ui=v3` / `?ui=classic`
+- โหมด v3 มีลิงก์ตรงทุกหน้า เช่น `#/production/drama/timeline?p=<โปรเจกต์>`, `#/automate/flow`, `#/create/image` · คีย์ลัดเดิมใช้ได้ทั้งหมด
+- ข้อมูลกลางของหน้าเว็บอยู่ที่ `RMB.v3.store` (อ่านจากการเชื่อมต่อ `/ws/live` เดิม ไม่เพิ่มภาระ Colab) · API หลังบ้านไม่เปลี่ยน
+
 ## v2.16: ลิงก์ Colab แยกขึ้นเอง
 - เปิด Colab ของ rmb-music-colab แล้ว ลิงก์ 🎵 Music ในเมนูซ้ายจะ **ขึ้นเองภายใน 1 นาที** ไม่ต้องคัดลอกลิงก์ใส่ Secret
 - Colab แยกเขียนไฟล์ `/RMB_AutoFlow/_System/studios/<id>.json` ลง Drive · Studio อ่านแล้วแสดงไฟ 🟢 เปิดอยู่ / 🟡 เงียบ / ⚪ ปิด
@@ -480,4 +485,5 @@ python tests/test_pipeline_manifest.py                           # Automate Flow
 python tests/test_pipeline_runner.py                             # Automate Flow: ตัวคุมลำดับ + /api/pipeline/* (mock worker + Studio จริง)
 python tests/test_pipeline_ui.py                                 # Automate Flow: หน้าเว็บ ▶ Automate Flow (Playwright · ไม่มี node/playwright = SKIP)
 python tests/test_pipeline_webhook.py                            # Automate Flow: แจ้ง n8n / LINE OA (non-blocking, timeout, retry 2)
+python tests/test_ui_v3.py                                       # v3 P0: Store + Router (node) + หน้าเว็บ Classic / v3 (Playwright · ไม่มี = SKIP)
 ```
