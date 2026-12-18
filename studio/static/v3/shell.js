@@ -209,6 +209,34 @@ export function mountShell({ store, routes, groups, go, format, RMB }) {
     go(to.path, { tab: to.tab || null, query: p ? { p: p.ref } : {} });
   }));
 
+  // ---------------------------------------------------------------- ท้ายแถบข้าง: เวอร์ชัน UI + เปิด/ปิดแถบสถานะล่าง
+  // จุดไฟ GPU/VRAM/RAM อยู่บนแถบบนแล้ว → แถบ telemetry ล่างซ่อนไว้เป็นค่าเริ่มต้น (คืนพื้นที่ให้ Preview / Inspector)
+  const html = document.documentElement;
+  const sfoot = document.querySelector("#sideNav .sn-foot");
+  let tmBtn = null, verEl = null;
+  if (sfoot) {
+    tmBtn = document.createElement("button");
+    tmBtn.className = "sn-btn v3-tm-btn"; tmBtn.id = "v3TmToggle";
+    verEl = document.createElement("small");
+    verEl.className = "v3-ver mono"; verEl.id = "v3Ver";
+    sfoot.append(tmBtn, verEl);
+    tmBtn.onclick = () => { localStorage.rmbTmBar = html.classList.toggle("v3-tm-on") ? "1" : "0"; paintFoot(); };
+    const tVer = $("#tVer");
+    const syncVer = () => { verEl.textContent = (tVer?.textContent || "").replace(/^UI\s*/, "UI "); verEl.title = tVer?.title || ""; };
+    if (tVer) new MutationObserver(syncVer).observe(tVer, { childList: true, characterData: true, subtree: true, attributes: true });
+    syncVer();
+  }
+  html.classList.toggle("v3-tm-on", localStorage.rmbTmBar === "1");
+  function paintFoot() {
+    if (!tmBtn) return;
+    const on = html.classList.contains("v3-tm-on");
+    tmBtn.innerHTML = `<i>▭</i><span>${esc(L(on ? "foot.tm.hide" : "foot.tm.show"))}</span>`;
+    tmBtn.title = L("foot.tm.tip");
+    tmBtn.setAttribute("aria-pressed", String(on));
+  }
+  paintFoot();
+  store.subscribe("session.lang", paintFoot);
+
   // ---------------------------------------------------------------- จุดไฟ telemetry
   const pct = (r) => (r == null ? "–" : `${Math.round(r * 100)}%`);
   function renderDots() {

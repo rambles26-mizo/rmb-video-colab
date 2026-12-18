@@ -273,6 +273,26 @@ function ok(cond, msg) {
     ok(dr.cols.length === 3 && dr.cols.every((w) => w > 200), "3 คอลัมน์ Shot Editor / Preview / Review: " + dr.cols.join(" / "));
     ok(dr.scenes === 2 && dr.clips === 3, "แถบ Timeline: 2 ฉาก 3 คลิป (ช็อต 2 ต่อเฟรมจากช็อต 1)");
     ok(dr.title.includes("1") && dr.badge === "empty", "เลือกช็อต 1 · สถานะ ว่าง");
+    // P4.1 ปรับเลย์เอาต์ 5 ข้อ
+    const r41 = await page.evaluate(() => {
+      const tb = document.querySelector(".v3-dr-tb"), rv = document.querySelector(".v3-dr-rv").getBoundingClientRect();
+      const fix = document.getElementById("v3DrFixGo").getBoundingClientRect();
+      return { tbFit: tb.scrollWidth <= tb.clientWidth + 1, abLeft: !!document.getElementById("v3DrAB").closest(".v3-dr-ed"),
+        auto: document.querySelector('#v3DrAB button[data-ab="d"]').textContent.trim(),
+        reroll: document.getElementById("v3DrReroll").className, save: document.getElementById("v3DrSave").className,
+        fixIn: fix.bottom <= rv.bottom + 0.5 && fix.height > 0, rvScroll: document.querySelector(".v3-dr-rv").scrollHeight - document.querySelector(".v3-dr-rv").clientHeight,
+        up: document.getElementById("v3DrUpAppr").textContent.trim(),
+        go: document.querySelectorAll('#v3DrStrip .v3-clip-go').length, go1: !!document.querySelector('#v3DrStrip .v3-clip[data-i="1"] .v3-clip-go'),
+        tm: getComputedStyle(document.querySelector(".telemetry")).display, ftr: getComputedStyle(document.documentElement).getPropertyValue("--ftr").trim(),
+        ver: document.getElementById("v3Ver")?.textContent || "", tmBtn: !!document.getElementById("v3TmToggle") };
+    });
+    ok(r41.tbFit, "แถบเครื่องมือ Timeline อยู่ในบรรทัดเดียว ไม่ล้นขอบขวา");
+    ok(r41.up.includes("Upscale"), "ปุ่ม ⬆ Upscale (n) แบบสั้น: " + r41.up);
+    ok(r41.abLeft && r41.auto === "Auto", "1 Take | A/B | Auto อยู่คอลัมน์ซ้ายใต้ ความยาว / Seed");
+    ok(/primary/.test(r41.reroll) && !/primary/.test(r41.save), "Re-roll = ปุ่มหลัก · บันทึก = ปุ่มรอง");
+    ok(r41.fixIn && r41.rvScroll <= 1, `คอลัมน์ขวา: ช่อง “ขอให้แก้” + ปุ่มส่ง เห็นครบ ไม่ถูกตัด (เกิน ${r41.rvScroll}px)`);
+    ok(r41.go === 2 && r41.go1, "คลิปที่ยังไม่เรนเดอร์และมี Prompt มีปุ่ม ⚡ เรนเดอร์ด่วน");
+    ok(r41.tm === "none" && r41.ftr === "0px" && r41.tmBtn && /UI/.test(r41.ver), `แถบสถานะล่างซ่อนเป็นค่าเริ่มต้น · เวอร์ชันย้ายไปท้ายแถบข้าง (${r41.ver})`);
     await page.fill("#v3DrPrompt", "@hero walks into the neon rain");
     await page.click("#v3DrSave");
     ok(await page.evaluate(() => S.shots[0].prompt === "@hero walks into the neon rain" && document.querySelector("#v3DrRefs .v3-oc-chip")?.textContent === "@hero"),
@@ -282,6 +302,8 @@ function ok(cond, msg) {
     await page.waitForFunction(() => document.querySelectorAll("#v3DrTakes .v3-tp[data-k]").length === 1 && !document.getElementById("v3DrVid").hidden);
     ok(await page.evaluate(() => document.getElementById("v3DrBadge").dataset.state === "review" && document.querySelector("#v3DrTakes .v3-tp.on").textContent.includes("Take 1")),
       "↻ Re-roll → Take 1 ขึ้นพรีวิว · สถานะ รอตรวจ");
+    ok(await page.evaluate(() => /480p · A/.test(document.querySelector('#v3DrStrip .v3-clip[data-i="0"] .v3-clip-res')?.textContent || "")
+      && !document.querySelector('#v3DrStrip .v3-clip[data-i="0"] .v3-clip-go')), "ชิปคลิป: 480p · A (Take ที่เลือก) · ไม่มีปุ่มเรนเดอร์ด่วนแล้ว");
     await page.click('#v3DrAB button[data-ab="1"]');
     ok(await page.evaluate(() => S.shots[0].ab === true), "ช็อตนี้ 2 Takes (A/B)");
     await page.click('#v3DrTakes button[data-a="new"]');

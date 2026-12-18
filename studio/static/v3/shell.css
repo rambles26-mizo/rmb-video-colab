@@ -137,3 +137,13 @@ html.ui-v3 body.side-mini .v3-ng + .v3-ng { border-top: 1px solid var(--line); p
 .v3-pal-box li.sel { background: color-mix(in oklab, var(--ac, #8E9BB0) 16%, var(--v3-surface-2, transparent)); }
 .v3-pal-box li.soon { opacity: .55; }
 @media (prefers-reduced-motion: reduce) { .v3-step[data-st="active"] b { animation: none; } }
+
+/* ---------------- P4.1 แถบสถานะล่าง: ซ่อนเป็นค่าเริ่มต้นบนจอกว้าง (จุดไฟอยู่บนแถบบนแล้ว) ---------------- */
+.v3-tm-btn, .v3-ver { display: none; }
+@media (min-width: 1181px) {
+  html.ui-v3:not(.v3-tm-on) { --ftr: 0px; }
+  html.ui-v3:not(.v3-tm-on) .telemetry { display: none; }
+  html.ui-v3 .v3-tm-btn { display: flex; }
+  html.ui-v3 .v3-ver { display: block; font-size: 10.5px; color: var(--muted); padding: 2px 9px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  html.ui-v3 body.side-mini .v3-ver { display: none; }
+}

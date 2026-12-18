@@ -40,6 +40,8 @@ html.ui-v3.v3-drama-legacy .v3-dr-back { display: flex; justify-content: flex-en
 .v3-dr-refs .v3-oc-chip { background: color-mix(in oklab, var(--c-create) 25%, transparent); color: var(--text); }
 .v3-dr-chain { margin-left: auto; font-size: 11.5px; display: inline-flex; gap: 4px; align-items: center; }
 .v3-dr-acts { display: flex; gap: 6px; align-items: center; }
+.v3-dr-acts #v3DrReroll { font-weight: 650; }
+.v3-dr-abrow { flex: none; }
 
 /* กลาง: Preview */
 .v3-dr-pv { padding: 8px; }
@@ -63,8 +65,9 @@ html.ui-v3.v3-drama-legacy .v3-dr-back { display: flex; justify-content: flex-en
 .v3-up { font-style: normal; font-size: 9.5px; padding: 1px 4px; border-radius: 4px; background: var(--s-good); color: #04210f; margin-left: 3px; }
 
 /* ขวา: Review */
-.v3-dr-rv { overflow-y: auto; gap: 7px; scrollbar-width: thin; }
-.v3-dr-rv .v3-dr-sub { gap: 3px; }
+.v3-dr-rv { overflow-y: auto; overscroll-behavior: contain; gap: 6px; padding: 10px; scrollbar-width: thin; }
+.v3-dr-rv .v3-dr-sub { gap: 3px; flex: none; }
+.v3-dr-rv .v3-dr-fix { padding-bottom: 2px; }
 .v3-dr-rv select, .v3-dr-rv .v3-dr-sub button { height: 30px; padding-top: 0; padding-bottom: 0; font-size: 12.5px; }
 .v3-dr-sw { display: flex; align-items: center; gap: 8px; font-size: 13px; margin: 0; }
 .v3-dr-ok { width: 100%; padding: 7px; font-weight: 650; border-radius: var(--r-btn); }
@@ -83,7 +86,9 @@ html.ui-v3.v3-drama-legacy .v3-dr-back { display: flex; justify-content: flex-en
 .v3-dr-tb > * { flex: none; }
 .v3-dr-tb select, .v3-dr-tb input { width: auto; flex: none; padding: 4px 8px; font-size: 12px; height: 30px; }
 .v3-dr-tb button { flex: none; }
-#v3DrQ { width: 96px; }
+#v3DrQ { width: 84px; }
+#v3DrDefault { max-width: 132px; text-overflow: ellipsis; }
+#v3DrFilter { max-width: 112px; text-overflow: ellipsis; }
 .v3-dr-appr { font-size: 12px; color: var(--muted); }
 .v3-dr-strip { display: flex; align-items: stretch; gap: 6px; overflow-x: auto; overflow-y: hidden; padding-bottom: 4px; scrollbar-width: thin; min-height: 128px; }
 .v3-scene { display: flex; flex-direction: column; gap: 4px; flex: none; }
@@ -99,6 +104,11 @@ html.ui-v3.v3-drama-legacy .v3-dr-back { display: flex; justify-content: flex-en
 .v3-clip-th > i:first-child:not(.v3-clip-st) { font-style: normal; font-size: 11px; color: var(--muted); }
 .v3-clip-st { position: absolute; left: 4px; top: 4px; font-size: 9.5px; padding: 1px 6px; }
 .v3-clip-res { position: absolute; right: 4px; bottom: 4px; font-style: normal; font-size: 9.5px; padding: 1px 5px; border-radius: 5px; background: rgba(0, 0, 0, .62); color: #fff; }
+.v3-clip-go { position: absolute; right: 4px; top: 4px; font-style: normal; font-size: 10px; font-weight: 650; padding: 2px 7px; border-radius: var(--r-pill);
+  background: color-mix(in oklab, var(--c-production) 28%, rgba(0, 0, 0, .6)); color: #fff; border: 1px solid color-mix(in oklab, var(--c-production) 60%, transparent);
+  cursor: pointer; opacity: .8; }
+.v3-clip-go:hover, .v3-clip-go:focus-visible { opacity: 1; background: var(--c-production); color: #001018; }
+.v3-clip-go[data-busy] { opacity: .4; pointer-events: none; }
 .v3-clip-m { display: flex; gap: 5px; align-items: baseline; padding: 4px 7px 0; min-width: 0; font-size: 11.5px; }
 .v3-clip-m span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
 .v3-clip-f { display: flex; justify-content: space-between; padding: 1px 7px 5px; font-size: 10.5px; color: var(--muted); }
