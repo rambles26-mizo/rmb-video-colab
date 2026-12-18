@@ -93,12 +93,13 @@ function ok(cond, msg) {
     ok((await page.textContent("#pfStatus")).includes("ยังไม่บันทึก"), "โหลด manifest ในเครื่อง: สถานะ ยังไม่บันทึก");
     ok(await page.locator("#pfShots .pf-shot").count() === 2 && await page.locator("#pfBar i").count() === 2, "แถวช็อต + แถบความคืบหน้า 2 ช็อต");
     ok((await page.textContent("#pfMeta")).includes("ตัวร่าง 864x480"), "แสดงขนาดตัวร่าง 864x480");
-    ok(await page.isEnabled("#pfRun"), "ปุ่ม ▶ Run Full Pipeline เปิด");
+    ok(await page.isEnabled("#pfRun") && await page.isEnabled("#pfRunAll")
+      && (await page.textContent("#pfRun")).includes("Render Drafts") && (await page.textContent("#pfRunAll")).includes("End-to-End"),
+      "ปุ่ม ▶ Render Drafts (หลัก) คู่ ⏩ Run End-to-End เปิด");
     await page.click('#pfMode button[data-m="cross_colab"]');
     ok(await page.getAttribute('#pfMode button[data-m="cross_colab"]', "aria-checked") === "true", "สลับโหมดเป็น cross_colab");
     await page.click('#pfMode button[data-m="local_auto"]');
     ok(await page.evaluate(() => RMB.pipeline.local.mode) === "local_auto", "สลับกลับ local_auto (ค่าใน manifest เปลี่ยนตาม)");
-    ok(!(await page.isChecked("#pfAuto")), "auto_approve ปิดตามไฟล์");
     if (SHOTS) await page.screenshot({ path: path.join(SHOTS, "pf_1_local.png") });
 
     // ▶ Run → บันทึกลง Drive + รันจนรออนุมัติ
@@ -107,7 +108,9 @@ function ok(cond, msg) {
       && !document.querySelector("#pfStatus").textContent.includes("●"), null, { timeout: 60000 });
     ok(fs.existsSync(path.join(DIR, "RMB_AutoFlow", "_System", "pipelines", "ui_review", "job_manifest.json")), "▶ Run บันทึก job_manifest.json ลง Drive");
     ok(await page.locator('#pfBar i[data-st="draft_done"]').count() === 2, "แถบ: ตัวร่างครบ 2 ช็อต (สีรออนุมัติ)");
-    ok(await page.isVisible("#pfApproveAll") && await page.locator('#pfShots button[data-a="approve"]').count() === 2, "มีปุ่ม ✅ รายช็อต + อนุมัติทั้งหมด");
+    ok(await page.isVisible("#pfApproveAll") && await page.locator('#pfShots button[data-a="approve"]').count() === 2
+      && await page.locator('#pfShots button[data-a="upscale"]').count() === 2 && !(await page.isVisible("#pfUpSel")),
+      "มีปุ่ม ✅ / ⬆ รายช็อต + อนุมัติทั้งหมด (ยังไม่มีช็อตอนุมัติ = ซ่อน ⬆ อัพสเกลที่อนุมัติ)");
     ok(await page.locator('#pfShots .pf-shot a[href*="api/outputs/"]').count() === 2, "ลิงก์เปิดตัวร่างรายช็อต");
     ok(await page.locator('#pfList .pf-item.on').count() === 1, "pipeline ที่สร้างขึ้นรายการซ้ายและถูกเลือก");
     if (SHOTS) await page.screenshot({ path: path.join(SHOTS, "pf_2_awaiting.png") });
@@ -123,6 +126,13 @@ function ok(cond, msg) {
     await page.waitForFunction(() => document.querySelector('#pfShots .pf-shot[data-shot="S02"]').dataset.st === "draft_done"
       && !document.querySelector("#pfStatus").textContent.includes("●"), null, { timeout: 60000 });
     ok(true, "▶ ทำต่อจาก checkpoint: วาดเฉพาะ S02 ใหม่");
+    ok(await page.isVisible("#pfUpSel") && (await page.textContent("#pfUpSel")).includes("(1)"), "ปุ่ม ⬆ อัพสเกลที่อนุมัติ (1)");
+    await page.click("#pfUpSel");
+    await page.waitForFunction(() => document.querySelector('#pfShots .pf-shot[data-shot="S01"]').dataset.st === "upscaled"
+      && document.querySelector("#pfStatus").dataset.st === "awaiting_approval"
+      && !document.querySelector("#pfStatus").textContent.includes("●"), null, { timeout: 60000 });
+    ok(await page.evaluate(() => document.querySelector('#pfShots .pf-shot[data-shot="S02"]').dataset.st) === "draft_done"
+      && !(await page.isVisible("#pfFinal")), "⬆ อัพสเกลเฉพาะ S01 แล้วกลับมารอตรวจ S02 ยังไม่รวม MP4");
     await page.click("#pfApproveAll");
     await page.waitForFunction(() => document.querySelector("#pfStatus").dataset.st === "done", null, { timeout: 60000 });
     ok(await page.locator('#pfBar i[data-st="upscaled"]').count() === 2, "อนุมัติทั้งหมด → อัพสเกลรวด + รวม MP4 → แถบเขียวครบ");
@@ -132,10 +142,7 @@ function ok(cond, msg) {
     ok(r.status() === 200 && (await r.body()).length > 1000, "Final MP4 เปิดได้จริง");
     if (SHOTS) await page.screenshot({ path: path.join(SHOTS, "pf_3_done.png") });
 
-    // สวิตช์บน pipeline ที่มีอยู่ → /api/pipeline/{id}/options
-    await page.check("#pfAuto");
-    await page.waitForFunction(async () => (await (await fetch("api/pipeline/ui_review")).json()).manifest.options.auto_approve === true);
-    ok(true, "สวิตช์ auto_approve บน pipeline เดิม บันทึกลง manifest");
+    // สลับโหมดบน pipeline ที่มีอยู่ → /api/pipeline/{id}/options
     await page.click('#pfMode button[data-m="cross_colab"]');
     await page.waitForFunction(async () => (await (await fetch("api/pipeline/ui_review")).json()).manifest.mode === "cross_colab");
     ok(true, "สลับโหมดบน pipeline เดิม บันทึกลง manifest");

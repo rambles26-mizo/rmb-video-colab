@@ -1,0 +1,63 @@
+/* RMB Studio v3 · P2 Workspace bar + แถบผลงานแยกตามหมวด (ทุกกฎผูกกับ html.ui-v3 → Classic ไม่เปลี่ยน) */
+.v3-ws { display: none; }
+html.ui-v3.v3-ws-on { --wsb: 74px; }
+html.ui-v3 .v3-ws:not([hidden]) { display: flex; align-items: center; gap: 14px; position: fixed; z-index: 28; left: 0; right: 0;
+  top: calc(var(--hdr) + var(--pipe)); height: var(--wsb); padding: 8px 14px; border-bottom: 1px solid var(--line);
+  background: var(--v3-glass, var(--glass)); backdrop-filter: blur(18px) saturate(140%); -webkit-backdrop-filter: blur(18px) saturate(140%); }
+html.ui-v3 body.shell-side .v3-ws { left: var(--side); }
+/* ดันหน้าเดิมลงใต้แถบ */
+html.ui-v3.v3-ws-on .ws, html.ui-v3.v3-ws-on .dash, html.ui-v3.v3-ws-on .vw { top: calc(var(--hdr) + var(--pipe) + var(--wsb)); }
+
+/* หัวหน้า: ไอคอนหมวด + ชื่อ + คำอธิบาย */
+.v3-ws-head { display: flex; align-items: center; gap: 10px; flex: 0 1 340px; min-width: 0; }
+.v3-ws-head .v3-tile { flex: none; }
+.v3-ws-txt { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+.v3-ws-txt b { font-size: 15px; font-weight: 650; white-space: nowrap; }
+.v3-ws-txt small { color: var(--muted); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.v3-ws-badge { display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: var(--r-pill); font-size: 11px; font-weight: 600; vertical-align: 2px; }
+.v3-ws-badge.run { color: var(--s-busy); background: color-mix(in oklab, var(--s-busy) 16%, transparent); }
+.v3-ws-badge.bad { color: var(--s-crit); background: color-mix(in oklab, var(--s-crit) 16%, transparent); }
+
+/* แถบผลงาน: เลื่อนแนวนอน ใหม่สุดซ้าย */
+.v3-ws-strip { flex: 1 1 auto; min-width: 0; display: flex; gap: 8px; overflow-x: auto; overflow-y: hidden; height: 100%; align-items: stretch;
+  scrollbar-width: thin; scroll-snap-type: x proximity; }
+.v3-ws-empty { align-self: center; color: var(--muted); font-size: 12.5px; }
+.v3-oc { position: relative; flex: 0 0 104px; height: 100%; padding: 0; overflow: hidden; border-radius: 12px; border: 1px solid var(--line2);
+  background: var(--field, #0F1016); scroll-snap-align: start; cursor: pointer; display: block; text-align: left; }
+.v3-oc:hover { border-color: var(--ac, var(--c-create)); }
+.v3-oc video, .v3-oc img { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; }
+.v3-oc-chips { position: absolute; left: 4px; bottom: 4px; display: flex; gap: 3px; flex-wrap: wrap; max-width: calc(100% - 8px); }
+.v3-oc-chip { font-style: normal; font-size: 9.5px; line-height: 1; padding: 3px 5px; border-radius: 6px; color: #fff; background: rgba(0, 0, 0, .62);
+  backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); white-space: nowrap; }
+.v3-oc .v3-oc-n { display: none; }
+.v3-oc[data-st="upscaled"]::after { content: ""; position: absolute; top: 5px; right: 5px; width: 7px; height: 7px; border-radius: 50%; background: var(--s-good);
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, .5); }
+/* การ์ดสถานะ (ยังไม่มีไฟล์) */
+.v3-oc.st { cursor: default; display: flex; flex-direction: column; justify-content: center; gap: 4px; padding: 6px 8px; }
+.v3-oc.st .v3-oc-n { display: block; font-size: 10.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.v3-oc.st .v3-oc-chips { position: static; }
+.v3-oc-pill { font-size: 11px; font-weight: 650; }
+.v3-oc.st[data-st="running"] .v3-oc-pill { color: var(--s-busy); }
+.v3-oc.st[data-st="queued"] .v3-oc-pill { color: var(--muted); }
+.v3-oc.st[data-st="error"] .v3-oc-pill, .v3-oc.st[data-st="stopped"] .v3-oc-pill { color: var(--s-crit); }
+.v3-ws-all { flex: none; width: 40px; height: 40px; padding: 0; display: grid; place-items: center; border-radius: var(--r-btn); }
+.v3-ws-all .ico { width: 22px; height: 22px; }
+
+/* หน้า Video / Image ใช้ Workstation เดิมร่วมกัน แต่โชว์เฉพาะโหมดอินพุตของหมวดตัวเอง */
+html.ui-v3 body[data-ws="create/video"] #inModes button[data-in="p2i"],
+html.ui-v3 body[data-ws="create/image"] #inModes button:not([data-in="p2i"]) { display: none; }
+
+/* จอแคบ: ซ่อนคำอธิบาย ให้แถบผลงานได้พื้นที่ */
+@media (max-width: 1180px) {
+  html.ui-v3.v3-ws-on { --wsb: 64px; }
+  .v3-ws-head { flex: 0 0 auto; }
+  .v3-ws-txt small { display: none; }
+  .v3-oc { flex-basis: 84px; }
+}
+@media (max-width: 860px) {
+  html.ui-v3 .v3-ws:not([hidden]) { padding: 6px 8px; gap: 8px; }
+  .v3-ws-txt, .v3-ws-all { display: none; }
+  html.ui-v3.v3-ws-on .ws, html.ui-v3.v3-ws-on .dash, html.ui-v3.v3-ws-on .vw, html.ui-v3.v3-ws-on .story, html.ui-v3.v3-ws-on .tools,
+  html.ui-v3.v3-ws-on .gal { margin-top: calc(var(--hdr) + var(--pipe) + var(--wsb)); }
+  html.ui-v3.v3-ws-on .tools #cpp3dView.c3 { margin: 0; }
+}

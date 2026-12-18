@@ -1,6 +1,6 @@
 /* ▶ Automate Flow (One-Click Pipeline) · PR C
    แท็บย่อยใน ✨ เครื่องมือเสริม: เลือก job_manifest.json (จาก Drive หรือไฟล์ในเครื่อง) → สลับโหมด local_auto / cross_colab
-   → สวิตช์ auto_approve → ▶ Run Full Pipeline แล้วดูแถบความคืบหน้ารายช็อต / อนุมัติตัวร่าง / หยุด
+   → ▶ Render Drafts (หยุดรอตรวจ) หรือ ⏩ Run End-to-End → ⬆ อัพสเกลเฉพาะช็อตที่ผ่าน แล้วดูแถบความคืบหน้ารายช็อต / อนุมัติตัวร่าง / หยุด
    คุยกับหลังบ้านผ่าน /api/pipeline/* (PR B) เท่านั้น · ไม่แตะ id / ฟังก์ชันเดิมของหน้า Studio */
 "use strict";
 (() => {
@@ -39,7 +39,7 @@
     el.textContent = err || `\u200E${full || REL}\u200E`;
     el.title = err || (full ? `${full}<pipeline_id>/job_manifest.json` : `${REL}job_manifest.json`);
     $("#pfDrop").closest(".pf-up").querySelector(".pf-info").dataset.tip = "ไฟล์ job_manifest.json ตาม schema 1.0\n"
-      + `บันทึกลง ${full || "_System/pipelines/"}<pipeline_id>/\nกด ▶ Run Full Pipeline เพื่อบันทึกลง Drive`;
+      + `บันทึกลง ${full || "_System/pipelines/"}<pipeline_id>/\nกด ▶ Render Drafts เพื่อบันทึกลง Drive`;
   }
   function paintList() {
     setText("#pfCount", String(P.list.length));
@@ -75,14 +75,13 @@
 
   function paint() {
     const v = view();
-    $("#pfRun").disabled = !v || v.running || P.busy;
+    $("#pfRun").disabled = $("#pfRunAll").disabled = !v || v.running || P.busy;
     $("#pfCancel").hidden = !(v && v.running);
     if (!v) {
       setText("#pfTitle", "ยังไม่ได้เลือก pipeline"); setText("#pfMeta", ""); setText("#pfStatus", "-");
       $("#pfStatus").dataset.st = ""; $("#pfBar").innerHTML = ""; $("#pfShots").innerHTML = "";
-      $("#pfApproveAll").hidden = true; $("#pfFinal").hidden = true;
+      $("#pfApproveAll").hidden = true; $("#pfUpSel").hidden = true; $("#pfFinal").hidden = true;
       $$("#pfMode button").forEach((b) => { b.classList.remove("on"); b.disabled = true; });
-      $("#pfAuto").disabled = true;
       return;
     }
     const m = v.m, o = m.options || {};
@@ -100,7 +99,6 @@
       b.classList.toggle("on", b.dataset.m === mode); b.setAttribute("aria-checked", String(b.dataset.m === mode));
       b.disabled = v.running;
     });
-    $("#pfAuto").checked = !!o.auto_approve; $("#pfAuto").disabled = v.running;
 
     $("#pfBar").innerHTML = shots.map((s) => {
       const c = v.states[s.shot_id] || { state: "pending" };
@@ -109,9 +107,12 @@
     $("#pfShots").innerHTML = shots.map((s) => {
       const c = v.states[s.shot_id] || { state: "pending" };
       const file = c.upscaled_path || c.draft_path;
-      const act = !v.local && !v.running && c.state === "draft_done"
-        ? `<button class="sm" data-a="approve" data-s="${esc(s.shot_id)}" title="อนุมัติตัวร่างนี้">✅</button>
-           <button class="sm" data-a="reject" data-s="${esc(s.shot_id)}" title="ส่งกลับไปวาดตัวร่างใหม่">🔄</button>` : "";
+      const idle = !v.local && !v.running;
+      const up = `<button class="sm" data-a="upscale" data-s="${esc(s.shot_id)}" title="อนุมัติ + อัพสเกลเฉพาะช็อตนี้">⬆</button>`;
+      const act = idle && c.state === "draft_done"
+        ? `<button class="sm" data-a="approve" data-s="${esc(s.shot_id)}" title="อนุมัติตัวร่างนี้">✅</button>${up}
+           <button class="sm" data-a="reject" data-s="${esc(s.shot_id)}" title="ส่งกลับไปวาดตัวร่างใหม่">🔄</button>`
+        : idle && c.state === "approved" ? up : "";
       return `<div class="pf-shot" data-st="${esc(c.state)}" data-shot="${esc(s.shot_id)}">
         <span class="pf-sid">${esc(s.shot_id)}</span><span class="pf-dot"></span>
         <span class="pf-sst">${esc(ST_TH[c.state] || c.state)}</span>
@@ -119,14 +120,18 @@
         ${c.error ? `<span class="pf-err" title="${esc(c.error)}">⚠ ${esc(String(c.error).slice(0, 80))}</span>` : ""}
         ${file ? `<a class="sm btnlike" href="${url(file)}" target="_blank" rel="noopener" title="${esc(file)}">▶</a>` : ""}${act}</div>`;
     }).join("");
-    $$("#pfShots button[data-a]").forEach((b) => b.onclick = () => review(b.dataset.a, [b.dataset.s], false));
+    $$("#pfShots button[data-a]").forEach((b) => b.onclick = () =>
+      b.dataset.a === "upscale" ? upscale([b.dataset.s]) : review(b.dataset.a, [b.dataset.s], false));
     const waiting = !v.local && !v.running && Object.values(v.states).some((c) => c.state === "draft_done");
+    const nApp = !v.local && !v.running ? Object.values(v.states).filter((c) => c.state === "approved").length : 0;
     $("#pfApproveAll").hidden = !waiting;
+    $("#pfUpSel").hidden = !nApp;
+    $("#pfUpSel").textContent = `⬆ อัพสเกลที่อนุมัติ (${nApp})`;
     const fin = !v.local && m.checkpoints && m.checkpoints.concat_done && m.checkpoints.final_path;
     $("#pfFinal").hidden = !fin;
     if (fin) $("#pfFinal").href = url(m.checkpoints.final_path);
     if (!v.local && m.status === "awaiting_approval" && !v.running && !$("#pfMsg").dataset.keep)
-      msg("ตัวร่างครบแล้ว ตรวจแล้วกด ✅ ทีละช็อต หรือ ✅ อนุมัติทั้งหมด เพื่ออัพสเกลรวดและรวม MP4", "ok");
+      msg("ตัวร่างครบแล้ว ตรวจแล้วกด ⬆ อัพสเกลเฉพาะช็อตที่ผ่าน หรือ ✅ อนุมัติทั้งหมด เพื่ออัพสเกลรวดและรวม MP4", "ok");
     if (fin && !v.running && P.doneShown !== m.pipeline_id + m.updated_at) {
       P.doneShown = m.pipeline_id + m.updated_at;
       msg(`🎬 เสร็จแล้ว · outputs/${esc(m.checkpoints.final_path)}`, "ok");
@@ -166,7 +171,7 @@
     m.mode = m.mode || "local_auto";
     m.options = m.options || {};
     P.local = m; P.sel = null; P.data = null;
-    msg(`โหลด <b>${esc(f.name)}</b> แล้ว · ตั้งโหมด / auto_approve แล้วกด ▶ Run Full Pipeline เพื่อบันทึกลง Drive และเริ่มรัน`, "ok");
+    msg(`โหลด <b>${esc(f.name)}</b> แล้ว · เลือกโหมดแล้วกด ▶ Render Drafts (หยุดรอตรวจ) หรือ ⏩ Run End-to-End เพื่อบันทึกลง Drive และเริ่มรัน`, "ok");
     paintList(); paint();
   }
   $("#pfFile").onchange = (e) => {
@@ -211,13 +216,12 @@
     try {
       const d = await api(`api/pipeline/${encodeURIComponent(P.sel)}/options`, patch);
       P.data = { ...P.data, manifest: d.manifest };
-      toast(patch.mode ? `โหมด: ${patch.mode}` : `auto_approve: ${patch.auto_approve ? "เปิด" : "ปิด"}`);
+      toast(patch.mode ? `โหมด: ${patch.mode}` : "บันทึกแล้ว");
       loadList();
     } catch (e) { msg(esc(e.message), "warn"); }
     paint();
   }
   $$("#pfMode button").forEach((b) => b.onclick = () => setOptions({ mode: b.dataset.m }));
-  $("#pfAuto").onchange = (e) => setOptions({ auto_approve: e.target.checked });
 
   // ------------------------------------------------------------------ ปุ่มสั่งงาน
   async function busy(fn) {
@@ -226,21 +230,36 @@
     await loadList();
     if (P.sel) await select(P.sel, true); else paint();
   }
-  $("#pfRun").onclick = () => busy(async () => {
+  // ▶ Render Drafts (end_to_end false = หยุดรอตรวจ) · ⏩ Run End-to-End (true = อนุมัติเอง → อัพสเกล → รวม MP4)
+  const run = (e2e) => busy(async () => {
     $("#pfMsg").dataset.keep = "";
     if (P.local) {
       try {
+        P.local.options = { ...P.local.options, auto_approve: e2e };
         const d = await api("api/pipeline?run=1", P.local);
         P.sel = d.manifest.pipeline_id; P.local = null;
-        msg(`▶ เริ่มรัน <b>${esc(P.sel)}</b> แล้ว (บันทึก job_manifest.json ลง Drive)`, "ok");
+        msg(`${e2e ? "⏩ Run End-to-End" : "▶ Render Drafts"} <b>${esc(P.sel)}</b> แล้ว (บันทึก job_manifest.json ลง Drive)`, "ok");
       } catch (e) { msg(`บันทึกไม่ได้: ${esc(e.message)}`, "warn"); }
       return;
     }
     try {
-      await api(`api/pipeline/${encodeURIComponent(P.sel)}/run`, {});
-      msg("▶ เริ่มรัน (ทำต่อจาก checkpoint เดิม ช็อตที่เสร็จแล้วไม่เรนเดอร์ซ้ำ)", "ok");
+      await api(`api/pipeline/${encodeURIComponent(P.sel)}/run`, { end_to_end: e2e });
+      msg(e2e ? "⏩ Run End-to-End: ตัวร่าง → อนุมัติเอง → อัพสเกล → รวม MP4 (ทำต่อจาก checkpoint)"
+        : "▶ Render Drafts: วาดเฉพาะช็อตที่ยังไม่มีตัวร่าง แล้วหยุดรอตรวจ", "ok");
     } catch (e) { msg(esc(e.message), "warn"); }
   });
+  $("#pfRun").onclick = () => run(false);
+  $("#pfRunAll").onclick = () => run(true);
+  async function upscale(shots) {
+    await busy(async () => {
+      try {
+        const d = await api(`api/pipeline/${encodeURIComponent(P.sel)}/upscale`, shots ? { shots } : {});
+        msg(`⬆ อัพสเกล ${esc(d.shots.join(", "))} · ช็อตที่เหลือยังรอตรวจ (ครบทุกช็อตแล้วจะรวม MP4 ให้)`, "ok");
+        $("#pfMsg").dataset.keep = "1";
+      } catch (e) { msg(esc(e.message), "warn"); }
+    });
+  }
+  $("#pfUpSel").onclick = () => upscale();
   $("#pfCancel").onclick = () => busy(async () => {
     await api(`api/pipeline/${encodeURIComponent(P.sel)}/cancel`, {});
     msg("⏹ สั่งหยุดแล้ว ช็อตที่ค้างจะกลับเป็น รอ (กด ▶ เพื่อทำต่อ)", "ok");
@@ -250,7 +269,7 @@
       try {
         const d = await api(`api/pipeline/${encodeURIComponent(P.sel)}/${action}`, { shots, continue: cont });
         msg(action === "approve" ? `✅ อนุมัติ ${d.shots.length} ช็อต${d.running ? " · กำลังอัพสเกลรวดและรวม MP4" : ""}`
-          : `🔄 ส่ง ${d.shots.join(", ")} กลับไปวาดใหม่ · กด ▶ Run Full Pipeline เมื่อพร้อม`, "ok");
+          : `🔄 ส่ง ${d.shots.join(", ")} กลับไปวาดใหม่ · กด ▶ Render Drafts เมื่อพร้อม`, "ok");
         $("#pfMsg").dataset.keep = "1";
       } catch (e) { msg(esc(e.message), "warn"); }
     });

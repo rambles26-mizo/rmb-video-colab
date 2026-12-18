@@ -3,6 +3,7 @@
 import { createStore, systemFromStatus, jobsFromList, levelOf, stepOfPipeline, stepOfManual, projectsFrom, stepRoute } from "../studio/static/v3/store.js";
 import { DICT, KEYWORDS } from "../studio/static/v3/i18n.js";
 import { ROUTES, GROUPS, parse, format, toLegacy, fromLegacy, sameLegacy } from "../studio/static/v3/router.js";
+import { WORKSPACES, IN_MODES, outputsFor, countsFor, sourceOf, resOf } from "../studio/static/v3/parts/outputs.js";
 
 let checks = 0;
 function ok(cond, msg) {
@@ -113,6 +114,49 @@ function ok(cond, msg) {
   ok(keys(DICT.th) === keys(DICT.en), "i18n: TH / EN มีคีย์ครบเท่ากัน");
   ok(ROUTES.every((r) => DICT.th["route." + r.path] && DICT.en["route." + r.path] && KEYWORDS[r.path]), "i18n: ทุก route มีชื่อ TH / EN + คำค้น");
   ok(ROUTES.every((r) => typeof r.icon === "string"), "ทุก route มีไอคอน");
+}
+
+
+// ---------------- P2 แถบผลงานแยกตามหมวด ----------------
+{
+  const f = (filename, subfolder = "") => ({ filename, subfolder, type: "output" });
+  const jobs = jobsFromList([
+    { id: "v2", mode: "ref2va", status: "running", progress: 42.4, name: "mv01_run", results: [], aspect_wh: [864, 480] },
+    { id: "v1", mode: "ref2va", status: "done", name: "mv01_s03", aspect_wh: [864, 480],
+      results: [{ shot: 1, file: f("mv01_s03_864x480.mp4"), upscaled: null, seed: 7 },
+                { shot: 2, file: f("mv01_s04_864x480.mp4"), upscaled: f("mv01_s04_864x480_UP-2160p_SeedVR2.mp4"), seed: 8 }] },
+    { id: "i1", mode: "image", status: "done", name: "cat", aspect_wh: [1024, 1024], results: [{ shot: 1, file: f("cat_1024x1024.png") }] },
+    { id: "u1", mode: "upscale", upscale: "seedvr2_flashvsr", status: "done", name: "up", results: [{ shot: 1, file: "a.mp4", upscaled: f("a_1920x1080_UP.mp4") }] },
+    { id: "u2", mode: "upscale", upscale: "seedvr2", status: "error", error: "OOM", name: "up2", results: [] },
+    { id: "p1", mode: "ref2va", pipeline_id: "mv02", status: "done", name: "mv02_S01", results: [{ shot: 1, file: f("mv02_S01_864x480.mp4") }] },
+    { id: "c1", mode: "cpp3d", status: "done", name: "c3", results: [{ shot: 1, file: f("c3_1280x720.mp4", "cpp3d") }] },
+    { id: "old", mode: "t2v", status: "done", name: "empty", results: [] },
+  ]);
+  const vid = outputsFor("create/video", jobs);
+  ok(vid.map((o) => o.status).join() === "running,upscaled,done", "หน้า Video: งานกำลังทำ + ผลงานล่าสุดก่อน ไม่รวมภาพ / อัปสเกล / pipeline / 3D / งานว่าง");
+  ok(vid[0].url === "" && vid[0].res === "480p" && Math.round(vid[0].progress) === 42, "การ์ดสถานะงานที่ยังไม่มีไฟล์ + 480p จาก aspect_wh");
+  ok(vid[1].rel === "mv01_s04_864x480_UP-2160p_SeedVR2.mp4" && vid[1].src === "i2v+up" && vid[1].url.startsWith("api/outputs/"),
+    "มีไฟล์อัปสเกล = ใช้ไฟล์อัปสเกล · source i2v+up");
+  ok(vid[2].src === "i2v" && vid[2].res === "480p" && vid[2].img === false && vid[2].shot === 1, "ชิป source / res ของตัวร่าง");
+  const img = outputsFor("create/image", jobs);
+  ok(img.length === 1 && img[0].img && img[0].res === "1080p" && img[0].src === "img", "หน้า Image: เฉพาะภาพ (1024 → 1080p)");
+  const up = outputsFor("enhance/upscale", jobs);
+  ok(up.map((o) => o.status).join() === "upscaled,error" && up[0].src === "up-sv2-fvsr" && up[1].error === "OOM",
+    "หน้า Upscale: ชิป up-sv2-fvsr + การ์ดงานที่ล้ม");
+  ok(outputsFor("automate/flow", jobs).map((o) => o.job).join() === "p1", "หน้า Automate Flow: เฉพาะงานของ pipeline");
+  ok(outputsFor("production/3d", jobs)[0].rel === "cpp3d/c3_1280x720.mp4", "หน้า 3D: subfolder อยู่ใน path");
+  ok(outputsFor("home", jobs).length === 0 && outputsFor("create/video", null).length === 0, "หน้าที่ไม่มีแถบ / ยังไม่มีข้อมูล = ว่าง");
+  ok(outputsFor("create/video", jobs, 2).length === 2, "จำกัดจำนวนการ์ด");
+  const c = countsFor("create/video", jobs);
+  ok(c.total === 3 && c.running === 1 && countsFor("enhance/upscale", jobs).failed === 1, "นับงาน กำลังทำ / ล้ม ต่อหมวด");
+  ok(resOf("x_3840x2160.mp4") === "4K" && resOf("x_2560x1440.mp4") === "2K" && resOf("x_1280x720.mp4") === "720p"
+    && resOf("a_864x480_UP_1920x1080.mp4") === "1080p" && resOf("noname.mp4") === null, "resOf: 480p / 720p / 1080p / 2K / 4K (ใช้ขนาดสุดท้ายในชื่อ)");
+  ok(sourceOf({ mode: "fl2va" }) === "fl2v" && sourceOf({ mode: "upscale" }) === "up" && sourceOf({ mode: "cpp3d" }) === "3d", "sourceOf");
+  ok(Object.keys(WORKSPACES).every((p) => ROUTES.some((r) => r.path === p) && DICT.th["ws." + p] && DICT.en["ws." + p]),
+    "ทุก workspace มี route + คำอธิบาย TH / EN");
+  const vRoute = ROUTES.find((r) => r.path === "create/video"), iRoute = ROUTES.find((r) => r.path === "create/image");
+  ok(IN_MODES["create/video"].every((m) => vRoute.legacy.inModes.includes(m)) && IN_MODES["create/image"].join() === iRoute.legacy.inModes.join(),
+    "โหมดอินพุตของหน้า Video / Image ตรงกับ router");
 }
 
 console.log(`ALL OK (${checks} checks)`);

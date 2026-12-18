@@ -164,11 +164,16 @@ class PipelineRunner:
             self.current_job.pop(pid, None)
 
     # ------------------------------------------------------------ main
-    async def run(self, pid: str) -> dict:
-        """คืน manifest สุดท้าย (status done / awaiting_approval / failed / cancelled)"""
+    async def run(self, pid: str, upscale_only: bool = False) -> dict:
+        """คืน manifest สุดท้าย (status done / awaiting_approval / failed / cancelled)
+
+        upscale_only=True = ด่านอัปสเกลแบบเลือกเอง (v2.20): อัปสเกลเฉพาะช็อตที่ approved อยู่ตอนนี้
+        ถ้ายังมีช็อตอื่นที่ยังไม่อัปสเกล → กลับไปหยุดที่ awaiting_approval · ครบทุกช็อต → รวม MP4 → done"""
         self._cancel.discard(pid)
         try:
             m, fixed = await asyncio.to_thread(self.store.resume, pid)
+            if upscale_only:
+                return await self._upscale_selected(pid)
 
             def retry_failed(mm):
                 out = []
@@ -222,6 +227,21 @@ class PipelineRunner:
             return m
         finally:
             self._cancel.discard(pid)
+
+    async def _upscale_selected(self, pid: str) -> dict:
+        m = await self._upscale(pid)
+        if m["status"] == "failed":
+            await self._emit("error", m, step="upscale", error="อัปสเกลไม่ผ่านบางช็อต", failed=pm.shots_in(m, "failed"))
+            return m
+        rest = pm.shots_in(m, "pending", "draft_running", "draft_done", "approved", "upscaling", "failed")
+        if rest:
+            m = await self._status(pid, "awaiting_approval")
+            await self._emit("awaiting_approval", m, step="upscale", shots=rest)
+            return m
+        m = await self._concat(pid)
+        m = await self._status(pid, "done")
+        await self._emit("pipeline_done", m, step="concat", final_path=m["checkpoints"]["final_path"])
+        return m
 
     # ------------------------------------------------------------ 1. Import Ref
     async def _import_refs(self, pid: str) -> dict:
@@ -420,11 +440,11 @@ class PipelineManager:
         t = self.tasks.get(pid)
         return bool(t and not t.done())
 
-    def start(self, pid: str) -> bool:
-        """เริ่มรัน (ไม่รอให้จบ) · กำลังรันอยู่แล้ว → False"""
+    def start(self, pid: str, upscale_only: bool = False) -> bool:
+        """เริ่มรัน (ไม่รอให้จบ) · กำลังรันอยู่แล้ว → False · upscale_only = อัปสเกลเฉพาะช็อตที่อนุมัติแล้ว"""
         if self.running(pid):
             return False
-        self.tasks[pid] = asyncio.create_task(self.runner.run(pid))
+        self.tasks[pid] = asyncio.create_task(self.runner.run(pid, upscale_only=upscale_only))
         return True
 
     def cancel(self, pid: str) -> bool:

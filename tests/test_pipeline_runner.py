@@ -440,9 +440,46 @@ async def part2(tmp):
             ok(d["running"] is True, "POST /api/pipeline?run=1 เริ่มรันทันที")
             d = await wait("e2e_auto", ("done", "failed"))
             ok(d["manifest"]["status"] == "done", "auto_approve + upscaler off จบในคลิกเดียว")
+            # ---------------- v2.20 ด่านอัปสเกลแบบเลือกเอง: Render Drafts → Upscale เฉพาะช็อตที่ผ่าน
+            async with s.post(f"{base}/api/pipeline", json=sample_manifest("e2e_gate", auto=True, upscaler="seedvr2", n=3)) as r:
+                ok(r.status == 200, "สร้าง e2e_gate (manifest ตั้ง auto_approve true)")
+            async with s.post(f"{base}/api/pipeline/e2e_gate/run", json={"end_to_end": "yes"}) as r:
+                ok(r.status == 400, "end_to_end ไม่ใช่ bool → 400")
+            async with s.post(f"{base}/api/pipeline/e2e_gate/upscale", json={}) as r:
+                ok(r.status == 400, "ยังไม่มีช็อตอนุมัติ → /upscale 400")
+            async with s.post(f"{base}/api/pipeline/e2e_gate/run", json={"end_to_end": False}) as r:
+                ok(r.status == 202, "▶ Render Drafts (end_to_end false) → 202")
+            d = await wait("e2e_gate", ("awaiting_approval", "failed", "done"))
+            ok(d["manifest"]["status"] == "awaiting_approval" and d["manifest"]["options"]["auto_approve"] is False
+               and d["progress"]["states"]["draft_done"] == 3, "Render Drafts: หยุดรอตรวจหลังตัวร่างครบ (ปิด auto_approve ให้)")
+            async with s.post(f"{base}/api/pipeline/e2e_gate/upscale", json={"shots": ["S09"]}) as r:
+                ok(r.status == 400, "shot_id ไม่มีจริง → 400")
+            async with s.post(f"{base}/api/pipeline/e2e_gate/upscale", json={"shots": ["S02"]}) as r:
+                d = await r.json()
+            ok(r.status == 202 and d["shots"] == ["S02"] and d["running"] is True, "⬆ Upscale เฉพาะ S02 → อนุมัติ + อัปสเกลเบื้องหลัง")
+            d = await wait("e2e_gate", ("awaiting_approval", "failed", "done"))
+            cs = d["manifest"]["checkpoints"]["shots"]
+            ok(d["manifest"]["status"] == "awaiting_approval" and cs["S02"]["state"] == "upscaled"
+               and cs["S01"]["state"] == cs["S03"]["state"] == "draft_done" and not d["manifest"]["checkpoints"]["concat_done"],
+               "อัปสเกลแค่ S02 แล้วกลับมารอตรวจ ช็อตอื่นยังเป็นตัวร่าง ยังไม่รวม MP4")
+            async with s.post(f"{base}/api/pipeline/e2e_gate/upscale", json={"shots": ["S02"]}) as r:
+                ok(r.status == 400, "ส่งช็อตที่อัปสเกลแล้วซ้ำ → 400")
+            async with s.post(f"{base}/api/pipeline/e2e_gate/upscale", json={"shots": ["S01", "S03"]}) as r:
+                ok(r.status == 202, "อัปสเกล S01 + S03 ที่เหลือ")
+            d = await wait("e2e_gate", ("done", "failed"))
+            ok(d["manifest"]["status"] == "done" and d["manifest"]["checkpoints"]["concat_done"],
+               "ครบทุกช็อตแล้ว → รวม MP4 → done")
+            async with s.post(f"{base}/api/pipeline", json=sample_manifest("e2e_e2e", auto=False, upscaler="off", n=2)) as r:
+                ok(r.status == 200, "สร้าง e2e_e2e (auto_approve false)")
+            async with s.post(f"{base}/api/pipeline/e2e_e2e/run", json={"end_to_end": True}) as r:
+                ok(r.status == 202, "▶ Run End-to-End → 202")
+            d = await wait("e2e_e2e", ("done", "failed", "awaiting_approval"))
+            ok(d["manifest"]["status"] == "done" and d["manifest"]["options"]["auto_approve"] is True,
+               "Run End-to-End: เปิด auto_approve แล้วรันยาวถึง done")
             async with s.get(f"{base}/api/pipeline") as r:
                 lst = await r.json()
-            ok({x["pipeline_id"]: x["status"] for x in lst["pipelines"]} == {"e2e_auto": "done", "e2e_review": "done"},
+            ok({x["pipeline_id"]: x["status"] for x in lst["pipelines"]}
+               == {"e2e_auto": "done", "e2e_review": "done", "e2e_gate": "done", "e2e_e2e": "done"},
                "GET /api/pipeline สรุปทุก pipeline")
             async with s.get(f"{base}/api/pipeline/nope_x") as r:
                 ok(r.status == 404, "pipeline ไม่มีจริง → 404")

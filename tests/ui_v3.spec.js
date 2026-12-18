@@ -165,6 +165,52 @@ function ok(cond, msg) {
     await goto("#/system/telemetry");
     await shot("v3p0_v3_dashboard.png");
 
+    // ---------------- P2 Workspace bar + แถบผลงานแยกหมวด ----------------
+    await goto("#/home");
+    ok(await page.evaluate(() => document.getElementById("v3Ws").hidden && !document.documentElement.classList.contains("v3-ws-on")),
+      "หน้า Home ไม่มีแถบ workspace");
+    const jid = await page.evaluate(async () => (await (await fetch("api/jobs", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ preset: "h3_ref2va_singularity_turbo", width: 864, height: 480, name: "v3strip",
+        shots: [{ prompt: "strip test", seconds: 5 }] }) })).json()).id);
+    await page.waitForFunction(async (id) => (await (await fetch("api/jobs/" + id)).json()).status === "done", jid, { timeout: 60000 });
+    await goto("#/create/video");
+    await page.evaluate(() => RMB.v3.store.set("jobs.at", 0));   // ให้ผู้นำดึงรอบใหม่
+    await page.evaluate(async () => RMB.v3.store.set("jobs", (await import("./static/v3/store.js")).jobsFromList(await RMB.api("api/jobs"))));
+    await page.waitForSelector("#v3Ws .v3-oc[data-url]", { timeout: 15000 });
+    const ws = await page.evaluate(() => {
+      const bar = document.getElementById("v3Ws").getBoundingClientRect(), wsEl = document.getElementById("workstation").getBoundingClientRect();
+      const c = document.querySelector("#v3Ws .v3-oc[data-url]");
+      return { path: document.getElementById("v3Ws").dataset.path, below: wsEl.top >= bar.bottom - 1, h: bar.height,
+        chips: [...c.querySelectorAll(".v3-oc-chip")].map((x) => x.textContent), p2i: getComputedStyle(document.querySelector('#inModes button[data-in="p2i"]')).display,
+        t2v: getComputedStyle(document.querySelector('#inModes button[data-in="t2v"]')).display };
+    });
+    ok(ws.path === "create/video" && ws.below && ws.h >= 60, `หน้า Video: แถบ workspace สูง ${ws.h}px หน้าเดิมเลื่อนลงใต้แถบ`);
+    ok(ws.chips[0] === "i2v" && ws.chips[1] === "480p", "การ์ดผลงานมีชิป source / res: " + ws.chips.join(" "));
+    ok(ws.p2i === "none" && ws.t2v !== "none", "หน้า Video ซ่อนโหมด Prompt → Image (อยู่หน้า Image)");
+    await page.click("#v3Ws .v3-oc[data-url]");
+    await page.waitForTimeout(150);
+    ok(await page.evaluate(() => !document.getElementById("stageVideo").hidden && document.getElementById("stageVideo").src.includes("v3strip")),
+      "คลิกการ์ด → เปิดในจอพรีวิวเดิม");
+    await shot("v3p2_video_strip.png");
+    await goto("#/create/image");
+    ok(await page.evaluate(() => document.getElementById("v3Ws").dataset.path === "create/image"
+      && getComputedStyle(document.querySelector('#inModes button[data-in="t2v"]')).display === "none"
+      && document.querySelector("#v3Ws .v3-ws-empty") !== null), "หน้า Image: โชว์เฉพาะ p2i + แถบว่างของหมวดภาพ");
+    await goto("#/enhance/upscale");
+    ok(await page.evaluate(() => document.getElementById("v3Ws").dataset.path === "enhance/upscale"
+      && document.getElementById("toolsView").getBoundingClientRect().top >= document.getElementById("v3Ws").getBoundingClientRect().bottom - 1),
+      "หน้า Upscale มีแถบของตัวเอง");
+    await goto("#/automate/flow");
+    ok(await page.evaluate(() => document.getElementById("v3Ws").dataset.path === "automate/flow" && !!document.getElementById("pfRunAll")),
+      "หน้า Automate Flow: แถบ + ปุ่ม ⏩ Run End-to-End");
+    await shot("v3p2_flow.png");
+    await page.click("#v3Lang");
+    ok(await page.evaluate(() => document.querySelector("#v3Ws .v3-ws-txt b").textContent === "Automate Flow"
+      && document.querySelector("#v3Ws .v3-ws-txt small").textContent.includes("approved shots")), "แถบ workspace เปลี่ยนภาษา EN");
+    await page.click("#v3Lang");
+    await goto("#/system/telemetry");
+    ok(await page.evaluate(() => document.getElementById("v3Ws").hidden), "หน้า System ไม่มีแถบ workspace");
+
     // Back ของเบราว์เซอร์ใช้ได้
     await goto("#/enhance/upscale");
     await page.goBack();
