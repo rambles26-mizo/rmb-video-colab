@@ -172,7 +172,7 @@
 
   // ------------------------------------------------------------------ ส่ง trims ไปกับ 🎬 รวมเป็น 1 MP4 (storypro.js เรียก)
   RMB.storyTrims = () => {
-    const list = S.shots.filter((s) => take(s)).map((s) => take(s).trim || null);
+    const list = S.shots.filter((s) => take(s) && !s.off).map((s) => take(s).trim || null);   // v2.22: ไม่รวมช็อตที่ปิด In episode
     return list.some(Boolean) ? list : null;
   };
 

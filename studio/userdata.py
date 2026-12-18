@@ -330,6 +330,8 @@ class StoryTakes:
             sel = s.get("selected_take_id")
             out.append({"shot_id": f"S{i + 1:02d}", "sid": sid, "prompt": str(s.get("prompt") or "")[:4000],
                         "approved": bool(s.get("approved")), "takes": takes,
+                        "in_episode": s.get("in_episode") is not False,               # v3 P4: ปิด = ไม่รวมใน Export MP4
+                        "ab": s.get("ab") if isinstance(s.get("ab"), bool) else None,  # v3 P4: 1 Take | 2 Takes (A/B) ต่อช็อต
                         "selected_take_id": sel if sel in ids else (takes[-1]["take_id"] if takes else None)})
         return {"project": cls.project_key(project), "updated_at": datetime.now().isoformat(timespec="seconds"),
                 "shots": out}
