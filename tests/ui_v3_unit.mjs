@@ -4,7 +4,7 @@ import { createStore, systemFromStatus, jobsFromList, levelOf, stepOfPipeline, s
 import { DICT, KEYWORDS } from "../studio/static/v3/i18n.js";
 import { ROUTES, GROUPS, parse, format, toLegacy, fromLegacy, sameLegacy } from "../studio/static/v3/router.js";
 import { inboxFrom, stepClass } from "../studio/static/v3/pages/home.js";
-import { shotState, groupScenes, matchShot, summary, refTags } from "../studio/static/v3/pages/drama.js";
+import { shotState, groupScenes, matchShot, summary, refTags, takeLetter } from "../studio/static/v3/pages/drama.js";
 import { WORKSPACES, IN_MODES, outputsFor, countsFor, sourceOf, resOf } from "../studio/static/v3/parts/outputs.js";
 
 let checks = 0;
@@ -212,6 +212,7 @@ function ok(cond, msg) {
   const sm = summary(sh);
   ok(sm.seconds === 20 && sm.clips === 4 && sm.approved === 1 && sm.missing === 0 && summary([{ prompt: "x" }, { prompt: " " }]).missing === 1, "สรุป: ไม่นับช็อตนอกตอน · Render missing นับเฉพาะช็อตที่มี Prompt");
   ok(refTags("@hero meets @city and @hero again").join() === "@hero,@city" && refTags("").length === 0, "ดึง @tag จาก Prompt (ไม่ซ้ำ)");
+  ok(takeLetter(0) === "A" && takeLetter(1) === "B" && takeLetter(26) === "27" && takeLetter(-1) === "" && takeLetter("x") === "", "ตัวอักษร Take: 0 → A, 1 → B");
 }
 
 console.log(`ALL OK (${checks} checks)`);

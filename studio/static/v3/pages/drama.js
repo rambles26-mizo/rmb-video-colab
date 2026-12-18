@@ -51,6 +51,12 @@ export function summary(shots) {
 
 export const refTags = (prompt) => [...new Set(String(prompt || "").match(/@[\p{L}\p{N}_]{1,32}/gu) || [])];
 
+// Take ที่เลือก → ตัวอักษร A, B, C … (แสดงบนชิปความละเอียดของคลิป เช่น "480p · A")
+export function takeLetter(k) {
+  const n = Number(k);
+  return Number.isInteger(n) && n >= 0 ? (n < 26 ? String.fromCharCode(65 + n) : String(n + 1)) : "";
+}
+
 export function mountDrama({ store, RMB }) {
   const L = (k) => t(store.get("session.lang") || "th", k);
   const view = $("#storyView"), main = $("#storyMain");
@@ -74,9 +80,11 @@ export function mountDrama({ store, RMB }) {
           <label><small data-l="dr.dur"></small><select id="v3DrDur">${[3, 4, 5, 6, 8, 10, 12, 15].map((n) => `<option value="${n}">${n}s</option>`).join("")}</select></label>
           <label><small data-l="dr.seed"></small><input id="v3DrSeed" type="number" min="-1" placeholder="-1"></label>
         </div>
+        <div class="v3-dr-sub v3-dr-abrow"><small data-l="dr.takes"></small>
+          <div class="v3-seg" id="v3DrAB"><button data-ab="0"></button><button data-ab="1"></button><button data-ab="d"></button></div></div>
         <div class="v3-dr-refs"><small data-l="dr.refs"></small><span id="v3DrRefs"></span>
           <label class="v3-dr-chain"><input type="checkbox" id="v3DrChain"> <span data-l="dr.chain"></span></label></div>
-        <div class="v3-dr-acts"><button class="sm" id="v3DrReroll"></button><span class="sp"></span><button class="primary-sm" id="v3DrSave"></button></div>
+        <div class="v3-dr-acts"><button class="primary-sm" id="v3DrReroll"></button><span class="sp"></span><button class="sm" id="v3DrSave"></button></div>
       </section>
       <section class="v3-dr-pv v3-dr-col" aria-label="Preview">
         <div class="v3-dr-stage" id="v3DrStage">
@@ -90,15 +98,13 @@ export function mountDrama({ store, RMB }) {
       <section class="v3-dr-rv v3-dr-col" aria-label="Review">
         <label class="v3-dr-sw"><input type="checkbox" id="v3DrEp"> <span data-l="dr.ep"></span></label>
         <button class="v3-dr-ok" id="v3DrApprove"></button>
-        <div class="v3-dr-sub"><small data-l="dr.takes"></small>
-          <div class="v3-seg" id="v3DrAB"><button data-ab="0"></button><button data-ab="1"></button><button data-ab="d"></button></div></div>
         <div class="v3-dr-sub"><small data-l="dr.post"></small>
           <select id="v3DrUp"></select>
           <button class="sm" id="v3DrUpGo"></button></div>
         <div class="v3-dr-sub"><small data-l="dr.fps"></small>
           <select id="v3DrFps"><option value="24">24 fps</option><option value="25">25 fps</option><option value="30">30 fps</option></select></div>
         <div class="v3-dr-sub v3-dr-fix"><small data-l="dr.fix"></small>
-          <textarea id="v3DrFix" rows="3" maxlength="300"></textarea>
+          <textarea id="v3DrFix" rows="2" maxlength="300"></textarea>
           <button class="sm ai" id="v3DrFixGo"></button></div>
       </section>
     </div>
@@ -211,9 +217,12 @@ export function mountDrama({ store, RMB }) {
   // ---------------- ล่าง: Timeline ----------------
   function clip(s, i) {
     const st = shotState(s), cur = SP()?.cur(s), r = cur ? resOf(cur.up || cur.file) || "480p" : null;
+    const n = s.takes?.length || 0, letter = cur && n ? takeLetter(s.take ?? n - 1) : "";
+    const go = st === "empty" && String(s.prompt || "").trim()
+      ? `<i class="v3-clip-go" role="button" tabindex="0" data-go="${i}" title="${esc(L("dr.quick"))}">⚡ ${esc(L("dr.quick.s"))}</i>` : "";
     return `<button class="v3-clip${i === sel ? " sel" : ""}${s.off ? " off" : ""}" data-i="${i}" data-state="${st}" title="${esc(String(s.prompt || "").slice(0, 160))}">
       <span class="v3-clip-th">${cur ? `<video muted preload="metadata" src="${esc(ourl(cur.up || cur.file))}#t=0.4"></video>` : `<i>${esc(L(st === "busy" ? "dr.rendering" : "dr.notyet"))}</i>`}
-        <i class="v3-clip-st">${esc(L("dr.st." + st))}</i>${r ? `<i class="v3-clip-res">${esc(r)}</i>` : ""}</span>
+        <i class="v3-clip-st">${esc(L("dr.st." + st))}</i>${r ? `<i class="v3-clip-res">${esc(letter ? `${r} · ${letter}` : r)}</i>` : ""}${go}</span>
       <span class="v3-clip-m"><b>${i + 1}</b><span>${esc(String(s.prompt || "").slice(0, 40) || "—")}</span></span>
       <span class="v3-clip-f mono"><span>${esc(s.seconds)}s</span><span>${s.takes?.length || 0} take</span></span></button>`;
   }
@@ -238,6 +247,16 @@ export function mountDrama({ store, RMB }) {
       RMB.toast?.(`🔗 ${L("dr.shot")} ${+b.dataset.join + 1}: ${L("dr.tr.chain")}`);
     });
     $$("#v3DrStrip .v3-clip").forEach((b) => b.onclick = () => select(+b.dataset.i));
+    $$("#v3DrStrip .v3-clip-go").forEach((g) => {                                // ⚡ เรนเดอร์ช็อตว่างนี้ทันที (ไม่ต้องเลือกก่อน)
+      const fire = (e) => {
+        e.stopPropagation(); e.preventDefault();
+        if (g.dataset.busy) return;
+        g.dataset.busy = "1";
+        Promise.resolve(SP().reroll(+g.dataset.go, {})).catch((err) => RMB.toast?.(err.message, 6000)).finally(() => { delete g.dataset.busy; });
+      };
+      g.onclick = fire;
+      g.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") fire(e); };
+    });
     $$("#v3DrStrip .v3-tr[data-i]").forEach((b) => b.onclick = () => {          // 🔗 → ✂: แยกเป็นฉากใหม่
       const s = list[+b.dataset.i]; s.chain = false; persist();
       RMB.toast?.(`✂ ${L("dr.shot")} ${+b.dataset.i + 1}: ${L("dr.tr.cut")}`);
@@ -310,7 +329,7 @@ export function mountDrama({ store, RMB }) {
     const fo = $$("#v3DrFilter option"); ["dr.f.all", "dr.f.review", "dr.f.approved"].forEach((k, i) => { fo[i].textContent = L(k); });
     const ab = $$("#v3DrAB button"); ["dr.ab1", "dr.ab2", "dr.abdef"].forEach((k, i) => { ab[i].textContent = L(k); });
     const df = $$("#v3DrDefault option"); ["dr.def1", "dr.def2"].forEach((k, i) => { df[i].textContent = L(k); });
-    set("#v3DrDefault", "dr.def.tip", "title");
+    set("#v3DrDefault", "dr.def.tip", "title"); set("#v3DrUpAppr", "dr.upappr.tip", "title");
     set("#v3DrPrompt", "dr.prompt.ph", "placeholder");
   }
 
