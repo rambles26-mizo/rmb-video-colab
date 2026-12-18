@@ -1,0 +1,109 @@
+/* RMB Studio v3 · P0 Design Tokens (theme-v3)
+   - ตัวแปรสี/ขนาดทั้งหมดของ v3 อยู่ไฟล์นี้ไฟล์เดียว (แผน: "RMB Studio v3 — UI/UX and Drive refactor plan")
+   - โหมด Classic (ค่าเริ่มต้น): ไฟล์นี้แค่ประกาศตัวแปร --c-* / --s-* / --v3-* ไม่เปลี่ยนหน้าตาเดิม
+   - โหมด v3 (localStorage.rmbUi = "v3" หรือ ?ui=v3): <html class="ui-v3"> → ใช้พื้นผิว/มุมโค้ง/ไอคอน 2 โทนของ v3
+   - ถอดกลับ: ลบ <link> ของไฟล์นี้ใน index.html */
+
+/* ---------------- สีประจำหมวด (6 หมวด) + สีประจำเครื่องมือ ----------------
+   ทุกสี ≥ 4.2:1 เทียบพื้นเมนู #111218 (WCAG) · สีสถานะ (--s-*) แยกชุด ไม่ซ้ำกับหมวด */
+:root {
+  --c-home: #5E9BFF;
+  --c-home-grad: linear-gradient(135deg, #FF5CA8 0%, #7A5CFF 55%, #3D8BFF 100%);
+
+  --c-create: #A47CFF;
+  --c-create-video: #A47CFF; --c-create-image: #C77DFF; --c-create-edit: #8C8CFF; --c-create-assets: #D49BFF;
+
+  --c-enhance: #FFB340;
+  --c-enhance-upscale: #FFB340; --c-enhance-compare: #FFD166;
+
+  --c-production: #FF5C7A;
+  --c-production-drama: #FF5C7A; --c-production-music: #FF7AB6; --c-production-3d: #FF8A5C; --c-production-gallery: #FF9E9E;
+
+  --c-automate: #2EDBA8;
+  --c-automate-flow: #2EDBA8; --c-automate-queue: #5CE1E6; --c-automate-approvals: #7BE495;
+
+  --c-system: #8E9BB0;
+  --c-system-telemetry: #8E9BB0; --c-system-models: #A3B1C6; --c-system-logs: #7D8CA3; --c-system-settings: #B8C2D3;
+
+  /* สถานะ (จุดไฟ telemetry / สถานะงาน) */
+  --s-good: #30D158; --s-busy: #64D2FF; --s-warn: #FFD60A; --s-crit: #FF453A; --s-off: #48484A;
+
+  /* รูปทรง + ตัวอักษร */
+  --r-panel: 22px; --r-card: 16px; --r-btn: 12px; --r-pill: 999px;
+  --v3-font: "Inter", "Noto Sans Thai", "Sarabun", "IBM Plex Sans Thai", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --v3-fs-xs: 11.5px; --v3-fs-sm: 13px; --v3-fs-md: 15px; --v3-fs-lg: 20px; --v3-fs-xl: 28px;
+
+  /* ไอคอน 2 โทน */
+  --ico-fill-idle: .16; --ico-fill-on: .28;
+}
+
+/* ---------------- พื้นผิว v3 (ธีมมืด) ---------------- */
+html.ui-v3[data-theme="dark"] {
+  --v3-bg-0: #0B0C10; --v3-bg-1: #111218;
+  --v3-glass: rgba(22, 23, 31, .72); --v3-surface: #16171F; --v3-surface-2: #1D1F29;
+  --v3-line: rgba(255, 255, 255, .08);
+  --v3-text-1: #F2F3F7; --v3-text-2: #A4A7B5; --v3-text-3: #6C7080;
+  /* ผูกกับตัวแปรเดิมของ style.css / theme-neon.css → หน้าเดิมทั้งหมดได้พื้นผิวใหม่โดยไม่แก้ HTML */
+  --bg: var(--v3-bg-0); --text: var(--v3-text-1); --muted: var(--v3-text-2);
+  --glass: var(--v3-surface); --glass2: var(--v3-surface-2); --field: #0F1016;
+  --line: var(--v3-line); --line2: rgba(255, 255, 255, .12);
+  --r: var(--r-card);
+}
+/* ธีมสว่าง: คงโทเคนเดิม สีหมวดเข้มขึ้น 30% เพื่อคอนทราสต์ */
+html.ui-v3[data-theme="light"] {
+  --v3-text-1: #1b2030; --v3-text-2: #667089; --v3-text-3: #8b93a8;
+  --c-home: color-mix(in oklab, #5E9BFF 70%, black);
+  --c-create: color-mix(in oklab, #A47CFF 70%, black);
+  --c-enhance: color-mix(in oklab, #FFB340 70%, black);
+  --c-production: color-mix(in oklab, #FF5C7A 70%, black);
+  --c-automate: color-mix(in oklab, #2EDBA8 70%, black);
+  --c-system: color-mix(in oklab, #8E9BB0 70%, black);
+}
+
+html.ui-v3 body { font-family: var(--v3-font); }
+html.ui-v3 .card, html.ui-v3 .modal-box { border-radius: var(--r-panel); }
+html.ui-v3 button, html.ui-v3 .btnlike { border-radius: var(--r-btn); }
+html.ui-v3 .pill, html.ui-v3 .badge { border-radius: var(--r-pill); }
+@supports (corner-shape: squircle) {
+  html.ui-v3 .card, html.ui-v3 .modal-box, html.ui-v3 button, html.ui-v3 .btnlike, html.ui-v3 .v3-tile { corner-shape: squircle; }
+}
+/* กระจก (blur) เฉพาะชั้นลอย: แถบบน หน้าต่าง · การ์ดในรายการยาวใช้พื้นทึบเพื่อให้เลื่อนลื่น */
+html.ui-v3 header, html.ui-v3 .modal-box {
+  background: var(--v3-glass, var(--glass)); backdrop-filter: blur(20px) saturate(140%); -webkit-backdrop-filter: blur(20px) saturate(140%);
+}
+
+/* ---------------- ไอคอน 2 โทน (icons.js สร้างชั้น .i-fill เฉพาะโหมด v3) ----------------
+   สีมาจากตัวแปร --ac ของตัวแม่ (ค่าเริ่มต้น = สีตัวอักษร) · ชั้นเส้น = currentColor */
+.ico .i-fill { fill: var(--ac, currentColor); fill-opacity: var(--ico-fill-idle); stroke: none; }
+.ico .i-line { fill: none; }
+html.ui-v3 .on > i .ico .i-fill, html.ui-v3 .on > .ico .i-fill, html.ui-v3 .ico.is-on .i-fill { fill-opacity: var(--ico-fill-on); }
+html.ui-v3 .on > i .ico, html.ui-v3 .ico.is-on { color: var(--ac, currentColor); filter: drop-shadow(0 0 6px color-mix(in srgb, var(--ac, currentColor) 45%, transparent)); }
+html.ui-v3 button:hover > i .ico, html.ui-v3 .sn-item:hover > i .ico { filter: drop-shadow(0 0 5px color-mix(in srgb, var(--ac, currentColor) 35%, transparent)); }
+
+/* ไทล์ไอคอน (เมนูซ้าย/การ์ด Home ใน P1) */
+.v3-tile { display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 10px; color: var(--ac);
+  background: color-mix(in oklab, var(--ac, #8E9BB0) 16%, transparent); }
+.v3-tile .ico { width: 18px; height: 18px; }
+
+/* หมวด → --ac (ใช้กับปุ่ม/เมนู/การ์ด: class="cat-create" หรือ data-cat="create") */
+.cat-home, [data-cat="home"] { --ac: var(--c-home); }
+.cat-create, [data-cat="create"] { --ac: var(--c-create); }
+.cat-enhance, [data-cat="enhance"] { --ac: var(--c-enhance); }
+.cat-production, [data-cat="production"] { --ac: var(--c-production); }
+.cat-automate, [data-cat="automate"] { --ac: var(--c-automate); }
+.cat-system, [data-cat="system"] { --ac: var(--c-system); }
+
+/* ---------------- จุดสถานะ (TelemetryDots ใน P1) ---------------- */
+.v3-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--s-off); flex: none; }
+.v3-dot[data-s="good"] { background: var(--s-good); }
+.v3-dot[data-s="warn"] { background: var(--s-warn); }
+.v3-dot[data-s="busy"] { background: var(--s-busy); animation: v3-pulse 1.6s ease-in-out infinite; }
+.v3-dot[data-s="crit"] { background: var(--s-crit); animation: v3-blink 1s steps(2, start) infinite; }
+.v3-dot[data-s="off"] { background: transparent; box-shadow: inset 0 0 0 1.5px var(--s-off); }
+@keyframes v3-pulse { 50% { opacity: .45; transform: scale(.8); } }
+@keyframes v3-blink { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) {
+  .v3-dot[data-s] { animation: none; }
+  .v3-dot[data-s="busy"] { box-shadow: 0 0 0 2px var(--s-busy); }
+  .v3-dot[data-s="crit"] { box-shadow: 0 0 0 2px var(--s-crit); }
+}

@@ -2,6 +2,7 @@
 // วาดเองทั้งหมด (viewBox 24, stroke 1.6, ปลายมน) ไม่ใช้ไฟล์ของ Apple · ไม่แก้ HTML/id เดิม:
 // แทนอักขระ emoji ในข้อความของปุ่ม หัวการ์ด เมนู ป้าย ตอนโหลด และทุกครั้งที่ข้อความเปลี่ยน (MutationObserver)
 // ไม่แตะช่องพิมพ์ (textarea/input/select), log, code · ปิดได้: localStorage.rmbIcons = "emoji" แล้วรีโหลด
+// v3 P0: เมื่อเปิดโหมด v3 (<html class="ui-v3">) ไอคอนเป็นแบบ 2 โทน (duotone) · Classic เหมือนเดิม
 "use strict";
 (() => {
   if (localStorage.rmbIcons === "emoji") return;
@@ -91,7 +92,20 @@
   };
   const keys = Object.keys(MAP).sort((a, b) => b.length - a.length).map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
   const RE = new RegExp(`(${keys.join("|")})\uFE0F?`, "g");
-  const svg = (name) => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${I[name]}</svg>`;
+  // v3 (P0): ไอคอน 2 โทน = ชั้นพื้น .i-fill (เฉพาะรูปปิด: rect / circle / path ที่ปิดด้วย z) สีจาง --ac + ชั้นเส้น .i-line เดิม
+  // โหมด Classic ได้ SVG เส้นเดียวแบบเดิมทุกไบต์ · สีพื้นมาจากตัวแปร --ac ของตัวแม่ (ดู static/v3/tokens.css)
+  const V3 = document.documentElement.classList.contains("ui-v3");
+  const solid = (m) => (m.match(/<(?:rect|circle)\b[^>]*\/>|<path d="[^"]*[zZ]"\/>/g) || []).join("");
+  const svg = (name) => (V3
+    ? `<svg class="ico duo" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g class="i-fill">${solid(I[name])}</g><g class="i-line">${I[name]}</g></svg>`
+    : `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${I[name]}</svg>`);
+  // ไอคอนประจำหมวดของเมนู v3 (ใช้ใน P1) · duo(name, ac) = SVG 2 โทนพร้อมสีที่กำหนด (เช่น "var(--c-create)")
+  const CAT = { home: "house", create: "sparkles", enhance: "diamond", production: "clapper", automate: "cycle", system: "gear" };
+  const duo = (name, ac) => {
+    const m = I[name] || I[CAT[name]] || "";
+    const st = ac ? ` style="--ac:${String(ac).replace(/["<>]/g, "")}"` : "";
+    return `<svg class="ico duo" viewBox="0 0 24 24" aria-hidden="true" focusable="false"${st}><g class="i-fill">${solid(m)}</g><g class="i-line">${m}</g></svg>`;
+  };
   // ที่ที่แปลง: ข้อความของปุ่ม/ลิงก์ปุ่ม หัวการ์ด/หัวข้อย่อย เมนู ป้าย สถานะ ตัวเลือกแบบปุ่ม · ไม่แตะช่องพิมพ์ log code option
   const SCOPE = "button, .btnlike, label.upl, .card-h, .sub-h, summary, .sn-item, .sn-btn, .hm-ico, .viewtabs, .pill, .loglink, .freegb, .cu-badge, "
     + ".badge, .gbadge, .drop, #brandSub, .gstat, .tiny, .small, .hint, .note, h2, h3, h4, .psteps, .pinfo, .guard, .rstatus, .stage-empty, .cmp-box .card-h, .toast, .empty, .inhint, .tm, .kv2 span, .lbl, .check, .mtl-lbl";
@@ -140,5 +154,5 @@
   }).observe(document.body, { childList: true, subtree: true, characterData: true });
   document.documentElement.classList.add("line-icons");
   walk(document.body);
-  RMB.icons = { svg, walk, names: () => Object.keys(I) };
+  RMB.icons = { svg, walk, duo, cat: CAT, duotone: V3, names: () => Object.keys(I) };
 })();
