@@ -24,6 +24,7 @@ categories:
   flux:        "Flux Image"
   lora:        "LoRA"
   upscaler:    "Post-Upscaler"
+  faceswap:    "Face Swap (ReActor)"
 
 # ---------------------------------------------------------------------
 #  files: ทุกไฟล์ที่ดาวน์โหลดได้   folder = โฟลเดอร์ย่อยใน RMB_Video_Source/models/
@@ -318,6 +319,25 @@ files:
     file: Prompt.safetensors
     url: https://huggingface.co/1038lab/FlashVSR/resolve/main/Prompt.safetensors
     size_gb: 0.01
+  # ---------- 🎭 Face Swap (Gourieff/ComfyUI-ReActor) · inswapper_128 = non-commercial (InsightFace) ----------
+  reactor_inswapper:
+    category: faceswap
+    folder: insightface
+    file: inswapper_128.onnx
+    url: https://huggingface.co/datasets/Gourieff/ReActor/resolve/main/models/inswapper_128.onnx
+    size_gb: 0.53
+  reactor_codeformer:
+    category: faceswap
+    folder: facerestore_models
+    file: codeformer-v0.1.0.pth
+    url: https://huggingface.co/datasets/Gourieff/ReActor/resolve/main/models/facerestore_models/codeformer-v0.1.0.pth
+    size_gb: 0.36
+  reactor_gfpgan:
+    category: faceswap
+    folder: facerestore_models
+    file: GFPGANv1.4.pth
+    url: https://huggingface.co/datasets/Gourieff/ReActor/resolve/main/models/facerestore_models/GFPGANv1.4.pth
+    size_gb: 0.33
 
 # ---------------------------------------------------------------------
 #  bundles: ชุดที่เลือกโหลดในขั้นที่ 3  (key ต้องตรงกับช่องติ๊กใน notebook หรือพิมพ์ใน EXTRA_BUNDLES)
@@ -400,6 +420,11 @@ bundles:
     category: upscaler
     files: [flashvsr11_dit, flashvsr_lq_proj, flashvsr_tcdecoder, flashvsr_vae, flashvsr_prompt]
     custom_node: https://github.com/1038lab/ComfyUI-FlashVSR
+  faceswap_reactor:
+    label: "Face Swap ReActor: inswapper_128 + CodeFormer + GFPGAN (non-commercial, ต้องมี custom node)"
+    category: faceswap
+    files: [reactor_inswapper, reactor_codeformer, reactor_gfpgan]
+    custom_node: https://github.com/Gourieff/ComfyUI-ReActor
 
 # ---------------------------------------------------------------------
 #  presets: ตัวเลือกโมเดลในหน้า Studio

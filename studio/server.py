@@ -57,7 +57,7 @@ STATIC = os.path.join(HERE, "static")
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".webp")
 VIDEO_EXT = (".mp4", ".mov", ".webm", ".mkv")
 AUDIO_EXT = (".wav", ".mp3", ".flac", ".m4a", ".ogg", ".aac")
-UI_VERSION = "2.33.0"
+UI_VERSION = "2.34.0"
 DEFAULT_WORK_DIR = "/content/drive/MyDrive/ComfyUI/RMB_Video_Source"
 
 
@@ -1870,6 +1870,25 @@ async def api_story_takes_put(request):
 async def api_upscale(request):
     try:
         job = request.app["ctx"].jobs.submit_upscale(await request.json())
+    except ValueError as e:
+        return J({"error": str(e)}, 400)
+    return J(request.app["ctx"].jobs.public(job["id"]))
+
+
+# ------------------------------------------------------------ 🎭 Face Swap (ComfyUI-ReActor) · v2.34
+@routes.get("/api/faceswap/status")
+async def api_faceswap_status(request):
+    """โหนด / โมเดลที่มีแล้ว + ตัวเลือก + หมายเหตุลิขสิทธิ์ inswapper (ไม่ติดตั้งอะไร)"""
+    import faceswap
+    ctx = request.app["ctx"]
+    node = await ctx.comfy.has_node(faceswap.NODE)
+    return J(faceswap.status(ctx, node))
+
+
+@routes.post("/api/faceswap")
+async def api_faceswap(request):
+    try:
+        job = request.app["ctx"].jobs.submit_faceswap(await request.json())
     except ValueError as e:
         return J({"error": str(e)}, 400)
     return J(request.app["ctx"].jobs.public(job["id"]))

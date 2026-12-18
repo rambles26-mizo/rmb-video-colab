@@ -50,9 +50,11 @@ def phase_skip(mode: str, has_upscale: bool) -> list[str]:
     skip = []
     if mode == "upscale":
         skip += ["shots", "render"]
+    elif mode == "faceswap":
+        skip += ["shots"]
     elif mode == "image":
         skip += ["render"]
-    if not has_upscale or mode in ("image", "cpp3d"):
+    if not has_upscale or mode in ("image", "cpp3d", "faceswap"):
         skip.append("upscale")
     return skip
 
@@ -69,7 +71,7 @@ def node_stage(cls: str) -> str | None:
         return "save"
     if "decode" in c:
         return "decode"
-    if "sampler" in c or "sigmas" in c or "guider" in c or "randomnoise" in c or c.startswith("ksampler"):
+    if "sampler" in c or "sigmas" in c or "guider" in c or "randomnoise" in c or c.startswith("ksampler") or c.startswith("reactor"):
         return "sample"
     if "encode" in c or "conditioning" in c or "imagetovideo" in c or "emptylatent" in c or "latent" in c:
         return "encode"
@@ -272,6 +274,34 @@ class JobManager:
         self.jobs[jid] = job
         self.order.append(jid)
         self._log(job, f"รับงานอัพสเกล {len(files)} ไฟล์ ({up['label']}) รอคิว")
+        self.queue.put_nowait(jid)
+        self.save()
+        return job
+
+    def submit_faceswap(self, request: dict) -> dict:
+        """🎭 Face Swap (ComfyUI-ReActor): {"face": "<refmods ภาพ>", "video": "<refmods วิดีโอ>", "restore": "none|codeformer|gfpgan", ...}"""
+        import faceswap
+        req = faceswap.normalize(request)
+        root = os.path.realpath(self.ctx.input_dir)
+        for key, exts, label in (("face", faceswap.IMAGE_EXT, "ภาพหน้า"), ("video", faceswap.VIDEO_EXT, "วิดีโอต้นแบบ")):
+            p = os.path.realpath(os.path.join(root, req[key]))
+            if not req[key] or not p.startswith(root + os.sep) or not os.path.isfile(p) or not p.lower().endswith(exts):
+                raise ValueError(f"เลือก{label}ก่อน" if not req[key] else f"ไม่พบ{label} refmods/{req[key]}")
+            req[key] = os.path.relpath(p, root).replace(os.sep, "/")
+        info = faceswap.media_info(os.path.join(root, req["video"]))
+        if info["seconds"] and info["seconds"] > faceswap.MAX_SECONDS:
+            raise ValueError(f"วิดีโอยาว {info['seconds']:.0f} วิ เกิน {faceswap.MAX_SECONDS} วิ ตัดให้สั้นลงก่อน (ReActor เก็บทุกเฟรมใน RAM)")
+        jid = uuid.uuid4().hex[:8]
+        name = re.sub(r"[^\w\-]+", "_", req["name"]).strip("_") or "faceswap"
+        req.update({"kind": "faceswap", "name": name, "preset": "faceswap:reactor", "seed": None})
+        job = {"id": jid, "name": f"{name}_{datetime.now().strftime('%Y%m%d_%H%M%S')}", "request": req,
+               "mode": "faceswap", "preset_label": "Face Swap · ReActor (inswapper_128)", "status": "queued", "progress": 0.0,
+               "shot": 0, "shots": 1, "detail": "", "log": [], "results": [], "full": None, "error": None,
+               "created_at": time.time(), "finished_at": None, "phase": "prepare", "phase_done": [],
+               "phase_skip": phase_skip("faceswap", False)}
+        self.jobs[jid] = job
+        self.order.append(jid)
+        self._log(job, f"รับงาน Face Swap ({req['face']} → {req['video']}) รอคิว")
         self.queue.put_nowait(jid)
         self.save()
         return job
@@ -507,6 +537,9 @@ class JobManager:
         if job.get("mode") == "cpp3d":
             import cpp3d_job
             return await cpp3d_job.run(self, job)
+        if job.get("mode") == "faceswap":
+            import faceswap
+            return await faceswap.run(self, job)
         req = job["request"]
         reg = self.ctx.registry()
         preset = reg["presets"][req["preset"]]

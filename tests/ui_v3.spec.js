@@ -88,8 +88,8 @@ function ok(cond, msg) {
     ok(await page.evaluate(() => ["ticker", "memHud"].every((i) => getComputedStyle(document.getElementById(i)).display === "none")
       && ["cuBadge", "afPill", "settingsBtn", "logDrawerBtn", "themeBtn"].every((i) => document.getElementById(i).offsetWidth > 0)),
       "ของเดิมที่ซ้ำถูกซ่อน · ปุ่ม CU / AutoFlow / ตั้งค่า / Live Log / ธีม ยังกดได้");
-    ok(await page.evaluate(() => document.querySelectorAll("#v3Nav .v3-ng").length === 6 && document.querySelectorAll("#v3Nav .v3-ni").length === 19
-      && getComputedStyle(document.getElementById("snList")).display === "none"), "เมนูซ้าย v3: 6 หมวด 19 รายการ (แทนรายการเดิม)");
+    ok(await page.evaluate(() => document.querySelectorAll("#v3Nav .v3-ng").length === 6 && document.querySelectorAll("#v3Nav .v3-ni").length === 20
+      && getComputedStyle(document.getElementById("snList")).display === "none"), "เมนูซ้าย v3: 6 หมวด 20 รายการ (+ Face Swap) (แทนรายการเดิม)");
     ok(await page.evaluate(() => document.querySelector("#v3Nav .v3-ni.on")?.dataset.path === location.hash.slice(2).split("?")[0].split("/").slice(0, 2).join("/")),
       "เมนูไฮไลต์หน้าปัจจุบัน");
     await page.click('#v3Nav .v3-ni[data-path="automate/flow"]');
@@ -833,6 +833,36 @@ function ok(cond, msg) {
     await page.evaluate((o) => { const x = JSON.parse(o); Object.assign(S, { shots: x.shots, style: x.style, pictures: x.pics, prompt: x.prompt, firstFrame: "" });
       document.getElementById("prompt").value = x.prompt || ""; RMB.renderShots(); RMB.save(); }, bdOld);
 
+    // ---------------- v2.34 🎭 Face Swap ----------------
+    await page.evaluate(() => localStorage.removeItem("rmbFaceSwap"));
+    await goto("#/create/faceswap");
+    await page.waitForFunction(() => RMB.v3.faceswap.state().status);
+    ok(await page.evaluate(() => document.documentElement.classList.contains("v3-faceswap-on") && getComputedStyle(document.getElementById("v3FaceSwap")).display === "grid"
+      && Math.round(document.querySelector(".v3-fs-left").getBoundingClientRect().width) === 360 && !!document.querySelector('#v3Nav [data-path="create/faceswap"], #v3Nav [href="#/create/faceswap"]')),
+      "Face Swap: #/create/faceswap = 2 คอลัมน์ (ซ้าย 360 px) + เมนู Create");
+    ok(await page.evaluate(() => /non-commercial/.test(document.getElementById("v3FsLic").textContent) && document.getElementById("v3FsGo").disabled
+      && document.querySelectorAll("#v3FsRestore button").length === 3 && document.querySelector('#v3FsRestore [data-k="codeformer"]').classList.contains("on")),
+      "Face Swap: แจ้งลิขสิทธิ์ inswapper non-commercial · ซ่อมหน้า 3 แบบ (ตั้งต้น CodeFormer) · ยังไม่เลือก = กดไม่ได้");
+    ok(await page.evaluate(() => { const li = [...document.querySelectorAll("#v3FsStatus li")]; return li.length === 3 && li[0].dataset.k === "ok" && li[1].dataset.k === "drive"; }),
+      "Face Swap: สถานะโหนด ✓ · inswapper มีบน Drive (ลิงก์ให้ตอนเรนเดอร์)");
+    await page.click('#v3FsRestore [data-k="gfpgan"]');
+    ok(await page.evaluate(() => document.getElementById("v3FsWRow").hidden && document.querySelectorAll("#v3FsStatus li")[2]?.dataset.k === "dl"),
+      "Face Swap: GFPGAN → ซ่อนช่อง CodeFormer weight · GFPGAN ยังไม่มี = โหลดให้อัตโนมัติ");
+    await page.click('#v3FsRestore [data-k="codeformer"]');
+    await page.click('#v3FsFaces [data-f="from_image/hero.png"]');
+    await page.selectOption("#v3FsVideo", "dance.mp4");
+    ok(await page.evaluate(() => !document.getElementById("v3FsGo").disabled && document.getElementById("v3FsBefore").getAttribute("src").endsWith("dance.mp4")
+      && JSON.parse(localStorage.rmbFaceSwap).face === "from_image/hero.png"), "Face Swap: เลือกภาพหน้า + วิดีโอ → BEFORE แสดงวิดีโอต้นแบบ · จำค่าไว้");
+    await page.click("#v3FsGo");
+    await page.waitForFunction(() => { const s = RMB.v3.faceswap.state(); return s.out && s.recent >= 1 && s.status?.models?.inswapper === "local"; }, null, { timeout: 30000 });
+    ok(await page.evaluate(() => { const s = RMB.v3.faceswap.state(); return s.out.startsWith("faceswap/") && s.job.status === "done"
+      && document.getElementById("v3FsAfter").getAttribute("src").includes("faceswap") && document.querySelectorAll("#v3FsRecent .v3-fs-r").length >= 1
+      && s.status.models.inswapper === "local"; }), "Face Swap: สลับหน้าเสร็จ → AFTER แสดงผล · ผลงานล่าสุด · โมเดลถูกลิงก์เข้า ComfyUI");
+    await shot("v3fs_faceswap_1440.png");
+    await goto("#/enhance/compare");
+    ok(await page.evaluate(() => !document.documentElement.classList.contains("v3-faceswap-on") && getComputedStyle(document.getElementById("v3FaceSwap")).display === "none"),
+      "Face Swap: ออกจากหน้า → ซ่อน");
+
     // ---------------- จอมือถือ ----------------
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(BASE + "/?ui=v3#/create/video", { waitUntil: "domcontentloaded" });
@@ -841,7 +871,7 @@ function ok(cond, msg) {
     ok(await page.evaluate(() => getComputedStyle(document.getElementById("v3Bottom")).display === "grid" && document.querySelectorAll("#v3Bottom .v3-bi").length === 6),
       "390 px: แถบล่าง 6 หมวด");
     await page.click('#v3Bottom .v3-bi[data-cat="create"]');
-    ok(await page.evaluate(() => !document.getElementById("v3Sheet").hidden && document.querySelectorAll("#v3Sheet .v3-ni").length === 5), "แตะ Create → แผ่นรายการ 5 หน้า (+ Clone Mode)");
+    ok(await page.evaluate(() => !document.getElementById("v3Sheet").hidden && document.querySelectorAll("#v3Sheet .v3-ni").length === 6), "แตะ Create → แผ่นรายการ 6 หน้า (+ Clone Mode + Face Swap)");
     await shot("v3p1_mobile_sheet.png");
     await page.click('#v3Sheet .v3-ni[data-path="create/image"]');
     await page.waitForTimeout(150);

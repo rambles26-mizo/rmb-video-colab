@@ -10,6 +10,7 @@ import { clock, spanLabel, letter, chunkState, planCounts, refChoice, refOverrid
 import { frameStep, tc, badgeParts, diffHtml, SPEEDS, ZOOMS } from "../studio/static/v3/pages/compare.js";
 import { STAGES, stageStates, timingOf, fmtDur, metaLine, MODE_SHORT, W2_PATHS } from "../studio/static/v3/parts/ws2.js";
 import { deleteBody, UNDO_MS } from "../studio/static/v3/parts/delete.js";
+import { modelBadge, canRun, requestOf, recentSwaps, RESTORE, PATH as FS_PATH } from "../studio/static/v3/pages/faceswap.js";
 import { boardStatus, cameraNote, sceneNums, summary as bdSummary, renderTargets, imageRequest, isImg, STATUS_KEYS, DURS, STYLES } from "../studio/static/v3/pages/board.js";
 import { WORKSPACES, IN_MODES, outputsFor, countsFor, sourceOf, resOf, structOf } from "../studio/static/v3/parts/outputs.js";
 
@@ -69,7 +70,7 @@ function ok(cond, msg) {
 // ---------------- router ----------------
 {
   ok(GROUPS.length === 6 && ROUTES.every((r) => GROUPS.includes(r.group)), "ทุก route อยู่ใน 6 หมวด");
-  ok(new Set(ROUTES.map((r) => r.path)).size === ROUTES.length && ROUTES.length === 19, "19 route ไม่ซ้ำ ตามแผน (+ Clone Mode P6.5 + MV / Concert P6.6)");
+  ok(new Set(ROUTES.map((r) => r.path)).size === ROUTES.length && ROUTES.length === 20, "20 route ไม่ซ้ำ ตามแผน (+ Clone Mode P6.5 + MV / Concert P6.6 + Face Swap v2.34)");
   const p = parse("#/production/drama/shots?p=20261218_mv01&x=a%20b");
   ok(p.path === "production/drama" && p.tab === "shots" && p.query.p === "20261218_mv01" && p.query.x === "a b", "parse: path + tab + query");
   ok(toLegacy(p).view === "story" && toLegacy(p).storyTab === "shots", "drama/shots → setView(story) + storySub(shots)");
@@ -341,6 +342,21 @@ function ok(cond, msg) {
   ok(rq.preset === "flux_schnell" && rq.name === "rain_sb03" && rq.upscale === "off" && rq.shots.length === 1 && rq.shots[0].prompt === "hello"
     && rq.style === "Noir" && rq.ref_videos.length === 0 && rq.width === 864 && rq.seed === -1, "Board: คำขอสร้างภาพ 1 ช็อต = preset ภาพ · ไม่อัพสเกล · seed ใหม่");
   ok(isImg("a/b.PNG") && isImg("x.webp") && !isImg("c.mp4") && !isImg(null), "Board: แยกไฟล์ภาพ / วิดีโอ");
+}
+
+// ---------------- v2.34 Face Swap ----------------
+{
+  ok(FS_PATH === "create/faceswap" && parse("#/create/faceswap").path === "create/faceswap" && ROUTES.find((r) => r.path === FS_PATH)?.group === "create",
+    "Face Swap: route #/create/faceswap อยู่หมวด Create");
+  ok(RESTORE.join() === "none,codeformer,gfpgan", "Face Swap: ซ่อมหน้า None / CodeFormer / GFPGAN");
+  ok(modelBadge("local").k === "ok" && modelBadge("drive").k === "drive" && modelBadge("missing").k === "dl" && modelBadge(null).k === "off", "Face Swap: ป้ายสถานะโมเดล");
+  ok(canRun({ face: "a.png", video: "v.mp4" }, false) && !canRun({ face: "a.png" }, false) && !canRun({ face: "a", video: "v" }, true), "Face Swap: ต้องมีภาพหน้า + วิดีโอ + ไม่มีงานค้าง");
+  const rq = requestOf({ face: "a.png", video: "v.mp4", restore: "x", visibility: "0.8", weight: 0.3, audio: false, index: 1 });
+  ok(rq.restore === "codeformer" && rq.visibility === 0.8 && rq.codeformer_weight === 0.3 && rq.keep_audio === false && rq.faces_index === "1"
+    && rq.detector === "retinaface_resnet50" && rq.gender === "no", "Face Swap: คำขอ /api/faceswap (ค่าผิด = ค่าตั้งต้น)");
+  const rs = recentSwaps([{ id: "a", mode: "faceswap", status: "done", full: { subfolder: "faceswap", filename: "x.mp4" } },
+    { id: "b", mode: "faceswap", status: "error" }, { id: "c", mode: "render", status: "done", full: { filename: "y.mp4" } }]);
+  ok(rs.length === 1 && rs[0].file === "faceswap/x.mp4", "Face Swap: ผลงานล่าสุด = งาน faceswap ที่เสร็จ");
 }
 
 console.log(`ALL OK (${checks} checks)`);
