@@ -2,9 +2,10 @@
 // โหลดเป็น <script type="module"> หลังสคริปต์เดิมทุกตัว (module ทำงานหลังหน้า parse เสร็จ → RMB พร้อมแล้ว)
 //
 // โหมด Classic (ค่าเริ่มต้น): Store ทำงานเงียบ ๆ (อ่านข้อมูลจาก /ws/live ที่เปิดอยู่แล้ว + /api/jobs ทุก 10 วิ) ไม่เปลี่ยนหน้า/URL
-// โหมด v3: เพิ่ม hash route (#/create/video …) ↔ หน้าเดิม · สลับโหมดได้ที่ ⚙ ตั้งค่า > หน้าตา v3 หรือ ?ui=v3 / ?ui=classic
+// โหมด v3: เพิ่ม hash route (#/create/video …) ↔ หน้าเดิม + Shell v3 (P1) · สลับโหมดได้ที่ ⚙ ตั้งค่า > หน้าตา v3 หรือ ?ui=v3 / ?ui=classic
 import { createStore, systemFromStatus, jobsFromList } from "./store.js";
 import { ROUTES, GROUPS, parse, format, toLegacy, fromLegacy, sameLegacy } from "./router.js";
+import { mountShell } from "./shell.js";
 
 const RMB = window.RMB;
 const html = document.documentElement;
@@ -128,5 +129,12 @@ if (uiBtn) {
   };
 }
 
-RMB.v3 = { store, routes: ROUTES, groups: GROUPS, parse, format, go, active: isV3, isLeader: () => leader, ready: true };
+// ---------------- P1 Shell: แถบบน + เมนูซ้าย 6 หมวด + แถบล่างมือถือ + ป้ายเชื่อมต่อ + Ctrl/⌘ K (เฉพาะโหมด v3) ----------------
+let shell = null;
+if (isV3) {
+  try { shell = mountShell({ store, routes: ROUTES, groups: GROUPS, go, format, RMB }); }
+  catch (e) { console.error("[rmb v3] shell", e); }
+}
+
+RMB.v3 = { store, routes: ROUTES, groups: GROUPS, parse, format, go, shell, active: isV3, isLeader: () => leader, ready: true };
 html.dataset.v3Ready = "1";

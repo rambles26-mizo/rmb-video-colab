@@ -1,6 +1,7 @@
 // ทดสอบตรรกะ v3 P0 (store.js + router.js) ด้วย node ล้วน ไม่ต้องมีเบราว์เซอร์
 //   node tests/ui_v3_unit.mjs      (tests/test_ui_v3.py เรียกให้อัตโนมัติ)
-import { createStore, systemFromStatus, jobsFromList, levelOf } from "../studio/static/v3/store.js";
+import { createStore, systemFromStatus, jobsFromList, levelOf, stepOfPipeline, stepOfManual, projectsFrom, stepRoute } from "../studio/static/v3/store.js";
+import { DICT, KEYWORDS } from "../studio/static/v3/i18n.js";
 import { ROUTES, GROUPS, parse, format, toLegacy, fromLegacy, sameLegacy } from "../studio/static/v3/router.js";
 
 let checks = 0;
@@ -82,6 +83,36 @@ function ok(cond, msg) {
     const r = fromLegacy({ view: v, sub: "up", inMode: "t2v" });
     ok(toLegacy(parse(format(r.path))).view === v, `view เดิม ${v} ↔ route ${r.path}`);
   }
+}
+
+// ---------------- P1: โปรเจกต์ + ขั้น 1–5 + ป้ายข้อความ ----------------
+{
+  const pf = (status, states = {}) => ({ pipeline_id: "p", title: "P", status, progress: { total: 3, states } });
+  ok(stepOfPipeline(pf("queued")).step === 1 && stepOfPipeline(pf("importing")).step === 2, "pipeline: queued = 1, importing = 2");
+  ok(JSON.stringify(stepOfPipeline(pf("awaiting_approval"))) === '{"step":3,"state":"wait"}', "pipeline: awaiting_approval = ขั้น 3 รอคุณตรวจ");
+  ok(stepOfPipeline(pf("upscaling")).step === 4 && stepOfPipeline(pf("concatenating")).step === 5 && stepOfPipeline(pf("done")).state === "done",
+    "pipeline: upscaling 4 · concatenating 5 · done");
+  ok(JSON.stringify(stepOfPipeline(pf("failed", { upscaled: 1 }))) === '{"step":4,"state":"fail"}'
+    && stepOfPipeline(pf("failed", { draft_done: 2 })).step === 3 && stepOfPipeline(pf("failed")).step === 2, "pipeline ล้ม: ขั้นตามช็อตที่ไปถึง");
+  ok(stepOfManual([]).step === 1 && stepOfManual([{ hasPrompt: true }]).step === 2, "Manual: ไม่มีช็อต = 1 · มี Prompt = 2");
+  ok(JSON.stringify(stepOfManual([{ hasPrompt: true, hasDraft: true }, { hasPrompt: true, hasDraft: true }])) === '{"step":3,"state":"wait"}',
+    "Manual: ตัวร่างครบแต่ยังไม่อนุมัติ = ขั้น 3 รอคุณตรวจ");
+  ok(stepOfManual([{ hasPrompt: true, hasDraft: true, hasUp: true }, { hasPrompt: true, hasDraft: true }]).step === 4, "Manual: มีไฟล์อัพสเกล = 4");
+  const list = projectsFrom({
+    pipelines: [{ ...pf("done"), pipeline_id: "old", updated_at: "2026-12-01T00:00:00Z" }, { ...pf("awaiting_approval"), pipeline_id: "rev", updated_at: "2026-11-01T00:00:00Z" }],
+    autoflow: { state: "running", current: { project_id: "20261215_RainyBangkok" } },
+    manual: { name: "mv01", shots: [{ hasPrompt: true }, { hasPrompt: false }] },
+  });
+  ok(list.map((p) => p.id).join() === "pf:rev,af:20261215_RainyBangkok,mn:mv01,pf:old", "รายการโปรเจกต์: รอคุณก่อน → กำลังทำ → เสร็จ");
+  ok(list.find((p) => p.source === "manual").shots.total === 1, "Manual นับเฉพาะช็อตที่มี Prompt");
+  ok(projectsFrom({ manual: { name: "x", shots: [{ hasPrompt: false }] } }).length === 0, "Storyboard ว่าง = ไม่แสดงเป็นโปรเจกต์");
+  ok(stepRoute(list[0], 3).path === "automate/flow" && stepRoute(list[1], 2).path === "automate/queue", "ขั้นของ pipeline / AutoFlow → หน้า Automate");
+  ok(stepRoute(list[2], 1).tab === "script" && stepRoute(list[2], 4).path === "enhance/upscale" && stepRoute(null, 5).tab === "timeline",
+    "ขั้นของ Manual → แท็บ Drama / Upscale");
+  const keys = (o) => Object.keys(o).sort().join();
+  ok(keys(DICT.th) === keys(DICT.en), "i18n: TH / EN มีคีย์ครบเท่ากัน");
+  ok(ROUTES.every((r) => DICT.th["route." + r.path] && DICT.en["route." + r.path] && KEYWORDS[r.path]), "i18n: ทุก route มีชื่อ TH / EN + คำค้น");
+  ok(ROUTES.every((r) => typeof r.icon === "string"), "ทุก route มีไอคอน");
 }
 
 console.log(`ALL OK (${checks} checks)`);

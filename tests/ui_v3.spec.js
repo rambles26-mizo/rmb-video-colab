@@ -38,6 +38,8 @@ function ok(cond, msg) {
       "Store ได้สถานะระบบจาก /ws/live เดิม (ComfyUI online)");
     await page.waitForFunction(() => RMB.v3.store.get("jobs.at") > 0, null, { timeout: 15000 });
     ok(true, "Store ดึง /api/jobs ได้ (แท็บผู้นำ)");
+    ok(await page.evaluate(() => !document.getElementById("v3Top") && !document.getElementById("v3Nav") && !document.getElementById("v3Bottom")),
+      "Classic: ไม่มี Shell v3 (แถบบน / เมนู / แถบล่าง)");
     await page.evaluate(() => document.querySelector('#viewTabs button[data-view="gallery"]').click());
     ok(await page.evaluate(() => location.hash === "" && document.body.dataset.view === "gallery"), "Classic: สลับแท็บแล้ว URL ไม่เปลี่ยน");
     await page.evaluate(() => document.querySelector('#viewTabs button[data-view="studio"]').click());
@@ -56,6 +58,81 @@ function ok(cond, msg) {
       && getComputedStyle(document.querySelector(".card")).borderTopLeftRadius === "22px"), "v3 มืด: --bg #0B0C10 + การ์ดมุม 22px");
     ok(await page.evaluate(() => location.hash.startsWith("#/create/")), "v3: hash ตามหน้าปัจจุบัน (" + await page.evaluate(() => location.hash) + ")");
     await shot("v3p0_v3_studio.png");
+
+
+    // ---------------- P1 Shell ----------------
+    ok(await page.evaluate(() => {
+      const top = document.getElementById("v3Top"), ctx = document.getElementById("v3Ctx");
+      return top && getComputedStyle(top).display === "flex" && top.querySelectorAll(".v3-tdot").length === 5
+        && ctx?.parentElement?.id === "pipe" && ctx.querySelectorAll(".v3-step").length === 5 && !!ctx.querySelector("#v3ProjBtn")
+        && getComputedStyle(document.getElementById("pSteps")).display === "none";
+    }), "แถบบน v3: จุดไฟ 5 ดวง · แถวที่ 2: โปรเจกต์ + ขั้น 1–5 (แทนขั้นงานเรนเดอร์เดิม)");
+    ok(await page.evaluate(() => ["ticker", "memHud"].every((i) => getComputedStyle(document.getElementById(i)).display === "none")
+      && ["cuBadge", "afPill", "settingsBtn", "logDrawerBtn", "themeBtn"].every((i) => document.getElementById(i).offsetWidth > 0)),
+      "ของเดิมที่ซ้ำถูกซ่อน · ปุ่ม CU / AutoFlow / ตั้งค่า / Live Log / ธีม ยังกดได้");
+    ok(await page.evaluate(() => document.querySelectorAll("#v3Nav .v3-ng").length === 6 && document.querySelectorAll("#v3Nav .v3-ni").length === 17
+      && getComputedStyle(document.getElementById("snList")).display === "none"), "เมนูซ้าย v3: 6 หมวด 17 รายการ (แทนรายการเดิม)");
+    ok(await page.evaluate(() => document.querySelector("#v3Nav .v3-ni.on")?.dataset.path === location.hash.slice(2).split("?")[0].split("/").slice(0, 2).join("/")),
+      "เมนูไฮไลต์หน้าปัจจุบัน");
+    await page.click('#v3Nav .v3-ni[data-path="automate/flow"]');
+    await page.waitForTimeout(150);
+    ok(await page.evaluate(() => location.hash.startsWith("#/automate/flow") && document.body.dataset.sub === "pf"
+      && document.querySelector("#v3Nav .v3-ni.on")?.dataset.path === "automate/flow"), "คลิกเมนู Automate Flow → เปิดหน้าเดิม + ไฮไลต์");
+    ok(await page.evaluate(() => {
+      const t = document.querySelector('#v3Dots .v3-tdot[data-k="gpu"]');
+      return t.querySelector(".v3-dot").dataset.s === RMB.v3.store.get("system.gpu") && ["good", "off"].includes(t.querySelector(".v3-dot").dataset.s)
+        && /GPU/.test(t.title);
+    }), "จุดไฟ GPU ตรงกับ Store (เครื่องทดสอบไม่มี GPU = off) + ทูลทิป");
+    // Command palette
+    await page.keyboard.press("Control+k");
+    ok(await page.evaluate(() => !document.getElementById("v3Pal").hidden && document.activeElement.id === "v3PalQ"), "Ctrl+K เปิด Command Palette");
+    await page.keyboard.type("gallery");
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(150);
+    ok(await page.evaluate(() => document.getElementById("v3Pal").hidden && location.hash.startsWith("#/production/gallery")), "พิมพ์ gallery + Enter → คลังผลงาน");
+    await page.keyboard.press("Control+k");
+    await page.keyboard.type("อัพสเกล");
+    ok(await page.evaluate(() => document.querySelector("#v3PalList li.sel span")?.textContent === "Upscale"), "ค้นหาภาษาไทยได้ (อัพสเกล → Upscale)");
+    await page.keyboard.press("Escape");
+    ok(await page.evaluate(() => document.getElementById("v3Pal").hidden), "Esc ปิด Palette");
+    // ภาษา
+    await page.click("#v3Lang");
+    ok(await page.evaluate(() => document.querySelector('#v3Nav .v3-ng[data-cat="create"] .v3-ngl').textContent === "Create"
+      && document.querySelector('.v3-step[data-n="3"] span').textContent === "Draft"), "TH/EN: สลับเป็น EN");
+    await page.click("#v3Lang");
+    ok(await page.evaluate(() => document.querySelector('.v3-step[data-n="3"] span').textContent === "ตัวร่าง" && localStorage.rmbLang === "th"), "สลับกลับ TH (จำค่า)");
+    // ป้ายเชื่อมต่อ
+    await page.evaluate(() => RMB.tickHandlers.forEach((f) => f(null)));
+    ok(await page.evaluate(() => { const b = document.getElementById("v3Banner"); return !b.hidden && b.dataset.kind === "crit"; }), "Colab หลุด → ป้ายแดง");
+    await page.evaluate(() => RMB.tickHandlers.forEach((f) => f(RMB.status)));
+    ok(await page.evaluate(() => { const b = document.getElementById("v3Banner"); return !b.hidden && b.dataset.kind === "good"; }), "ต่อได้อีกครั้ง → ป้ายเขียว");
+    await page.waitForTimeout(3300);
+    ok(await page.evaluate(() => document.getElementById("v3Banner").hidden), "ป้ายเขียวหายเองใน 3 วิ");
+    // โปรเจกต์ + ขั้น
+    const made = await page.evaluate(async () => {
+      const r = await fetch("api/pipeline", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+        schema_version: "1.0", pipeline_id: "v3_shell", title: "V3 Shell MV", mode: "local_auto", options: { auto_approve: false },
+        assets: { images: [{ tag: "@hero", source: "refmods/from_image/hero.png" }] },
+        shots: [{ shot_id: "S01", prompt: "@hero walks in neon rain", refs: ["@hero"] }] }) });
+      return r.status;
+    });
+    ok(made === 200 || made === 201, "สร้าง pipeline ทดสอบ (HTTP " + made + ")");
+    await page.click("#v3ProjBtn");
+    await page.waitForSelector('#v3ProjPop .v3-opt[data-ref="v3_shell"]');
+    await page.click('#v3ProjPop .v3-opt[data-ref="v3_shell"]');
+    ok(await page.evaluate(() => document.getElementById("v3ProjName").textContent === "V3 Shell MV" && location.hash.includes("p=v3_shell")
+      && RMB.v3.store.get("session.projectId") === "v3_shell"), "เลือกโปรเจกต์ → ชื่อบนแถบ + ?p= ใน URL");
+    await shot("v3p1_top_project.png");
+    ok(await page.evaluate(() => [...document.querySelectorAll(".v3-step")].map((b) => b.dataset.st).join() === "todo,todo,todo,todo,todo"),
+      "pipeline queued → ขั้นทั้งหมดยังไม่เริ่ม");
+    await page.click('.v3-step[data-n="3"]');
+    await page.waitForTimeout(150);
+    ok(await page.evaluate(() => location.hash.startsWith("#/automate/flow") && location.hash.includes("p=v3_shell")), "คลิกขั้น 3 ของ pipeline → Automate Flow (คงโปรเจกต์)");
+    await shot("v3p1_top_project.png");
+    await page.keyboard.press("Control+k");
+    await page.keyboard.type("V3 Shell");
+    ok(await page.evaluate(() => document.querySelector("#v3PalList li.sel span")?.textContent === "V3 Shell MV"), "Palette ค้นหาโปรเจกต์ได้");
+    await page.keyboard.press("Escape");
 
     // route → หน้าเดิม
     const goto = async (h) => { await page.evaluate((x) => { location.hash = x; }, h); await page.waitForTimeout(150); };
@@ -115,6 +192,15 @@ function ok(cond, msg) {
     await page.goto(BASE + "/?ui=v3#/create/video", { waitUntil: "domcontentloaded" });
     await ready();
     ok(await page.evaluate(() => document.documentElement.scrollWidth <= 390 + 1), "390 px: ไม่มีแถบเลื่อนแนวนอน");
+    ok(await page.evaluate(() => getComputedStyle(document.getElementById("v3Bottom")).display === "grid" && document.querySelectorAll("#v3Bottom .v3-bi").length === 6),
+      "390 px: แถบล่าง 6 หมวด");
+    await page.click('#v3Bottom .v3-bi[data-cat="create"]');
+    ok(await page.evaluate(() => !document.getElementById("v3Sheet").hidden && document.querySelectorAll("#v3Sheet .v3-ni").length === 4), "แตะ Create → แผ่นรายการ 4 หน้า");
+    await shot("v3p1_mobile_sheet.png");
+    await page.click('#v3Sheet .v3-ni[data-path="create/image"]');
+    await page.waitForTimeout(150);
+    ok(await page.evaluate(() => document.getElementById("v3Sheet").hidden && RMB.curInMode() === "p2i"
+      && document.querySelector('#v3Bottom .v3-bi[data-cat="create"]').classList.contains("on")), "เลือก Image Studio → p2i + หมวด Create ไฮไลต์");
     await shot("v3p0_v3_mobile.png");
 
     ok(errors.length === 0, "ไม่มี error ในหน้าเว็บ" + (errors.length ? ": " + errors.join(" | ") : ""));

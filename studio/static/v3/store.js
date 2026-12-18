@@ -8,7 +8,7 @@ const SLICES = () => ({
   system: { ok: null, gpu: null, vram: null, ram: null, disk: null, comfy: null, render: null, at: 0 },
   cu: { rate: null, usedToday: null, balance: null, at: 0 },
   jobs: { byId: {}, order: [], running: null, at: 0 },
-  projects: { byId: {}, order: [], at: 0 },
+  projects: { list: [], at: 0 },
   assets: { items: [], at: 0 },
   studios: { items: [], groups: [], at: 0 },
   logs: { lines: [], max: 500 },
@@ -126,6 +126,10 @@ export function systemFromStatus(st) {
     disk: freeGb == null ? "off" : freeGb < 5 ? "crit" : freeGb < 15 ? "warn" : "good", freeGb,
     comfy: online === false ? "crit" : online ? "good" : "off",
     queued: st.busy?.queued ?? 0,
+    af: ({ ok: "good", warn: "warn", bad: "crit", unset: "off" })[st.autoflow?.state] || "off",
+    afText: st.autoflow?.text || "",
+    gpuName: g.name || null, vramUsed: g.vram_used_gb ?? null, vramTotal: g.vram_total_gb ?? null,
+    ramPct: sys.ram_percent ?? null,
     render: st.render || null,
     at: Date.now(),
   };
@@ -145,4 +149,71 @@ export function jobsFromList(data) {
     if (!running && (j.status === "running" || j.status === "rendering")) running = id;
   }
   return { byId, order, running, at: Date.now() };
+}
+
+// ---------------- โปรเจกต์ + ขั้นที่ 1–5 (P1: จาก /api/pipeline, /api/autoflow และ Storyboard ในหน้า · P3 ย้ายไป /api/overview) ----------------
+// step: 1 วางแผน · 2 ภาพ/เสียงอ้างอิง · 3 ตัวร่าง · 4 อัพสเกล · 5 ไฟล์จบ
+// state: active (กำลังทำ) · wait (รอคุณตรวจ) · fail · done · idle
+
+// Automate Flow (job_manifest.json): status + จำนวนช็อตตามสถานะ (pipeline_manifest.progress)
+export function stepOfPipeline(p) {
+  const s = p?.progress?.states || {};
+  const n = (k) => s[k] || 0;
+  const byShots = n("upscaled") + n("upscaling") > 0 ? 4 : n("draft_done") + n("approved") + n("draft_running") > 0 ? 3 : 2;
+  switch (p?.status) {
+    case "queued": return { step: 1, state: "idle" };
+    case "importing": return { step: 2, state: "active" };
+    case "drafting": return { step: 3, state: "active" };
+    case "awaiting_approval": return { step: 3, state: "wait" };
+    case "upscaling": return { step: 4, state: "active" };
+    case "concatenating": return { step: 5, state: "active" };
+    case "done": return { step: 5, state: "done" };
+    case "failed": case "cancelled": case "invalid": return { step: byShots, state: "fail" };
+    default: return { step: 1, state: "idle" };
+  }
+}
+
+// Storyboard ในหน้า (Manual): shots = [{hasPrompt, hasDraft, hasUp, approved}]
+export function stepOfManual(shots) {
+  const live = (shots || []).filter((x) => x.hasPrompt);
+  if (!live.length) return { step: 1, state: "active" };
+  if (live.some((x) => x.hasUp)) return { step: 4, state: live.every((x) => x.hasUp) ? "done" : "active" };
+  if (live.some((x) => x.hasDraft)) return { step: 3, state: live.every((x) => x.hasDraft) && !live.every((x) => x.approved) ? "wait" : "active" };
+  return { step: 2, state: "active" };
+}
+
+// รวมทุกแหล่งเป็นรายการเดียว เรียงที่กำลังทำ/รอคุณก่อน แล้วตามเวลาล่าสุด
+export function projectsFrom({ pipelines = [], autoflow = null, manual = null } = {}) {
+  const out = [];
+  for (const p of pipelines) {
+    if (!p?.pipeline_id) continue;
+    const tot = p.progress?.total || 0;
+    const st = p.progress?.states || {};
+    out.push({ id: `pf:${p.pipeline_id}`, ref: p.pipeline_id, source: "pipeline", title: p.title || p.pipeline_id, status: p.status,
+      ...stepOfPipeline(p), shots: { total: tot, done: (st.upscaled || 0) + (st.approved || 0), failed: st.failed || 0 },
+      running: !!p.running, updated: Date.parse(p.updated_at || "") || 0 });
+  }
+  const cur = autoflow?.current?.project_id;
+  if (cur) {
+    out.push({ id: `af:${cur}`, ref: cur, source: "autoflow", title: cur, status: autoflow.state, step: 3,
+      state: "active", shots: null, running: true, updated: Date.now() });
+  }
+  if (manual && manual.shots?.some((x) => x.hasPrompt)) {
+    const live = manual.shots.filter((x) => x.hasPrompt);
+    out.push({ id: `mn:${manual.name || "story"}`, ref: manual.name || "story", source: "manual", title: manual.name || "story",
+      status: "manual", ...stepOfManual(manual.shots),
+      shots: { total: live.length, done: live.filter((x) => x.approved).length, failed: 0 }, running: false, updated: 0 });
+  }
+  const rank = (p) => (p.state === "wait" ? 0 : p.state === "active" || p.running ? 1 : p.state === "fail" ? 2 : 3);
+  out.sort((a, b) => rank(a) - rank(b) || b.updated - a.updated);
+  return out;
+}
+
+// ปุ่มขั้นในแถบบน → หน้าที่ควรเปิด
+export function stepRoute(project, step) {
+  if (!project) return { path: ["production/drama", "production/drama", "production/drama", "enhance/upscale", "production/drama"].at(step - 1),
+    tab: ["script", "chars", "shots", null, "timeline"].at(step - 1) };
+  if (project.source === "pipeline") return { path: "automate/flow" };
+  if (project.source === "autoflow") return { path: "automate/queue" };
+  return stepRoute(null, step);
 }

@@ -2,26 +2,27 @@
 // P0 ยังไม่มีหน้าใหม่: ทุก route ชี้ไปหน้าเดิม เพื่อให้ลิงก์/ปุ่มของ v3 ใช้ได้ทันที และ Alt+Q/W/E/R/D/H เดิมยังทำงาน
 // ฟังก์ชันในไฟล์นี้ไม่แตะ DOM (ทดสอบได้ด้วย node) · ผูกกับหน้าเว็บใน boot.js
 
-// group = หมวดของเมนูซ้าย v3 (สีจาก --c-<group>) · legacy = หน้าที่เปิดจริงใน P0
+// group = หมวดของเมนูซ้าย v3 (สีจาก --c-<group>) · legacy = หน้าที่เปิดจริง · icon = ชื่อไอคอนใน icons.js
+// studio = id ใน config/studios.yaml (ใช้สถานะ soon / ลิงก์ภายนอก / ไฟ Colab แยก จากไฟล์ YAML เดิม)
 export const ROUTES = [
-  { path: "home", group: "home", label: "Command Center", legacy: { view: "home" } },
-  { path: "create/video", group: "create", label: "Video Studio", legacy: { view: "studio", inModes: ["i2v", "t2v", "fl2v", "v2x", "i2s"] } },
-  { path: "create/image", group: "create", label: "Image Studio", legacy: { view: "studio", inModes: ["p2i"] } },
-  { path: "create/edit", group: "create", label: "Image Edit", soon: true, legacy: { view: "home" } },
-  { path: "create/assets", group: "create", label: "Clone & Assets", legacy: { view: "story", storyTab: "chars" } },
-  { path: "enhance/upscale", group: "enhance", label: "Upscale", legacy: { view: "tools", sub: "up" } },
-  { path: "enhance/compare", group: "enhance", label: "Before / After", legacy: { view: "tools", sub: "up" } },
-  { path: "production/drama", group: "production", label: "Drama / Storyboard", param: "tab",
+  { path: "home", icon: "house", studio: "home", group: "home", label: "Command Center", legacy: { view: "home" } },
+  { path: "create/video", icon: "video", studio: "video", group: "create", label: "Video Studio", legacy: { view: "studio", inModes: ["i2v", "t2v", "fl2v", "v2x", "i2s"] } },
+  { path: "create/image", icon: "photo", studio: "image", group: "create", label: "Image Studio", legacy: { view: "studio", inModes: ["p2i"] } },
+  { path: "create/edit", icon: "pencil", studio: "image_edit", group: "create", label: "Image Edit", soon: true, legacy: { view: "home" } },
+  { path: "create/assets", icon: "person", group: "create", label: "Clone & Assets", legacy: { view: "story", storyTab: "chars" } },
+  { path: "enhance/upscale", icon: "diamond", studio: "enhance", group: "enhance", label: "Upscale", legacy: { view: "tools", sub: "up" } },
+  { path: "enhance/compare", icon: "arrows", group: "enhance", label: "Before / After", legacy: { view: "tools", sub: "up" } },
+  { path: "production/drama", icon: "film", studio: "drama", group: "production", label: "Drama / Storyboard", param: "tab",
     tabs: ["script", "chars", "scenes", "shots", "timeline", "all"], legacy: { view: "story" } },
-  { path: "production/music", group: "production", label: "Music Studio", legacy: { view: "home", studio: "music" } },
-  { path: "production/3d", group: "production", label: "3D Scene", legacy: { view: "tools", sub: "c3" } },
-  { path: "production/gallery", group: "production", label: "Gallery", legacy: { view: "gallery" } },
-  { path: "automate/flow", group: "automate", label: "Automate Flow", legacy: { view: "tools", sub: "pf" } },
-  { path: "automate/queue", group: "automate", label: "AutoFlow Queue", legacy: { view: "dashboard" } },
-  { path: "system/telemetry", group: "system", label: "Telemetry & CU", legacy: { view: "dashboard" } },
-  { path: "system/models", group: "system", label: "Models", legacy: { view: "dashboard" } },
-  { path: "system/logs", group: "system", label: "Live Log", legacy: { view: "dashboard" } },
-  { path: "system/settings", group: "system", label: "Settings", legacy: { action: "settings" } },
+  { path: "production/music", icon: "music", studio: "music", group: "production", label: "Music Studio", legacy: { view: "home", studio: "music" } },
+  { path: "production/3d", icon: "cube", studio: "cpp3d", group: "production", label: "3D Scene", legacy: { view: "tools", sub: "c3" } },
+  { path: "production/gallery", icon: "folder", studio: "gallery", group: "production", label: "Gallery", legacy: { view: "gallery" } },
+  { path: "automate/flow", icon: "play", group: "automate", label: "Automate Flow", legacy: { view: "tools", sub: "pf" } },
+  { path: "automate/queue", icon: "cycle", group: "automate", label: "AutoFlow Queue", legacy: { view: "dashboard" } },
+  { path: "system/telemetry", icon: "chart", group: "system", label: "Telemetry & CU", legacy: { view: "dashboard" } },
+  { path: "system/models", icon: "grid", studio: "flow", group: "system", label: "Models", legacy: { view: "dashboard" } },
+  { path: "system/logs", icon: "doc", group: "system", label: "Live Log", legacy: { view: "dashboard" } },
+  { path: "system/settings", icon: "gear", group: "system", label: "Settings", legacy: { action: "settings" } },
 ];
 
 export const GROUPS = ["home", "create", "enhance", "production", "automate", "system"];

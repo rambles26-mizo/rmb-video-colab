@@ -150,6 +150,25 @@ def main():
         ok(g["kind"] == "view" and g["url"] is None and g["live"] is None, "beacon ใช้กับรายการ external เท่านั้น (หน้าเดิมไม่ถูกเปลี่ยนเป็นลิงก์)")
     finally:
         shutil.rmtree(af, ignore_errors=True)
+
+    # ---------------------------------------------------------------- v3: categories / cat / color (Classic ไม่ใช้)
+    d = studios.load(ROOT, None, {})
+    ok([c["id"] for c in d["categories"]] == list(studios.CATS) and all(c["color"] for c in d["categories"]),
+       "v3: ไฟล์จริงมี 6 หมวดพร้อมสี")
+    ok(all(x["cat"] in studios.CATS for x in d["items"]), "v3: ทุกรายการในไฟล์จริงมีหมวด")
+    raw = {"groups": [{"id": "main"}], "categories": [{"id": "create", "color": "#123456", "label_en": "Create"}, {"id": "create"},
+                                                      {"id": "nope"}, {"id": "system", "color": "red"}],
+           "items": [{"id": "a", "view": "home", "cat": "create", "color": "#ABCDEF"}, {"id": "b", "view": "home", "cat": "zzz", "color": "blue"}]}
+    v = studios.validate(raw, {})
+    cats = {c["id"]: c for c in v["categories"]}
+    ok(list(cats) == ["create", "system"] and cats["create"]["color"] == "#123456" and cats["system"]["color"] is None,
+       "v3: หมวดซ้ำ / id ผิด ถูกข้าม · สีผิดรูปแบบ → ใช้สีเริ่มต้น")
+    it = {x["id"]: x for x in v["items"]}
+    ok(it["a"]["cat"] == "create" and it["a"]["color"] == "#ABCDEF" and it["b"]["cat"] is None and it["b"]["color"] is None,
+       "v3: cat / color ของรายการ ผิด = ไม่ใช้ (รายการยังอยู่)")
+    ok(sum(e.startswith("item b:") for e in v["errors"]) == 2, "v3: แจ้ง error ของ cat / color ที่ผิด")
+    m = studios.merge({"categories": [{"id": "create", "color": "#111111"}]}, {"categories": [{"id": "create", "color": "#222222"}]})
+    ok(m["categories"] == [{"id": "create", "color": "#222222"}], "v3: studios.local.yaml ทับสีหมวดได้")
     print(f"ALL OK ({CHECKS} checks)")
 
 
