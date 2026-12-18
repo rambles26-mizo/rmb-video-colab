@@ -70,8 +70,8 @@ function ok(cond, msg) {
     ok(await page.evaluate(() => ["ticker", "memHud"].every((i) => getComputedStyle(document.getElementById(i)).display === "none")
       && ["cuBadge", "afPill", "settingsBtn", "logDrawerBtn", "themeBtn"].every((i) => document.getElementById(i).offsetWidth > 0)),
       "ของเดิมที่ซ้ำถูกซ่อน · ปุ่ม CU / AutoFlow / ตั้งค่า / Live Log / ธีม ยังกดได้");
-    ok(await page.evaluate(() => document.querySelectorAll("#v3Nav .v3-ng").length === 6 && document.querySelectorAll("#v3Nav .v3-ni").length === 17
-      && getComputedStyle(document.getElementById("snList")).display === "none"), "เมนูซ้าย v3: 6 หมวด 17 รายการ (แทนรายการเดิม)");
+    ok(await page.evaluate(() => document.querySelectorAll("#v3Nav .v3-ng").length === 6 && document.querySelectorAll("#v3Nav .v3-ni").length === 18
+      && getComputedStyle(document.getElementById("snList")).display === "none"), "เมนูซ้าย v3: 6 หมวด 18 รายการ (แทนรายการเดิม)");
     ok(await page.evaluate(() => document.querySelector("#v3Nav .v3-ni.on")?.dataset.path === location.hash.slice(2).split("?")[0].split("/").slice(0, 2).join("/")),
       "เมนูไฮไลต์หน้าปัจจุบัน");
     await page.click('#v3Nav .v3-ni[data-path="automate/flow"]');
@@ -451,6 +451,64 @@ function ok(cond, msg) {
     await goto("#/production/drama/chars");
     ok(await page.evaluate(() => !document.documentElement.classList.contains("v3-assets-on") && getComputedStyle(document.getElementById("v3Assets")).display === "none"
       && getComputedStyle(document.getElementById("stChars")).display !== "none"), "Drama → ตัวละคร ยังเป็นหน้าเดิม (คลัง Asset เฉพาะ #/create/assets)");
+
+    // ---------------- P6.5 Clone Mode (Auto-Slice V2V) ----------------
+    await goto("#/create/clone");
+    await page.waitForFunction(() => document.querySelectorAll("#v3ClSrc option").length > 1);
+    const cl0 = await page.evaluate(() => ({
+      on: document.documentElement.classList.contains("v3-clone-on") && getComputedStyle(document.getElementById("v3Clone")).display === "flex",
+      assets: getComputedStyle(document.getElementById("v3Assets")).display, nav: !!document.querySelector('#v3Nav [data-path="create/clone"], #v3Nav [href="#/create/clone"]'),
+      face: [...document.querySelectorAll("#v3ClFace option")].map((o) => o.textContent) }));
+    ok(cl0.on && cl0.assets === "none", "#/create/clone → หน้า Clone Mode (ซ่อนคลัง Asset / หน้าเดิม)");
+    ok(cl0.face.includes("@hero"), "Clone: ภาพหน้าเลือกจาก @tag เดียวกับคลัง Asset");
+    await page.selectOption("#v3ClSrc", "dance.mp4");
+    await page.selectOption("#v3ClFace", "from_image/hero.png");
+    await page.click("#v3ClSlice");
+    await page.waitForFunction(() => document.querySelectorAll("#v3ClGrid .v3-cl-card").length === 2, null, { timeout: 20000 });
+    const cl1 = await page.evaluate(() => ({
+      open: document.getElementById("v3ClGlobal").open, labels: [...document.querySelectorAll(".v3-cl-card small.mono")].map((x) => x.textContent),
+      chain: [...document.querySelectorAll(".v3-cl-card")].map((c) => c.querySelector(".v3-cl-chain")?.classList.contains("on") ?? null),
+      newHidden: document.getElementById("v3ClNew").hidden, join: document.getElementById("v3ClJoin").disabled }));
+    ok(cl1.labels[0].startsWith("0:00–0:06 · 6.0s") && cl1.labels[1].startsWith("0:06–0:07 · 1.0s") && cl1.newHidden,
+      "✂️ ตัด 7 วิ → 2 การ์ด (6 วิ + ชิ้นท้าย 1 วิ) ทันที: " + cl1.labels.join(" | "));
+    ok(cl1.open === false, "Global Style & Override พับไว้ตั้งต้น (โคลนหน้าอย่างเดียวยังสะอาด)");
+    ok(cl1.chain[0] === null && cl1.chain[1] === true && cl1.join, "⛓ Chain Last Frame เปิดตั้งต้นที่ชิ้น 2 · Export ยังกดไม่ได้");
+    await page.click("#v3ClGlobal summary");
+    await page.fill("#v3ClGPrompt", "rice field, warm film tone");
+    await page.selectOption("#v3ClGProp", "from_image/hero.png");
+    await page.click("#v3ClGSave");
+    await page.waitForFunction(() => RMB.v3.clone && document.getElementById("v3ClGSum").textContent.includes("2"));
+    ok(await page.evaluate(() => document.querySelector('.v3-cl-card[data-i="0"] .v3-cl-info').title.includes("<Picture 2> is the key prop")
+      && document.querySelector('.v3-cl-card[data-i="1"] .v3-cl-info').title.endsWith("warm film tone")),
+      "Global Prompt + Prop <Picture 2> ไหลเข้าพรอมต์ทุกชิ้น");
+    await page.fill('.v3-cl-card[data-i="1"] textarea', "close-up spin");
+    await page.click('.v3-cl-card[data-i="1"] .v3-cl-chain');
+    await page.waitForFunction(() => !document.querySelector('.v3-cl-card[data-i="1"] .v3-cl-chain').classList.contains("on"));
+    ok(await page.evaluate(() => document.querySelector('.v3-cl-card[data-i="1"] .v3-cl-info').title.includes("close-up spin")),
+      "การ์ดชิ้น 2: แก้พรอมต์เฉพาะชิ้น + ปิด Chain (ตัดคัต)");
+    await page.click("#v3ClRender");
+    await page.waitForFunction(() => [...document.querySelectorAll(".v3-cl-card")].every((c) => c.dataset.state === "review"), null, { timeout: 30000 });
+    ok(await page.evaluate(() => [...document.querySelectorAll(".v3-cl-card small.mono")].every((x) => x.textContent.includes("480p · A"))),
+      "เรนเดอร์ชิ้นที่ยังไม่มี → ทุกการ์ด 480p · A รอตรวจ");
+    await page.click('.v3-cl-card[data-i="0"] [data-act="reroll"]');
+    await page.waitForFunction(() => document.querySelectorAll('.v3-cl-card[data-i="0"] .v3-cl-tk').length === 2, null, { timeout: 30000 });
+    ok(await page.evaluate(() => document.querySelectorAll('.v3-cl-card[data-i="1"] .v3-cl-tk').length === 1
+      && document.querySelector('.v3-cl-card[data-i="0"] .v3-cl-tk.on').textContent === "B"), "↻ Re-roll ชิ้น 1 → Take B · ชิ้น 2 ไม่เปลี่ยน");
+    await page.check('.v3-cl-card[data-i="1"] [data-act="pick"]');
+    ok(await page.evaluate(() => !document.getElementById("v3ClUpGo").disabled && document.getElementById("v3ClUpGo").textContent.includes("(1)")),
+      "☐ เลือกชิ้นไป Upscale → ปุ่ม Upscale ที่เลือก (1)");
+    await page.click("#v3ClJoin");
+    await page.waitForSelector("#v3ClOut a", { timeout: 20000 });
+    ok(await page.evaluate(() => document.querySelector("#v3ClOut a").getAttribute("href").startsWith("api/outputs/clone/")), "🎬 Export Joined MP4 → ลิงก์ outputs/clone/");
+    await page.click("#v3ClZip");
+    await page.waitForFunction(() => document.querySelector("#v3ClOut a")?.textContent.includes(".zip"), null, { timeout: 20000 });
+    ok(true, "📦 Download Chunks → ZIP");
+    await shot("v3p65_clone_1440.png");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(200);
+    ok(await page.evaluate(() => document.documentElement.scrollWidth <= 391), "390 px: Clone Mode ไม่ล้นจอ");
+    await shot("v3p65_clone_390.png");
+    await page.setViewportSize({ width: 1440, height: 900 });
     await page.evaluate(() => { S.shots = [{ prompt: "", seconds: 5, chain: false }]; RMB.renderShots(); RMB.save(); });
     await goto("#/system/telemetry");
 
@@ -484,7 +542,7 @@ function ok(cond, msg) {
     ok(await page.evaluate(() => getComputedStyle(document.getElementById("v3Bottom")).display === "grid" && document.querySelectorAll("#v3Bottom .v3-bi").length === 6),
       "390 px: แถบล่าง 6 หมวด");
     await page.click('#v3Bottom .v3-bi[data-cat="create"]');
-    ok(await page.evaluate(() => !document.getElementById("v3Sheet").hidden && document.querySelectorAll("#v3Sheet .v3-ni").length === 4), "แตะ Create → แผ่นรายการ 4 หน้า");
+    ok(await page.evaluate(() => !document.getElementById("v3Sheet").hidden && document.querySelectorAll("#v3Sheet .v3-ni").length === 5), "แตะ Create → แผ่นรายการ 5 หน้า (+ Clone Mode)");
     await shot("v3p1_mobile_sheet.png");
     await page.click('#v3Sheet .v3-ni[data-path="create/image"]');
     await page.waitForTimeout(150);

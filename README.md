@@ -39,6 +39,13 @@
 | 6 | คู่มือหน้าเว็บ |
 | 7 | ปิดทุกอย่างและซิงก์ Drive |
 
+## v2.25: Clone Mode ตัดวิดีโอเป็นชิ้น 6 วิ (โหมด v3)
+- เมนู Create → ✂️ Clone Mode: เลือกวิดีโอต้นแบบใน refmods/ + ภาพหน้า (@tag = `<Picture 1>`) แล้วกด ✂️ ตัดชิ้น 6 วิ · 33 วิ ได้ 6 ชิ้น (6+6+6+6+6+3)
+- Global Style & Override (พับไว้): พรอมต์รวมที่ต่อท้ายทุกชิ้น + ภาพ Prop `<Picture 2>` + ภาพฉาก `<Picture 3>`
+- การ์ดชิ้น: แก้พรอมต์ / ภาพเฉพาะชิ้น · ⛓ Chain Last Frame (เปิดตั้งต้น ปิดได้ทีละชิ้น) · Take A/B · ↻ Re-roll เฉพาะชิ้น
+- ชิ้นละ 1 งาน ตัวร่าง 864×480 ล้าง VRAM หลังจบทุกชิ้น · ติ๊กชิ้นที่ต้องการแล้ว ✨ Upscale ที่เลือก
+- 🎬 Export Joined MP4 (เสียงต้นฉบับ) → `outputs/clone/` · 📦 Download Chunks = ZIP ทุกชิ้นไปตัดต่อเอง
+
 ## v2.24: Finalize ไป 06_Final (โหมด v3)
 - Drama → ⏱ Timeline → 🏁 Finalize: คัดลอกไฟล์รวมล่าสุดและ Take ที่อนุมัติไป `Projects/<โปรเจกต์>/06_Final/` บน Drive
 - ชื่อไฟล์ปลายทาง `{วันที่}_{โปรเจกต์}_{source}_{res}_{take}_{id}.mp4` เช่น `20261218_RainyBangkok_i2v_1080p_A_3f9c2a.mp4` · ไฟล์เดิมใน outputs/ อยู่ที่เดิม
