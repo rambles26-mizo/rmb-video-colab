@@ -691,6 +691,7 @@ function showResult(f) {
   setText("#lastFrameNote", isImg ? "" : `จาก ${f.filename}`);
   $$("#histStrip .hcard").forEach((c) => c.classList.toggle("on", c.dataset.url === url));
 }
+RMB.showResult = showResult;   // v3 แถบผลงาน: เปิดไฟล์ในจอพรีวิวเดิม
 let previewSeq = 0;
 function updatePreview(st) {
   const r = st.render || {}, pv = st.preview || {};

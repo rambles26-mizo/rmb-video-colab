@@ -13,6 +13,7 @@
 <link rel="stylesheet" href="static/theme-neon.css">  <!-- v2.11 Design Tokens: ไอคอนเส้นบาง + Dark Neon (ลบบรรทัดนี้ = กลับเป็นธีม v2.10) -->
 <link rel="stylesheet" href="static/v3/tokens.css">  <!-- v3 P0 Design Tokens (Classic ไม่เปลี่ยนหน้าตา · ลบบรรทัดนี้ = ถอด v3) -->
 <link rel="stylesheet" href="static/v3/shell.css">  <!-- v3 P1 Shell (ทุกกฎผูกกับ html.ui-v3 · Classic ไม่เปลี่ยน) -->
+<link rel="stylesheet" href="static/v3/workspace.css">  <!-- v3 P2 Workspace bar + แถบผลงานแยกหมวด (ผูกกับ html.ui-v3) -->
 </head>
 <body>
 <div class="bg-glow"></div>
@@ -713,7 +714,7 @@
             <span class="pf-chip">schema 1.0</span>
             <code class="pf-path" id="pfRoot" title="_System/pipelines/&lt;pipeline_id&gt;/job_manifest.json">_System/pipelines/&lt;pipeline_id&gt;/</code>
             <button type="button" class="pf-icobtn" id="pfCopyRoot" title="คัดลอกพาธที่เก็บ" aria-label="คัดลอกพาธที่เก็บ"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="8.5" y="8.5" width="12" height="12" rx="2.2"/><path d="M15.5 8.5V5.7a1.7 1.7 0 0 0-1.7-1.7H5.7A1.7 1.7 0 0 0 4 5.7v8.1a1.7 1.7 0 0 0 1.7 1.7h2.8"/></svg></button>
-            <span class="pf-icobtn pf-info" tabindex="0" aria-label="รายละเอียดไฟล์ manifest" data-tip="ไฟล์ job_manifest.json ตาม schema 1.0&#10;บันทึกลง _System/pipelines/&lt;pipeline_id&gt;/&#10;กด ▶ Run Full Pipeline เพื่อบันทึกลง Drive"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8.8"/><path d="M12 11v5.2M12 7.8h.01"/></svg></span>
+            <span class="pf-icobtn pf-info" tabindex="0" aria-label="รายละเอียดไฟล์ manifest" data-tip="ไฟล์ job_manifest.json ตาม schema 1.0&#10;บันทึกลง _System/pipelines/&lt;pipeline_id&gt;/&#10;กด ▶ Render Drafts เพื่อบันทึกลง Drive"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8.8"/><path d="M12 11v5.2M12 7.8h.01"/></svg></span>
           </div>
         </div>
       </div>
@@ -725,7 +726,7 @@
             <div class="seg mini" id="pfMode" role="radiogroup" aria-label="โหมด pipeline">
               <button data-m="local_auto" role="radio" title="จบใน rmb-video-colab ไม่ยิง webhook">🖥 local_auto</button>
               <button data-m="cross_colab" role="radio" title="ตรวจไฟล์จาก Colab อื่นใน refmods/ + แจ้ง n8n / LINE OA">🔗 cross_colab</button></div></div>
-          <label class="check pf-auto"><input type="checkbox" id="pfAuto"> ✅ auto_approve <small class="muted">รันยาวถึง Final MP4 (ปิด = หยุดรออนุมัติหลังตัวร่างครบ)</small></label>
+          <div class="pf-gate tiny muted" id="pfGate">▶ Render Drafts = วาดตัวร่าง 864x480 แล้วหยุดรอตรวจ (ค่าเริ่มต้น) · ⏩ Run End-to-End = อนุมัติเอง → อัพสเกล → รวม MP4 · ⬆ อัพสเกลเฉพาะช็อตที่ผ่านได้ทีละช็อต</div>
         </div>
         <div class="pf-bar" id="pfBar" title="ความคืบหน้ารายช็อต"></div>
         <div class="pf-legend tiny muted"><i data-st="pending"></i>รอ <i data-st="draft_running"></i>วาดร่าง <i data-st="draft_done"></i>รออนุมัติ <i data-st="approved"></i>อนุมัติ <i data-st="upscaling"></i>อัพสเกล <i data-st="upscaled"></i>เสร็จ <i data-st="failed"></i>ล้ม</div>
@@ -735,8 +736,10 @@
           <a class="btnlike sm" id="pfFinal" target="_blank" rel="noopener" hidden>🎬 เปิด Final MP4</a>
           <span class="sp"></span>
           <button class="sm" id="pfCancel" hidden>⏹ หยุด</button>
+          <button class="sm" id="pfUpSel" hidden title="อัพสเกลเฉพาะช็อตที่อนุมัติแล้ว ช็อตอื่นยังรอตรวจ">⬆ อัพสเกลที่อนุมัติ</button>
           <button class="sm" id="pfApproveAll" hidden>✅ อนุมัติทั้งหมด</button>
-          <button class="primary-sm" id="pfRun" disabled>▶ Run Full Pipeline</button>
+          <button class="sm" id="pfRunAll" disabled title="อนุมัติตัวร่างเองแล้วอัพสเกล + รวม MP4 ในคลิกเดียว">⏩ Run End-to-End</button>
+          <button class="primary-sm" id="pfRun" disabled title="วาดตัวร่างทุกช็อตแล้วหยุดรอตรวจ (ทำต่อจาก checkpoint)">▶ Render Drafts</button>
         </div>
       </div>
     </div>

@@ -6,6 +6,7 @@
 import { createStore, systemFromStatus, jobsFromList } from "./store.js";
 import { ROUTES, GROUPS, parse, format, toLegacy, fromLegacy, sameLegacy } from "./router.js";
 import { mountShell } from "./shell.js";
+import { mountWorkspace } from "./workspace.js";
 
 const RMB = window.RMB;
 const html = document.documentElement;
@@ -135,6 +136,12 @@ if (isV3) {
   try { shell = mountShell({ store, routes: ROUTES, groups: GROUPS, go, format, RMB }); }
   catch (e) { console.error("[rmb v3] shell", e); }
 }
+// ---------------- P2 Workspace: หัวหน้าแต่ละหมวด + แถบผลงานแยกตามหมวด (เฉพาะโหมด v3) ----------------
+let workspace = null;
+if (isV3) {
+  try { workspace = mountWorkspace({ store, routes: ROUTES, go, RMB }); }
+  catch (e) { console.error("[rmb v3] workspace", e); }
+}
 
-RMB.v3 = { store, routes: ROUTES, groups: GROUPS, parse, format, go, shell, active: isV3, isLeader: () => leader, ready: true };
+RMB.v3 = { store, routes: ROUTES, groups: GROUPS, parse, format, go, shell, workspace, active: isV3, isLeader: () => leader, ready: true };
 html.dataset.v3Ready = "1";

@@ -51,7 +51,7 @@ STATIC = os.path.join(HERE, "static")
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".webp")
 VIDEO_EXT = (".mp4", ".mov", ".webm", ".mkv")
 AUDIO_EXT = (".wav", ".mp3", ".flac", ".m4a", ".ogg", ".aac")
-UI_VERSION = "2.19.0"
+UI_VERSION = "2.20.0"
 DEFAULT_WORK_DIR = "/content/drive/MyDrive/ComfyUI/RMB_Video_Source"
 
 
@@ -2020,14 +2020,31 @@ async def api_pipeline_get(request):
 
 @routes.post("/api/pipeline/{pid}/run")
 async def api_pipeline_run(request):
-    """▶ Run Full Pipeline (หรือทำต่อจาก checkpoint)"""
+    """▶ Run (หรือทำต่อจาก checkpoint) · body ไม่บังคับ {"end_to_end": bool}
+    false = Render Drafts (หยุดรอตรวจหลังตัวร่างครบ) · true = Run End-to-End (อนุมัติเอง → อัปสเกล → รวม MP4)
+    ไม่ส่ง = ตาม options.auto_approve เดิม"""
     mgr = _pipelines(request.app)
     pid = request.match_info["pid"]
     if not pm.valid_pipeline_id(pid):
         return J({"error": "pipeline_id ไม่ถูกต้อง"}, 400)
+    try:
+        b = await request.json() if request.can_read_body else {}
+    except ValueError:
+        b = {}
+    b = b if isinstance(b, dict) else {}
+    if "end_to_end" in b and not isinstance(b["end_to_end"], bool):
+        return J({"error": "end_to_end ต้องเป็น true/false"}, 400)
     m, err = await _pipe_load(mgr, pid)
     if err:
         return err
+    if mgr.running(pid):
+        return J({"error": "pipeline นี้กำลังรันอยู่", "running": True}, 409)
+    if "end_to_end" in b and m["options"]["auto_approve"] != b["end_to_end"]:
+        try:
+            await asyncio.to_thread(mgr.runner.store.update, pid,
+                                    lambda mm: mm["options"].__setitem__("auto_approve", b["end_to_end"]))
+        except pm.ManifestError as e:
+            return J({"error": str(e), "errors": e.errors}, 400)
     if not mgr.start(pid):
         return J({"error": "pipeline นี้กำลังรันอยู่", "running": True}, 409)
     return J({"ok": True, "running": True, "pipeline_id": pid}, 202)
@@ -2074,6 +2091,48 @@ async def api_pipeline_approve(request):
 async def api_pipeline_reject(request):
     """🔄 ส่งช็อตกลับไปเรนเดอร์ตัวร่างใหม่ {"shots": [...], "continue": true}"""
     return await _pipe_review(request, False)
+
+
+@routes.post("/api/pipeline/{pid}/upscale")
+async def api_pipeline_upscale(request):
+    """⬆ ด่านอัปสเกลแบบเลือกเอง {"shots"?: [...]} อนุมัติช็อตที่ส่งมา (ที่ยังเป็น draft_done) แล้วอัปสเกลเฉพาะช็อต approved
+    ไม่ส่ง shots = อัปสเกลทุกช็อตที่อนุมัติแล้ว · ช็อตที่เหลือยังรอตรวจต่อ · ครบทุกช็อต → รวม MP4 → done"""
+    mgr = _pipelines(request.app)
+    pid = request.match_info["pid"]
+    if not pm.valid_pipeline_id(pid):
+        return J({"error": "pipeline_id ไม่ถูกต้อง"}, 400)
+    try:
+        b = await request.json() if request.can_read_body else {}
+    except ValueError:
+        b = {}
+    b = b if isinstance(b, dict) else {}
+    want = b.get("shots")
+    if want is not None and (not isinstance(want, list) or len(want) > 500):
+        return J({"error": "shots ต้องเป็นรายการ shot_id"}, 400)
+    if mgr.running(pid):
+        return J({"error": "pipeline กำลังรันอยู่ รอให้หยุดที่ขั้นรออนุมัติก่อน"}, 409)
+
+    def fn(m):
+        cs = m["checkpoints"]["shots"]
+        for sid in [str(x) for x in (want or [])]:
+            if sid not in cs:
+                raise pm.TransitionError(f"ไม่พบช็อต {sid}")
+            if cs[sid]["state"] == "draft_done":
+                pm.set_shot_state(m, sid, "approved")
+            elif cs[sid]["state"] != "approved":
+                raise pm.TransitionError(f"{sid}: สถานะ {cs[sid]['state']} อัปสเกลไม่ได้ (ต้องมีตัวร่างที่ผ่านแล้ว)")
+        ids = pm.shots_in(m, "approved")
+        if not ids:
+            raise pm.TransitionError("ยังไม่มีช็อตที่อนุมัติให้อัปสเกล")
+        return ids
+    try:
+        m, ids = await asyncio.to_thread(mgr.runner.store.update, pid, fn)
+    except FileNotFoundError:
+        return J({"error": f"ไม่พบ pipeline {pid}"}, 404)
+    except (pm.TransitionError, pm.ManifestError) as e:
+        return J({"error": str(e)}, 400)
+    started = mgr.start(pid, upscale_only=True)
+    return J({"ok": True, "shots": ids, "running": started, "progress": pm.progress(m)}, 202)
 
 
 @routes.post("/api/pipeline/{pid}/options")

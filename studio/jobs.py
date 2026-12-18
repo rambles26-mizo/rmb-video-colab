@@ -158,6 +158,8 @@ class JobManager:
             shots = req.get("shots_input") or req.get("shots") or []
             item["prompt"] = (shots[0].get("prompt", "") if shots and isinstance(shots[0], dict) else req.get("brief", ""))[:300]
             item["aspect_wh"] = [req.get("width"), req.get("height")] if req.get("width") else None
+            item["pipeline_id"] = req.get("pipeline_id")      # v3 แถบผลงาน Automate Flow
+            item["upscale"] = req.get("upscale") if j.get("mode") == "upscale" else None
             out.append(item)
         return out
 

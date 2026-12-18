@@ -1146,7 +1146,7 @@ body.side-mini .sn-group + .sn-group { border-top: 1px solid var(--line); paddin
 .pf-st[data-st="drafting"], .pf-st[data-st="upscaling"], .pf-st[data-st="concatenating"], .pf-st[data-st="importing"] { color: var(--accent); border-color: var(--accent); }
 .pf-opts { display: flex; align-items: flex-end; gap: 18px; flex-wrap: wrap; }
 .pf-opts .seg { width: 280px; }
-.pf-auto { margin: 0; }
+.pf-gate { flex: 1 1 260px; align-self: center; line-height: 1.5; }
 .pf-bar { display: flex; gap: 2px; height: 12px; border-radius: 6px; overflow: hidden; background: var(--field); }
 .pf-bar i, .pf-legend i, .pf-dot { background: var(--line2); }
 .pf-legend { display: flex; align-items: center; gap: 4px 10px; flex-wrap: wrap; }
