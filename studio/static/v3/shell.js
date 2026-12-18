@@ -5,7 +5,7 @@ import { t, KEYWORDS } from "./i18n.js";
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-const SLUG = { "create/video": "video", "create/image": "image", "create/edit": "edit", "create/assets": "assets", "enhance/upscale": "upscale",
+const SLUG = { "create/video": "video", "create/image": "image", "create/edit": "edit", "create/clone": "clone", "create/assets": "assets", "enhance/upscale": "upscale",
   "enhance/compare": "compare", "production/drama": "drama", "production/music": "music", "production/3d": "3d", "production/gallery": "gallery",
   "automate/flow": "flow", "automate/queue": "queue", "system/telemetry": "telemetry", "system/models": "models", "system/logs": "logs",
   "system/settings": "settings" };

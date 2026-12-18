@@ -1030,6 +1030,110 @@ async def main():
                     os.environ.pop("RMB_STUDIO_ROOT", None)
                 else:
                     os.environ["RMB_STUDIO_ROOT"] = old_st
+            # ---------------- v2.25 (v3 P6.5) 🧬 Clone Mode (Auto-Slice V2V)
+            rdir = os.path.join(work, "refmods")
+            subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=320x180:rate=24",
+                            "-f", "lavfi", "-i", "sine=frequency=330", "-t", "13", "-pix_fmt", "yuv420p", "-c:a", "aac",
+                            "-shortest", os.path.join(rdir, "dance.mp4")], check=True)
+            for nm in ("face_cl.png", "sword.png", "field.png"):
+                with open(os.path.join(rdir, nm), "wb") as fh:
+                    fh.write(PNG)
+            async with s.post(f"{base}/api/clone/plan", json={"source": "dance.mp4", "face": ""}) as r:
+                ok(r.status == 400, "Clone: โหมด H3 ไม่มีภาพหน้า → 400")
+            async with s.post(f"{base}/api/clone/plan", json={"source": "../../etc/passwd", "face": "face_cl.png"}) as r:
+                ok(r.status == 400, "Clone: วิดีโอนอก refmods/ → 400")
+            async with s.post(f"{base}/api/clone/plan", json={"source": "dance.mp4", "face": "face_cl.png", "name": "dance"}) as r:
+                cp = await r.json()
+            cid = cp.get("id")
+            spans = [round(c["end"] - c["start"], 1) for c in cp.get("chunks", [])]
+            ok(r.status == 200 and spans == [6.0, 6.0, 1.0] and cp["size"] == [864, 480]
+               and [c["file"].split("/")[-1] for c in cp["chunks"]] == ["chunk_01.mp4", "chunk_02.mp4", "chunk_03.mp4"]
+               and all(os.path.isfile(os.path.join(rdir, c["file"])) for c in cp["chunks"]),
+               f"Clone: 13 วิ → 6+6+1 (เก็บชิ้นท้าย) chunk_0N.mp4 864×480 ({spans})")
+            cdur = server._media_duration(os.path.join(rdir, cp["chunks"][0]["file"]))
+            ok(cdur and abs(cdur - 6) < 0.2 and naming.probe(os.path.join(rdir, cp["chunks"][0]["file"])) == (864, 480),
+               f"Clone: ไฟล์ชิ้นยาว 6 วิ ครอป 864×480 ({cdur})")
+            ok([c["chain_on"] for c in cp["chunks"]] == [False, True, True], "Clone: Chain Last Frame เปิดตั้งต้นตั้งแต่ชิ้นที่ 2")
+            ok("<Video 1>" in cp["chunks"][0]["effective_prompt"] and "<Picture 2>" not in cp["chunks"][0]["effective_prompt"],
+               "Clone: พรอมต์ตั้งต้น = โคลนการเคลื่อนไหว <Video 1> + หน้า <Picture 1> (ยังไม่มี Prop/ฉาก)")
+            upd = {"id": cid, "global": {"prompt": "replace the knife with a samurai sword, warm film tone",
+                                         "refs": {"prop": "sword.png", "background": "field.png"}},
+                   "chunks": [{"i": 1, "prompt_override": "close-up, slow spin", "refs_override": {"background": ""}},
+                              {"i": 2, "chain": False}]}
+            async with s.post(f"{base}/api/clone/update", json=upd) as r:
+                cu = await r.json()
+            c0, c1 = cu["chunks"][0], cu["chunks"][1]
+            ok(r.status == 200 and c0["effective_prompt"].endswith("warm film tone") and "<Picture 2> is the key prop" in c0["effective_prompt"]
+               and "match <Picture 3>" in c0["effective_prompt"] and c0["effective_refs"] == {"prop": "sword.png", "background": "field.png"},
+               "Clone Global: พรอมต์รวมต่อท้ายทุกชิ้น + Prop <Picture 2> + ฉาก <Picture 3>")
+            ok(c1["effective_refs"] == {"prop": "sword.png"} and "close-up, slow spin" in c1["effective_prompt"]
+               and "<Picture 3>" not in c1["effective_prompt"] and c1["effective_prompt"].endswith("warm film tone")
+               and cu["chunks"][2]["chain_on"] is False and cu["global"]["refs"]["background"] == "field.png",
+               "Clone ชิ้น 2: override พรอมต์/ปิดภาพฉากเฉพาะชิ้น · Global ไม่เปลี่ยน · ปิด Chain ชิ้น 3 ได้")
+            async with s.post(f"{base}/api/clone/update", json={"id": cid, "global": {"refs": {"prop": "../x.png"}}}) as r:
+                ok(r.status == 400, "Clone: ภาพนอก refmods/ → 400")
+            async with s.post(f"{base}/api/clone/join", json={"id": cid}) as r:
+                ok(r.status == 400, "Clone Join ก่อนเรนเดอร์ครบ → 400")
+            async with s.post(f"{base}/api/clone/render", json={"id": cid, "chunks": "all"}) as r:
+                cr = await r.json()
+            ok(r.status == 200 and [j["chunk"] for j in cr["jobs"]] == [0, 1, 2] and cr["jobs"][1].get("waiting")
+               and cr["jobs"][0]["job"] and cr["jobs"][2]["job"],
+               "Clone Render all: ชิ้น 1 และ 3 (ปิด Chain) เข้าคิวทันที · ชิ้น 2 รอเฟรมสุดท้ายของชิ้น 1")
+            j0 = await wait_job(s, base, cr["jobs"][0]["job"])
+            async with s.get(f"{base}/api/jobs/{cr['jobs'][0]['job']}") as r:
+                jd = await r.json()
+            ok(j0["status"] == "done" and jd.get("shots") == 1 and any("ล้าง VRAM" in x for x in jd.get("log", [])),
+               "Clone: 1 ชิ้น = 1 งาน 1 ช็อต + ล้าง VRAM หลังจบชิ้น (กติกา L4)")
+            plan = None
+            for _ in range(100):
+                async with s.get(f"{base}/api/clone/plan?id={cid}") as r:
+                    plan = await r.json()
+                if all(c["take"] is not None for c in plan["chunks"]):
+                    break
+                await asyncio.sleep(0.3)
+            t1 = plan["chunks"][1]["takes"][-1]
+            ok(all(c["take"] is not None for c in plan["chunks"]) and t1["chained"] and t1["job"],
+               "Clone: ตัวส่งงานเบื้องหลังส่งชิ้น 2 พร้อมเฟรมสุดท้ายของชิ้น 1 เมื่อชิ้น 1 เสร็จ")
+            ok(any(f.startswith("last_") and f.endswith(".png") for f in os.listdir(os.path.join(rdir, "_clone", cid))),
+               "Clone: เฟรมสุดท้าย → refmods/_clone/<id>/last_NN.png")
+            async with s.post(f"{base}/api/clone/render", json={"id": cid, "chunks": [2], "seed": 77}) as r:
+                rr = await r.json()
+            ok(r.status == 200 and len(rr["jobs"]) == 1 and rr["jobs"][0]["chunk"] == 2 and not rr["jobs"][0].get("waiting"),
+               "Clone Re-roll ชิ้นเดียว (ชิ้น 3)")
+            await wait_job(s, base, rr["jobs"][0]["job"])
+            async with s.get(f"{base}/api/clone/plan?id={cid}") as r:
+                plan = await r.json()
+            ok(len(plan["chunks"][2]["takes"]) == 2 and plan["chunks"][2]["take"] == 1 and len(plan["chunks"][0]["takes"]) == 1
+               and plan["global"]["prompt"].startswith("replace the knife") and plan["chunks"][2]["takes"][1]["seed"] == 77,
+               "Clone Re-roll: ชิ้น 3 ได้ Take B · ชิ้นอื่นและ Global ไม่เปลี่ยน")
+            async with s.post(f"{base}/api/clone/update", json={"id": cid, "chunks": [{"i": 2, "selected": 0}]}) as r:
+                ok((await r.json())["chunks"][2]["take"] == 0, "Clone: เลือก Take A ของชิ้น 3 กลับได้")
+            async with s.post(f"{base}/api/clone/upscale", json={"id": cid, "chunks": [0], "upscale": "ultrasharp"}) as r:
+                cuj = await r.json()
+            ok(r.status == 200 and len(cuj["jobs"]) == 1, "Clone Upscale: เลือกเฉพาะชิ้น 1 (Manual Gate)")
+            await wait_job(s, base, cuj["jobs"][0]["job"])
+            async with s.get(f"{base}/api/clone/plan?id={cid}") as r:
+                plan = await r.json()
+            ok(plan["chunks"][0]["takes"][0].get("upscaled") and not plan["chunks"][1]["takes"][-1].get("upscaled"),
+               "Clone Upscale: ไฟล์ Upscale ผูกกับ Take ของชิ้น 1 เท่านั้น")
+            async with s.post(f"{base}/api/clone/zip", json={"id": cid}) as r:
+                zj = await r.json()
+            import zipfile
+            with zipfile.ZipFile(os.path.join(out, zj["file"])) as z:
+                zn = sorted(z.namelist())
+            ok(r.status == 200 and zj["chunks"] == 3 and zn[0].startswith("chunk_01_A_up") and zn[2].startswith("chunk_03_A"),
+               f"Clone Download Individual Chunks → ZIP ({zn})")
+            async with s.post(f"{base}/api/clone/join", json={"id": cid}) as r:
+                jj = await r.json()
+            ok(r.status == 200 and jj["file"].startswith("clone/") and jj["audio"] == "source" and not jj.get("warning")
+               and os.path.isfile(os.path.join(out, jj["file"])) and jj["plan"]["joined"]["file"] == jj["file"],
+               f"Clone Export Joined MP4 → outputs/clone/ + เสียงต้นฉบับ ({jj.get('seconds')} วิ)")
+            async with s.get(f"{base}/api/clone/plans") as r:
+                pl = await r.json()
+            ok(pl["plans"][0]["id"] == cid and pl["plans"][0]["done"] == 3 and pl["plans"][0]["joined"] == jj["file"],
+               "GET /api/clone/plans: สรุปแผน")
+            async with s.get(f"{base}/api/clone/plan?id=nope") as r:
+                ok(r.status == 404, "Clone: ไม่พบแผน → 404")
             # ---------------- v2.15 Mini-Timeline: Trim In/Out (ไม่บังคับ)
             subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=320x180:rate=24",
                             "-f", "lavfi", "-i", "sine=frequency=500", "-t", "3", "-pix_fmt", "yuv420p", "-c:a", "aac",

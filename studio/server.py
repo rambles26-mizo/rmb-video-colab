@@ -45,6 +45,7 @@ import studios  # noqa: E402
 import overview  # noqa: E402
 import charsheet  # noqa: E402
 import assets as assetlib  # noqa: E402
+import clone_mode  # noqa: E402
 import drive_paths  # noqa: E402
 import pipeline_manifest as pm  # noqa: E402
 import pipeline_runner  # noqa: E402
@@ -55,7 +56,7 @@ STATIC = os.path.join(HERE, "static")
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".webp")
 VIDEO_EXT = (".mp4", ".mov", ".webm", ".mkv")
 AUDIO_EXT = (".wav", ".mp3", ".flac", ".m4a", ".ogg", ".aac")
-UI_VERSION = "2.24.0"
+UI_VERSION = "2.25.0"
 DEFAULT_WORK_DIR = "/content/drive/MyDrive/ComfyUI/RMB_Video_Source"
 
 
@@ -127,6 +128,7 @@ class Ctx:
         self.hidden = userdata.HiddenHistory(self.work_dir)  # การ์ดที่ "ลบเฉพาะจากหน้าเว็บ"
         self.chips = userdata.ChipStore(self.work_dir)       # สถิติ/พรีเซตคีย์ลัด Prompt
         self.story_takes = userdata.StoryTakes(self.work_dir)  # Take ของ Pro Storyboard (รูปแบบ takes[] ของ AutoFlow)
+        self.clones = clone_mode.ClonePlans(self.work_dir, self.input_dir)  # 🧬 Clone Mode (Auto-Slice V2V) v3 P6.5
         self._registry = None
         self._registry_at = 0
         self._studios = (0.0, None)   # (เวลาอ่าน, ผล) ของ config/studios.yaml แคช 30 วิ เหมือน registry
@@ -1438,8 +1440,6 @@ async def api_story_concat(request):
     ปรับทุกคลิปเป็นขนาด/fps ของคลิปแรก (ครอปไม่บิดสัดส่วน) และเติมเสียงเงียบให้คลิปที่ไม่มีเสียง แล้วต่อด้วย ffmpeg
     trims (ไม่บังคับ, v2.15 Mini-Timeline) ตัดหัว/ท้ายคลิปก่อนต่อ · ไม่ส่ง = ผลเหมือนเดิมทุกอย่าง
     เขียนลงดิสก์ Colab ก่อนแล้วค่อยย้ายเข้า outputs/story/ บน Drive"""
-    import tempfile
-    import shutil
     ctx = request.app["ctx"]
     try:
         b = await request.json()
@@ -1454,11 +1454,18 @@ async def api_story_concat(request):
         paths.append(p)
     if len(paths) < 2:
         return J({"error": "ต้องมีอย่างน้อย 2 ช็อตที่มีวิดีโอแล้ว"}, 400)
+    res, status = await _concat_paths(ctx, paths, b.get("name"), b.get("fps"), b.get("trims"))
+    return J(res, status)
+
+
+async def _concat_paths(ctx, paths: list, name_in, fps_in=None, trims_in=None, sub: str = STORY_SUB) -> tuple[dict, int]:
+    """แกนของ 🎬 รวมไฟล์ (ใช้ทั้ง /api/story/concat และ 🧬 Clone Mode /api/clone/join) → (ผลลัพธ์, HTTP status)"""
+    import tempfile
     size = await asyncio.to_thread(naming.probe, paths[0])
     if not size:
-        return J({"error": "อ่านขนาดวิดีโอช็อตแรกไม่ได้"}, 400)
+        return {"error": "อ่านขนาดวิดีโอช็อตแรกไม่ได้"}, 400
     w, h = size
-    fps = b.get("fps") if b.get("fps") in (24, 25, 30) else 24      # v3 P4: Frame rate ตอน Export (ไม่ส่ง = 24 เหมือนเดิม)
+    fps = fps_in if fps_in in (24, 25, 30) else 24      # v3 P4: Frame rate ตอน Export (ไม่ส่ง = 24 เหมือนเดิม)
 
     def has_audio(p):
         r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "stream=index",
@@ -1466,11 +1473,11 @@ async def api_story_concat(request):
         return bool(r.stdout.strip())
     audio = [await asyncio.to_thread(has_audio, p) for p in paths]
     trims: list = [None] * len(paths)
-    if b.get("trims"):
+    if trims_in:
         try:
-            trims = concat_trims(b["trims"], [await asyncio.to_thread(_media_duration, p) for p in paths])
+            trims = concat_trims(trims_in, [await asyncio.to_thread(_media_duration, p) for p in paths])
         except ValueError as e:
-            return J({"error": str(e)}, 400)
+            return {"error": str(e)}, 400
     args, filt = ["ffmpeg", "-y", "-loglevel", "error"], []
     for p in paths:
         args += ["-i", p]
@@ -1486,7 +1493,7 @@ async def api_story_concat(request):
             silent = round(tr[1] - tr[0], 3) if tr else (_media_duration(p) or 5)
             filt.append(f"anullsrc=r=48000:cl=stereo,atrim=0:{silent}[a{i}]")
     filt.append("".join(f"[v{i}][a{i}]" for i in range(n)) + f"concat=n={n}:v=1:a=1[v][a]")
-    name = re.sub(r"[^\w\-]+", "_", str(b.get("name") or "story")).strip("_") or "story"
+    name = re.sub(r"[^\w\-]+", "_", str(name_in or "story")).strip("_") or "story"
     stamp = time.strftime("%Y%m%d_%H%M%S")
     tmpdir = os.path.join(tempfile.gettempdir(), "rmb_concat")
     os.makedirs(tmpdir, exist_ok=True)
@@ -1497,8 +1504,8 @@ async def api_story_concat(request):
         proc = await asyncio.create_subprocess_exec(*args, stderr=asyncio.subprocess.PIPE)
         _, err = await proc.communicate()
         if proc.returncode != 0 or not os.path.exists(part):
-            return J({"error": "รวมไฟล์ไม่สำเร็จ: " + err.decode()[-300:]}, 500)
-        d = os.path.join(ctx.output_dir, STORY_SUB)
+            return {"error": "รวมไฟล์ไม่สำเร็จ: " + err.decode()[-300:]}, 500
+        d = os.path.join(ctx.output_dir, sub)
         os.makedirs(d, exist_ok=True)
         dst = await asyncio.to_thread(naming.unique, os.path.join(d, f"{name}_{stamp}_FULL_{w}x{h}.mp4"))
         await asyncio.to_thread(shutil.move, part, dst)
@@ -1508,8 +1515,275 @@ async def api_story_concat(request):
     rel = os.path.relpath(dst, ctx.output_dir).replace(os.sep, "/")
     cut = sum(1 for t in trims if t)
     ctx.slog.add(f"🎬 รวม {n} ช็อตเป็น outputs/{rel}" + (f" (Trim {cut} ช็อต)" if cut else ""))
-    return J({"ok": True, "file": rel, "size": [w, h], "shots": n, "seconds": _media_duration(dst),
-              "trims": [list(t) if t else None for t in trims]})
+    return {"ok": True, "file": rel, "size": [w, h], "shots": n, "seconds": _media_duration(dst),
+              "trims": [list(t) if t else None for t in trims]}, 200
+
+
+# ---------------------------------------------------------------- 🧬 Clone Mode (Auto-Slice V2V) · v3 P6.5
+CLONE_SUB = "clone"
+
+
+def _clone_view(ctx, plan: dict) -> dict:
+    """แผน + ตัวช่วยหน้าเว็บ: พรอมต์ที่ส่งจริงของแต่ละชิ้น (ดูก่อนเรนเดอร์ได้)"""
+    out = dict(plan)
+    out["chunks"] = []
+    for i, ch in enumerate(plan["chunks"]):
+        c = dict(ch)
+        c["effective_prompt"] = clone_mode.build_request(plan, i)["shots"][0]["prompt"]
+        c["effective_refs"] = clone_mode.chunk_refs((plan.get("global") or {}).get("refs"), ch.get("refs_override"))
+        c["chain_on"] = clone_mode.chain_on(plan, i)
+        c["take"] = clone_mode.take_index(ch)
+        out["chunks"].append(c)
+    out["summary"] = clone_mode.summary(plan)
+    return out
+
+
+@routes.get("/api/clone/plans")
+async def api_clone_plans(request):
+    ctx = request.app["ctx"]
+    return J({"plans": await asyncio.to_thread(ctx.clones.list), "engines": list(clone_mode.ENGINES),
+              "chunk_seconds": clone_mode.CHUNK_SECONDS, "max_seconds": clone_mode.MAX_SECONDS})
+
+
+@routes.get("/api/clone/plan")
+async def api_clone_plan_get(request):
+    """แผนเดียว (อัปเดตสถานะ Take จากคิวงานก่อนส่ง)"""
+    ctx = request.app["ctx"]
+    plan = await asyncio.to_thread(ctx.clones.sync, request.query.get("id", ""), ctx.jobs.jobs if ctx.jobs else {})
+    if not plan:
+        return J({"error": "ไม่พบแผน Clone นี้"}, 404)
+    return J(_clone_view(ctx, plan))
+
+
+@routes.post("/api/clone/plan")
+async def api_clone_plan_create(request):
+    """สร้างแผน: {"source": "<วิดีโอใน refmods>", "face": "<ภาพหน้าใน refmods>", "name"?, "engine": "h3"|"vace", "audio": "source"|"ai"}
+    ตัดวิดีโอเป็นชิ้น ≤ 6 วิ (เท่า ๆ กัน) ครอป 864×480 / 480×864 ที่ 24 fps → refmods/_clone/<id>/cNN.mp4"""
+    ctx = request.app["ctx"]
+    try:
+        b = await request.json()
+        plan = await asyncio.to_thread(ctx.clones.create, b.get("source"), b.get("face", ""), b.get("name", ""),
+                                       b.get("engine", "h3"), b.get("chunk_seconds") or clone_mode.CHUNK_SECONDS,
+                                       b.get("audio", "source"))
+    except ValueError as e:
+        return J({"error": str(e) or "ข้อมูลไม่ถูกต้อง"}, 400)
+    except RuntimeError as e:
+        return J({"error": str(e)}, 500)
+    ctx.slog.add(f"🧬 Clone: สร้างแผน {plan['id']} จาก refmods/{plan['source']} · {len(plan['chunks'])} ชิ้น")
+    return J(_clone_view(ctx, plan))
+
+
+@routes.post("/api/clone/update")
+async def api_clone_update(request):
+    """แก้แผน: {"id", "face"?, "audio"?, "global"?: {"prompt", "refs": {"prop", "background"}},
+    "chunks"?: [{"i", "prompt"?, "prompt_override"?, "refs_override"?: {...}|null, "selected"?, "approved"?}]}"""
+    ctx = request.app["ctx"]
+    try:
+        b = await request.json()
+        plan = await asyncio.to_thread(ctx.clones.update, b.get("id", ""), b)
+    except KeyError as e:
+        return J({"error": e.args[0]}, 404)
+    except (ValueError, AttributeError) as e:
+        return J({"error": str(e) or "ข้อมูลไม่ถูกต้อง"}, 400)
+    return J(_clone_view(ctx, plan))
+
+
+@routes.post("/api/clone/render")
+async def api_clone_render(request):
+    """เรนเดอร์ชิ้น: {"id", "chunks": [0, 2] | "all" | "missing", "seed"?} · 1 ชิ้น = 1 งานในคิว (ล้าง VRAM ทุกชิ้น)
+    Re-roll ชิ้นเดียว = ส่ง chunks: [i] → ได้ Take ใหม่ของชิ้นนั้น ไม่แตะ Global / ชิ้นอื่น"""
+    ctx = request.app["ctx"]
+    try:
+        b = await request.json()
+    except ValueError:
+        return J({"error": "ข้อมูลไม่ถูกต้อง"}, 400)
+    plan = await asyncio.to_thread(ctx.clones.sync, b.get("id", ""), ctx.jobs.jobs)
+    if not plan:
+        return J({"error": "ไม่พบแผน Clone นี้"}, 404)
+    n = len(plan["chunks"])
+    want = b.get("chunks", "missing")
+    if want == "all":
+        idx = list(range(n))
+    elif want == "missing":
+        idx = [i for i, c in enumerate(plan["chunks"])
+               if not clone_mode.selected_take(c) and not any(t.get("status") in ("queued", "running") for t in c.get("takes") or [])]
+    else:
+        try:
+            idx = sorted({int(i) for i in want})
+        except (TypeError, ValueError):
+            return J({"error": "chunks ต้องเป็นรายการเลขชิ้น"}, 400)
+        if any(not 0 <= i < n for i in idx):
+            return J({"error": "เลขชิ้นไม่ถูกต้อง"}, 400)
+    if not idx:
+        return J({"error": "ไม่มีชิ้นที่ต้องเรนเดอร์ (ทุกชิ้นมีผลแล้วหรือกำลังเรนเดอร์)"}, 400)
+    jobs, seed = [], (b.get("seed") if len(idx) == 1 else None)
+    try:
+        for i in idx:
+            if clone_mode.chain_on(plan, i):        # Chain Last Frame: รอชิ้นก่อนหน้า แล้วตัวส่งงานจะเติมเฟรมแรกให้
+                plan = await asyncio.to_thread(ctx.clones.add_take, plan["id"], i, None, {"seed": seed})
+                jobs.append({"chunk": i, "job": None, "waiting": True})
+            else:
+                job = ctx.jobs.submit(clone_mode.build_request(plan, i, seed))
+                plan = await asyncio.to_thread(ctx.clones.add_take, plan["id"], i, job)
+                jobs.append({"chunk": i, "job": job["id"]})
+        sent = await _clone_dispatch(ctx, plan["id"])
+    except ValueError as e:
+        return J({"error": str(e), "jobs": jobs}, 400)
+    for x in sent:
+        for j in jobs:
+            if j["chunk"] == x["chunk"] and j.get("waiting"):
+                j.update({"job": x["job"], "waiting": False, "chained": x["chained"]})
+    plan = ctx.clones.get(plan["id"])
+    ctx.slog.add(f"🧬 Clone {plan['id']}: ส่งเรนเดอร์ {len(jobs)} ชิ้น ({', '.join(str(i + 1) for i in idx)})")
+    return J({"ok": True, "jobs": jobs, "plan": _clone_view(ctx, plan)})
+
+
+async def _clone_dispatch(ctx, pid: str) -> list[dict]:
+    """ส่ง Take ที่รอชิ้นก่อนหน้า (Chain Last Frame) · งานไฟล์/ffmpeg ทำใน thread · jobs.submit ทำบน event loop"""
+    loop = asyncio.get_running_loop()
+
+    async def _submit(req):
+        return ctx.jobs.submit(req)
+
+    def submit(req):
+        return asyncio.run_coroutine_threadsafe(_submit(req), loop).result(timeout=60)
+    return await asyncio.to_thread(ctx.clones.dispatch, pid, ctx.jobs.jobs, submit, ctx.output_dir)
+
+
+async def _clone_loop(ctx):
+    """ทุก 6 วิ: แผนที่มีชิ้นรอ Chain Last Frame → ส่งเข้าคิวเมื่อชิ้นก่อนหน้าเสร็จ (ไม่ต้องเปิดหน้าเว็บค้างไว้)"""
+    while True:
+        await asyncio.sleep(6)
+        try:
+            for pid in await asyncio.to_thread(ctx.clones.waiting):
+                await _clone_dispatch(ctx, pid)
+        except Exception as e:      # noqa: BLE001 ห้าม loop ตาย
+            ctx.slog.add(f"🧬 Clone: ส่งชิ้นที่รอไม่สำเร็จ: {e}", "warn")
+
+
+@routes.post("/api/clone/upscale")
+async def api_clone_upscale(request):
+    """Manual Upscale Gate: {"id", "chunks": [i, ...], "upscale": "<สูตร>"} → งาน Upscale 1 งาน (Take ที่เลือกของแต่ละชิ้น)"""
+    ctx = request.app["ctx"]
+    try:
+        b = await request.json()
+    except ValueError:
+        return J({"error": "ข้อมูลไม่ถูกต้อง"}, 400)
+    plan = await asyncio.to_thread(ctx.clones.sync, b.get("id", ""), ctx.jobs.jobs)
+    if not plan:
+        return J({"error": "ไม่พบแผน Clone นี้"}, 404)
+    try:
+        idx = sorted({int(i) for i in b.get("chunks") or []})
+    except (TypeError, ValueError):
+        return J({"error": "chunks ต้องเป็นรายการเลขชิ้น"}, 400)
+    picks = []
+    for i in idx:
+        if not 0 <= i < len(plan["chunks"]):
+            return J({"error": "เลขชิ้นไม่ถูกต้อง"}, 400)
+        k = clone_mode.take_index(plan["chunks"][i])
+        if k is None:
+            return J({"error": f"ชิ้นที่ {i + 1} ยังไม่มีผลเรนเดอร์"}, 400)
+        picks.append((i, k, plan["chunks"][i]["takes"][k]["file"]))
+    if not picks:
+        return J({"error": "เลือกชิ้นที่จะ Upscale ก่อน"}, 400)
+    jobs = []
+    try:
+        for i, k, f in picks:     # 1 ไฟล์ = 1 งาน (ล้าง VRAM ทุกไฟล์ และติดตามผลรายชิ้นได้)
+            job = ctx.jobs.submit_upscale({"files": [f], "upscale": b.get("upscale") or "", "name": f"{plan['name']}_c{i + 1:02d}"})
+            jobs.append((i, k, job["id"]))
+    except ValueError as e:
+        return J({"error": str(e)}, 400)
+    plan = await asyncio.to_thread(ctx.clones.set_upscale, plan["id"], jobs)
+    ctx.slog.add(f"🧬 Clone {plan['id']}: ส่ง Upscale {len(jobs)} ชิ้น ({b.get('upscale')})")
+    return J({"ok": True, "jobs": [{"chunk": i, "job": j} for i, _, j in jobs], "plan": _clone_view(ctx, plan)})
+
+
+@routes.post("/api/clone/zip")
+async def api_clone_zip(request):
+    """Download Individual Chunks: Take ที่เลือกของทุกชิ้นที่มีผล (Upscale แล้ว = ใช้ไฟล์นั้น) → outputs/clone/<ชื่อ>_chunks.zip"""
+    import zipfile
+    ctx = request.app["ctx"]
+    try:
+        b = await request.json()
+    except ValueError:
+        return J({"error": "ข้อมูลไม่ถูกต้อง"}, 400)
+    plan = await asyncio.to_thread(ctx.clones.sync, b.get("id", ""), ctx.jobs.jobs)
+    if not plan:
+        return J({"error": "ไม่พบแผน Clone นี้"}, 404)
+    up = b.get("upscaled", True) is not False
+    items = []
+    for i, ch in enumerate(plan["chunks"]):
+        t = clone_mode.selected_take(ch)
+        if t:
+            f = (up and t.get("upscaled")) or t["file"]
+            p = _safe(ctx.output_dir, f)
+            if p:
+                k = clone_mode.take_index(ch)
+                items.append((p, f"chunk_{i + 1:02d}_{clone_mode.take_letter(k)}{'_up' if f != t['file'] else ''}{os.path.splitext(p)[1]}"))
+    if not items:
+        return J({"error": "ยังไม่มีชิ้นที่เรนเดอร์เสร็จ"}, 400)
+    d = os.path.join(ctx.output_dir, CLONE_SUB)
+
+    def build():
+        import tempfile
+        os.makedirs(d, exist_ok=True)
+        dst = naming.unique(os.path.join(d, f"{plan['name']}_{time.strftime('%Y%m%d_%H%M%S')}_chunks.zip"))
+        tmp = os.path.join(tempfile.gettempdir(), os.path.basename(dst) + ".part")
+        with zipfile.ZipFile(tmp, "w", zipfile.ZIP_STORED) as z:     # MP4 บีบอัดอยู่แล้ว = เก็บเฉย ๆ เร็วกว่า
+            for p, arc in items:
+                z.write(p, arc)
+        shutil.move(tmp, dst)
+        return dst
+    dst = await asyncio.to_thread(build)
+    rel = os.path.relpath(dst, ctx.output_dir).replace(os.sep, "/")
+    ctx.slog.add(f"🧬 Clone {plan['id']}: แพ็ก {len(items)} ชิ้นเป็น outputs/{rel}")
+    return J({"ok": True, "file": rel, "chunks": len(items), "missing": len(plan["chunks"]) - len(items)})
+
+
+@routes.post("/api/clone/join")
+async def api_clone_join(request):
+    """ต่อ Take ที่เลือกของทุกชิ้นเป็น MP4 เดียว → outputs/clone/ · audio=source = ใช้เสียงต้นฉบับแทนเสียง AI"""
+    ctx = request.app["ctx"]
+    try:
+        b = await request.json()
+    except ValueError:
+        return J({"error": "ข้อมูลไม่ถูกต้อง"}, 400)
+    plan = await asyncio.to_thread(ctx.clones.sync, b.get("id", ""), ctx.jobs.jobs)
+    if not plan:
+        return J({"error": "ไม่พบแผน Clone นี้"}, 404)
+    try:
+        files = clone_mode.join_list(plan, b.get("upscaled", True) is not False)
+    except ValueError as e:
+        return J({"error": str(e)}, 400)
+    paths = []
+    for f in files:
+        p = _safe(ctx.output_dir, f)
+        if not p:
+            return J({"error": f"ไม่พบวิดีโอ outputs/{f}"}, 404)
+        paths.append(p)
+    if len(paths) == 1:
+        d = os.path.join(ctx.output_dir, CLONE_SUB)
+        os.makedirs(d, exist_ok=True)
+        dst = naming.unique(os.path.join(d, f"{plan['name']}_{time.strftime('%Y%m%d_%H%M%S')}_FULL.mp4"))
+        await asyncio.to_thread(shutil.copyfile, paths[0], dst)
+        res = {"ok": True, "file": os.path.relpath(dst, ctx.output_dir).replace(os.sep, "/"), "shots": 1}
+    else:
+        res, status = await _concat_paths(ctx, paths, plan["name"], b.get("fps"), None, sub=CLONE_SUB)
+        if status != 200:
+            return J(res, status)
+    audio = b.get("audio") if b.get("audio") in ("source", "ai") else plan.get("audio", "source")
+    if audio == "source":
+        out = os.path.join(ctx.output_dir, res["file"])
+        try:
+            await asyncio.to_thread(clone_mode.mux_source_audio, out, os.path.join(ctx.input_dir, plan["source"]), 0.0, out)
+        except RuntimeError as e:
+            res["warning"] = str(e)
+    res["audio"] = audio
+    res["seconds"] = _media_duration(os.path.join(ctx.output_dir, res["file"]))
+    plan = await asyncio.to_thread(ctx.clones.set_joined, plan["id"], {"file": res["file"], "audio": audio, "at": time.time(),
+                                                                         "takes": files})
+    ctx.slog.add(f"🧬 Clone {plan['id']}: ต่อ {len(files)} ชิ้นเป็น outputs/{res['file']}")
+    return J({**res, "plan": _clone_view(ctx, plan)})
 
 
 @routes.get("/api/story/takes")
@@ -2355,6 +2629,7 @@ async def on_startup(app):
     app["gemini_health"] = asyncio.create_task(_gemini_health_loop(ctx))
     app["janitor"] = asyncio.create_task(_janitor_loop(ctx))
     app["autoflow"] = asyncio.create_task(_autoflow_loop(ctx))
+    app["clone"] = asyncio.create_task(_clone_loop(ctx))      # 🧬 Clone Mode: ส่งชิ้นที่รอ Chain Last Frame
     await ctx.comfy.start()
     ctx.jobs = JobManager(ctx)
     ctx.gpu_lock = asyncio.Lock()
@@ -2443,6 +2718,8 @@ async def _autoflow_loop(ctx):
 async def on_cleanup(app):
     app["gemini_health"].cancel()
     app["autoflow"].cancel()
+    if app.get("clone"):
+        app["clone"].cancel()
     app["janitor"].cancel()
     app["ctx"].cu.stop()
     app["worker"].cancel()

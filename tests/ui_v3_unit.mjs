@@ -6,6 +6,7 @@ import { ROUTES, GROUPS, parse, format, toLegacy, fromLegacy, sameLegacy } from 
 import { inboxFrom, stepClass } from "../studio/static/v3/pages/home.js";
 import { tagOf, filterAssets, countTypes, appendToken, sizeLabel } from "../studio/static/v3/pages/assets.js";
 import { shotState, groupScenes, matchShot, summary, refTags, takeLetter, finalizeFiles, manualProjectId } from "../studio/static/v3/pages/drama.js";
+import { clock, spanLabel, letter, chunkState, planCounts, refChoice, refOverride } from "../studio/static/v3/pages/clone.js";
 import { WORKSPACES, IN_MODES, outputsFor, countsFor, sourceOf, resOf, structOf } from "../studio/static/v3/parts/outputs.js";
 
 let checks = 0;
@@ -64,7 +65,7 @@ function ok(cond, msg) {
 // ---------------- router ----------------
 {
   ok(GROUPS.length === 6 && ROUTES.every((r) => GROUPS.includes(r.group)), "ทุก route อยู่ใน 6 หมวด");
-  ok(new Set(ROUTES.map((r) => r.path)).size === ROUTES.length && ROUTES.length === 17, "17 route ไม่ซ้ำ ตามแผน");
+  ok(new Set(ROUTES.map((r) => r.path)).size === ROUTES.length && ROUTES.length === 18, "18 route ไม่ซ้ำ ตามแผน (+ Clone Mode P6.5)");
   const p = parse("#/production/drama/shots?p=20261218_mv01&x=a%20b");
   ok(p.path === "production/drama" && p.tab === "shots" && p.query.p === "20261218_mv01" && p.query.x === "a b", "parse: path + tab + query");
   ok(toLegacy(p).view === "story" && toLegacy(p).storyTab === "shots", "drama/shots → setView(story) + storySub(shots)");
@@ -258,6 +259,24 @@ function ok(cond, msg) {
     "Finalize: เฉพาะ Take ที่อนุมัติในตอน (ไฟล์อัพสเกลถ้ามี)");
   ok(manualProjectId("Rainy drama!", new Date(2026, 11, 18)) === "20261218_Rainy_drama" && manualProjectId("", new Date(2026, 0, 2)) === "20260102_story",
     "รหัสโปรเจกต์ Manual = YYYYMMDD_ชื่องาน");
+}
+
+// ---------------- P6.5 Clone Mode ----------------
+{
+  ok(clock(65) === "1:05" && spanLabel({ start: 30, end: 33 }) === "0:30–0:33 · 3.0s", "Clone: ป้ายเวลาชิ้น 0:30–0:33 · 3.0s");
+  ok(letter(0) === "A" && letter(1) === "B", "Clone: Take A / B");
+  ok(chunkState({ takes: [] }) === "empty" && chunkState({ takes: [{ status: "waiting" }] }) === "waiting"
+    && chunkState({ takes: [{ status: "done", file: "a.mp4" }, { status: "running" }] }) === "busy"
+    && chunkState({ takes: [{ status: "done", file: "a.mp4" }] }) === "review"
+    && chunkState({ approved: true, takes: [{ status: "done", file: "a.mp4" }] }) === "approved"
+    && chunkState({ takes: [{ status: "error" }] }) === "error", "Clone: สถานะชิ้น ว่าง / รอชิ้นก่อน / เรนเดอร์ / รอตรวจ / ผ่าน / ล้มเหลว");
+  const c = planCounts({ chunks: [{ take: 0, takes: [{ status: "done", file: "a", upscaled: "a_UP" }] }, { takes: [{ status: "waiting" }] },
+    { takes: [{ status: "queued" }] }, { take: 0, approved: true, takes: [{ status: "done", file: "b" }] }] });
+  ok(c.total === 4 && c.done === 2 && c.waiting === 1 && c.busy === 1 && c.up === 1 && c.approved === 1, "Clone: นับชิ้น เสร็จ / รอ / Upscale");
+  ok(refChoice(null, "prop") === "" && refChoice({ prop: "" }, "prop") === "-" && refChoice({ prop: "s.png" }, "prop") === "s.png"
+    && refChoice({ background: "" }, "prop") === "", "Clone: ค่า select ภาพเฉพาะชิ้น (ตาม Global / ไม่ใช้ / ภาพ)");
+  ok(refOverride("", "") === null && JSON.stringify(refOverride("-", "f.png")) === '{"prop":"","background":"f.png"}',
+    "Clone: select → refs_override ของ API");
 }
 
 console.log(`ALL OK (${checks} checks)`);

@@ -10,6 +10,7 @@ import { mountWorkspace } from "./workspace.js";
 import { mountHome } from "./pages/home.js";
 import { mountDrama } from "./pages/drama.js";
 import { mountAssets } from "./pages/assets.js";
+import { mountClone } from "./pages/clone.js";
 
 const RMB = window.RMB;
 const html = document.documentElement;
@@ -165,5 +166,12 @@ if (isV3) {
   catch (e) { console.error("[rmb v3] assets", e); }
 }
 
-RMB.v3 = { store, routes: ROUTES, groups: GROUPS, parse, format, go, shell, workspace, home, drama, assets, active: isV3, isLeader: () => leader, ready: true };
+// ---------------- P6.5 Clone Mode (Auto-Slice V2V): #/create/clone (เฉพาะโหมด v3) ----------------
+let clone = null;
+if (isV3) {
+  try { clone = mountClone({ store, RMB }); }
+  catch (e) { console.error("[rmb v3] clone", e); }
+}
+
+RMB.v3 = { store, routes: ROUTES, groups: GROUPS, parse, format, go, shell, workspace, home, drama, assets, clone, active: isV3, isLeader: () => leader, ready: true };
 html.dataset.v3Ready = "1";
