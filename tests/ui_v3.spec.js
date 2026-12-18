@@ -70,8 +70,8 @@ function ok(cond, msg) {
     ok(await page.evaluate(() => ["ticker", "memHud"].every((i) => getComputedStyle(document.getElementById(i)).display === "none")
       && ["cuBadge", "afPill", "settingsBtn", "logDrawerBtn", "themeBtn"].every((i) => document.getElementById(i).offsetWidth > 0)),
       "ของเดิมที่ซ้ำถูกซ่อน · ปุ่ม CU / AutoFlow / ตั้งค่า / Live Log / ธีม ยังกดได้");
-    ok(await page.evaluate(() => document.querySelectorAll("#v3Nav .v3-ng").length === 6 && document.querySelectorAll("#v3Nav .v3-ni").length === 18
-      && getComputedStyle(document.getElementById("snList")).display === "none"), "เมนูซ้าย v3: 6 หมวด 18 รายการ (แทนรายการเดิม)");
+    ok(await page.evaluate(() => document.querySelectorAll("#v3Nav .v3-ng").length === 6 && document.querySelectorAll("#v3Nav .v3-ni").length === 19
+      && getComputedStyle(document.getElementById("snList")).display === "none"), "เมนูซ้าย v3: 6 หมวด 19 รายการ (แทนรายการเดิม)");
     ok(await page.evaluate(() => document.querySelector("#v3Nav .v3-ni.on")?.dataset.path === location.hash.slice(2).split("?")[0].split("/").slice(0, 2).join("/")),
       "เมนูไฮไลต์หน้าปัจจุบัน");
     await page.click('#v3Nav .v3-ni[data-path="automate/flow"]');
@@ -509,6 +509,37 @@ function ok(cond, msg) {
     ok(await page.evaluate(() => document.documentElement.scrollWidth <= 391), "390 px: Clone Mode ไม่ล้นจอ");
     await shot("v3p65_clone_390.png");
     await page.setViewportSize({ width: 1440, height: 900 });
+
+    // ---------------- P6.6 MV / Concert ----------------
+    await goto("#/production/mv");
+    await page.waitForFunction(() => document.querySelectorAll("#v3MvSong option").length > 1 && RMB.v3.clone.state().kind === "mv");
+    const mv0 = await page.evaluate(() => ({ title: document.querySelector(".v3-cl-title").textContent, song: !document.getElementById("v3MvSong").closest("label").hidden,
+      src: document.getElementById("v3ClSrc").closest("label").hidden, plans: [...document.querySelectorAll("#v3ClPlan option")].map((o) => o.textContent) }));
+    ok(mv0.title === "MV / Concert" && mv0.song && mv0.src && !mv0.plans.some((x) => x.includes("clone_")), "#/production/mv → หน้า MV / Concert (ฟอร์มเพลง + ตัวละคร · ไม่ปนแผน Clone)");
+    await page.selectOption("#v3MvSong", "song.wav");
+    await page.selectOption("#v3MvC1", "from_image/hero.png");
+    await page.fill("#v3MvTheme", "night concert, neon");
+    await page.click("#v3ClSlice");
+    await page.waitForFunction(() => document.querySelectorAll("#v3ClGrid .v3-cl-card").length === 2, null, { timeout: 20000 });
+    const mv1 = await page.evaluate(() => ({ shots: [...document.querySelectorAll(".v3-mv-shot")].map((b) => b.dataset.shot),
+      aud: document.querySelectorAll(".v3-mv-aud audio").length, chain: [...document.querySelectorAll(".v3-cl-chain")].map((b) => b.classList.contains("on")),
+      info: document.querySelector('.v3-cl-card[data-i="1"] .v3-cl-info').title }));
+    ok(mv1.shots.join() === "broll,vocal" && mv1.aud === 2, "✂️ ตัดเพลง 11 วิ → 2 ชิ้น · เดา 🎬 broll (เงียบ) / 🎤 vocal (ดัง) · ฟังชิ้นเสียงได้ในการ์ด");
+    ok(mv1.chain.every((x) => !x) && mv1.info.includes("<Audio 1>") && mv1.info.endsWith("night concert, neon"), "MV: Chain ปิดตั้งต้น · vocal ลิปซิงก์ <Audio 1> + ธีม");
+    await page.click('.v3-cl-card[data-i="0"] .v3-mv-shot');
+    await page.waitForFunction(() => document.querySelector('.v3-cl-card[data-i="0"] .v3-mv-shot').dataset.shot === "vocal");
+    ok(true, "คลิกป้าย 🎬 broll → 🎤 vocal");
+    await shot("v3p66_mv_slice_1440.png");
+    await page.click("#v3ClRender");
+    await page.waitForFunction(() => [...document.querySelectorAll(".v3-cl-card")].every((c) => c.dataset.state === "review"), null, { timeout: 30000 });
+    ok(await page.evaluate(() => document.querySelectorAll(".v3-cl-card video").length === 2), "MV: เรนเดอร์ครบ → การ์ดแสดงวิดีโอ Take A");
+    await page.click("#v3ClJoin");
+    await page.waitForSelector("#v3ClOut a", { timeout: 20000 });
+    ok(true, "MV: 🎬 Export MP4 (เสียง master)");
+    await shot("v3p66_mv_1440.png");
+    await goto("#/create/clone");
+    await page.waitForFunction(() => RMB.v3.clone.state().kind === "clone" && document.querySelectorAll("#v3ClGrid .v3-cl-card").length === 2);
+    ok(await page.evaluate(() => document.querySelector(".v3-cl-title").textContent === "Clone Mode" && !document.querySelector(".v3-mv-shot")), "กลับ Clone Mode → แผน Clone เดิม (ไม่มีป้าย vocal / broll)");
 
     // ---------------- P6.7 Before / After Pro ----------------
     const cplan = await page.evaluate(async () => RMB.api("api/clone/plan?id=" + RMB.v3.clone.state().plan));

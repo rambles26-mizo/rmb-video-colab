@@ -15,6 +15,7 @@ export const ROUTES = [
   { path: "enhance/compare", icon: "arrows", group: "enhance", label: "Before / After", legacy: { view: "tools", sub: "up" } },
   { path: "production/drama", icon: "film", studio: "drama", group: "production", label: "Drama / Storyboard", param: "tab",
     tabs: ["script", "chars", "scenes", "shots", "timeline", "all"], legacy: { view: "story" } },
+  { path: "production/mv", icon: "mic", group: "production", label: "MV / Concert", legacy: { view: "story", storyTab: "chars" } },
   { path: "production/music", icon: "music", studio: "music", group: "production", label: "Music Studio", legacy: { view: "home", studio: "music" } },
   { path: "production/3d", icon: "cube", studio: "cpp3d", group: "production", label: "3D Scene", legacy: { view: "tools", sub: "c3" } },
   { path: "production/gallery", icon: "folder", studio: "gallery", group: "production", label: "Gallery", legacy: { view: "gallery" } },

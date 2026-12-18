@@ -51,6 +51,9 @@ async def run_browser() -> None:
         subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=320x180:rate=24", "-f", "lavfi",
                         "-i", "sine=frequency=330", "-t", "7", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest",
                         os.path.join(work, "refmods", "dance.mp4")], check=True)      # P6.5 Clone Mode
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=90:duration=6", "-f", "lavfi",
+                        "-i", "sine=frequency=1000:duration=5", "-filter_complex", "[0:a]volume=0.05[q];[1:a]volume=0.9[l];[q][l]concat=n=2:v=0:a=1",
+                        os.path.join(work, "refmods", "song.wav")], check=True)       # P6.6 MV / Concert
         sample = os.path.join(tmp, "sample.mp4")
         subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=160x96:rate=24",
                         "-t", "1", "-c:v", "libx264", "-pix_fmt", "yuv420p", sample], check=True)

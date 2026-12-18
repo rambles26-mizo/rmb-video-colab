@@ -57,7 +57,7 @@ STATIC = os.path.join(HERE, "static")
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".webp")
 VIDEO_EXT = (".mp4", ".mov", ".webm", ".mkv")
 AUDIO_EXT = (".wav", ".mp3", ".flac", ".m4a", ".ogg", ".aac")
-UI_VERSION = "2.26.0"
+UI_VERSION = "2.27.0"
 DEFAULT_WORK_DIR = "/content/drive/MyDrive/ComfyUI/RMB_Video_Source"
 
 
@@ -1563,14 +1563,19 @@ async def api_clone_plan_create(request):
     ctx = request.app["ctx"]
     try:
         b = await request.json()
-        plan = await asyncio.to_thread(ctx.clones.create, b.get("source"), b.get("face", ""), b.get("name", ""),
-                                       b.get("engine", "h3"), b.get("chunk_seconds") or clone_mode.CHUNK_SECONDS,
-                                       b.get("audio", "source"))
+        if b.get("kind") == "mv":      # 🎤 v3 P6.6 MV / Concert: {"kind": "mv", "song", "chars": [...], "theme", "aspect"}
+            plan = await asyncio.to_thread(ctx.clones.create_mv, b.get("song") or b.get("source"), b.get("chars") or [],
+                                           b.get("theme", ""), b.get("name", ""), b.get("aspect", "16:9"),
+                                           b.get("chunk_seconds") or clone_mode.CHUNK_SECONDS)
+        else:
+            plan = await asyncio.to_thread(ctx.clones.create, b.get("source"), b.get("face", ""), b.get("name", ""),
+                                           b.get("engine", "h3"), b.get("chunk_seconds") or clone_mode.CHUNK_SECONDS,
+                                           b.get("audio", "source"), b.get("chain", True) is not False)
     except ValueError as e:
         return J({"error": str(e) or "ข้อมูลไม่ถูกต้อง"}, 400)
     except RuntimeError as e:
         return J({"error": str(e)}, 500)
-    ctx.slog.add(f"🧬 Clone: สร้างแผน {plan['id']} จาก refmods/{plan['source']} · {len(plan['chunks'])} ชิ้น")
+    ctx.slog.add(f"{'🎤 MV' if plan.get('kind') == 'mv' else '🧬 Clone'}: สร้างแผน {plan['id']} จาก refmods/{plan['source']} · {len(plan['chunks'])} ชิ้น")
     return J(_clone_view(ctx, plan))
 
 
@@ -1684,19 +1689,22 @@ async def api_clone_upscale(request):
         k = clone_mode.take_index(plan["chunks"][i])
         if k is None:
             return J({"error": f"ชิ้นที่ {i + 1} ยังไม่มีผลเรนเดอร์"}, 400)
-        picks.append((i, k, plan["chunks"][i]["takes"][k]["file"]))
+        picks.append((i, k, plan["chunks"][i]["takes"][k]["file"], plan["chunks"][i].get("shot")))
     if not picks:
         return J({"error": "เลือกชิ้นที่จะ Upscale ก่อน"}, 400)
     jobs = []
     try:
-        for i, k, f in picks:     # 1 ไฟล์ = 1 งาน (ล้าง VRAM ทุกไฟล์ และติดตามผลรายชิ้นได้)
-            job = ctx.jobs.submit_upscale({"files": [f], "upscale": b.get("upscale") or "", "name": f"{plan['name']}_c{i + 1:02d}"})
+        reg = ctx.registry() or {}
+        for i, k, f, shot in picks:     # 1 ไฟล์ = 1 งาน (ล้าง VRAM ทุกไฟล์ และติดตามผลรายชิ้นได้)
+            key = clone_mode.smart_upscaler(reg, b.get("upscale") or "", shot)   # Smart: vocal → SeedVR2 · broll → FlashVSR
+            job = ctx.jobs.submit_upscale({"files": [f], "upscale": key, "name": f"{plan['name']}_c{i + 1:02d}"})
             jobs.append((i, k, job["id"]))
     except ValueError as e:
         return J({"error": str(e)}, 400)
     plan = await asyncio.to_thread(ctx.clones.set_upscale, plan["id"], jobs)
     ctx.slog.add(f"🧬 Clone {plan['id']}: ส่ง Upscale {len(jobs)} ชิ้น ({b.get('upscale')})")
-    return J({"ok": True, "jobs": [{"chunk": i, "job": j} for i, _, j in jobs], "plan": _clone_view(ctx, plan)})
+    return J({"ok": True, "jobs": [{"chunk": i, "job": j, "upscale": ctx.jobs.jobs[j]["request"]["upscale"]} for i, _, j in jobs],
+              "plan": _clone_view(ctx, plan)})
 
 
 @routes.post("/api/clone/zip")
@@ -1762,16 +1770,15 @@ async def api_clone_join(request):
         if not p:
             return J({"error": f"ไม่พบวิดีโอ outputs/{f}"}, 404)
         paths.append(p)
-    if len(paths) == 1:
-        d = os.path.join(ctx.output_dir, CLONE_SUB)
-        os.makedirs(d, exist_ok=True)
-        dst = naming.unique(os.path.join(d, f"{plan['name']}_{time.strftime('%Y%m%d_%H%M%S')}_FULL.mp4"))
-        await asyncio.to_thread(shutil.copyfile, paths[0], dst)
-        res = {"ok": True, "file": os.path.relpath(dst, ctx.output_dir).replace(os.sep, "/"), "shots": 1}
-    else:
-        res, status = await _concat_paths(ctx, paths, plan["name"], b.get("fps"), None, sub=CLONE_SUB)
-        if status != 200:
-            return J(res, status)
+    # ตัดแต่ละคลิปให้ยาวเท่าชิ้นต้นฉบับ (เช่น H3 ปัดเป็น 17k+5 เฟรม → 6.58 วิ) ภาพจึงตรงกับเสียงต้นฉบับ / master ทั้งเพลง
+    trims = []
+    for p, ch in zip(paths, plan["chunks"]):
+        want = round(float(ch["end"]) - float(ch["start"]), 3)
+        dur = await asyncio.to_thread(_media_duration, p) or 0
+        trims.append([0, want] if dur > want + 0.02 else None)
+    res, status = await _concat_paths(ctx, paths, plan["name"], b.get("fps"), trims if any(trims) else None, sub=CLONE_SUB)
+    if status != 200:
+        return J(res, status)
     audio = b.get("audio") if b.get("audio") in ("source", "ai") else plan.get("audio", "source")
     if audio == "source":
         out = os.path.join(ctx.output_dir, res["file"])
