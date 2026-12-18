@@ -9,6 +9,7 @@ import { mountShell } from "./shell.js";
 import { mountWorkspace } from "./workspace.js";
 import { mountHome } from "./pages/home.js";
 import { mountDrama } from "./pages/drama.js";
+import { mountAssets } from "./pages/assets.js";
 
 const RMB = window.RMB;
 const html = document.documentElement;
@@ -157,5 +158,12 @@ if (isV3) {
   catch (e) { console.error("[rmb v3] drama", e); }
 }
 
-RMB.v3 = { store, routes: ROUTES, groups: GROUPS, parse, format, go, shell, workspace, home, drama, active: isV3, isLeader: () => leader, ready: true };
+// ---------------- P5 คลัง Asset: #/create/assets (เฉพาะโหมด v3) ----------------
+let assets = null;
+if (isV3) {
+  try { assets = mountAssets({ store, RMB }); }
+  catch (e) { console.error("[rmb v3] assets", e); }
+}
+
+RMB.v3 = { store, routes: ROUTES, groups: GROUPS, parse, format, go, shell, workspace, home, drama, assets, active: isV3, isLeader: () => leader, ready: true };
 html.dataset.v3Ready = "1";
