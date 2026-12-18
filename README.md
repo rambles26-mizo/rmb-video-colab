@@ -39,6 +39,10 @@
 | 6 | คู่มือหน้าเว็บ |
 | 7 | ปิดทุกอย่างและซิงก์ Drive |
 
+## v2.29: ธีม Neo-gradient สว่าง (โหมด v3)
+- โหมด v3 เปิดมาเป็นธีมสว่างโทนลาเวนเดอร์-ฟ้าอ่อน การ์ดกระจกขาว ตัวหนังสือ slate เข้ม · เมนูที่เลือกและการ์ดโหมดที่เลือกเป็นแคปซูลไล่สีน้ำเงิน-ม่วง
+- กด 🌙 มุมขวาบนเพื่อกลับธีมมืด (v3 จำแยกจาก Classic) · โหมด Classic หน้าตาเหมือนเดิม
+
 ## v2.28: ย้าย Drive เป็น RMB_Studio (P7)
 - โฟลเดอร์ศูนย์กลางเปลี่ยนชื่อจาก `MyDrive/RMB_AutoFlow` เป็น `MyDrive/RMB_Studio` ในที่ (folder ID เดิม Broker / LINE / n8n ใช้ต่อได้) · Studio, AutoFlow worker, Automate Flow และ NUC หาชื่อใหม่เอง ชื่อเดิมก็ยังใช้ได้
 - เปิด notebook แล้วรันในเซลล์โค้ด: `!python /content/rmb-video-colab/tools/migrate_layout.py` (ดูแผน) → ใส่ `--apply` เพื่อทำจริง → `--verify` ตรวจ (ต้องขึ้น ✅ ผ่าน)
