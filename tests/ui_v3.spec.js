@@ -732,6 +732,33 @@ function ok(cond, msg) {
     ok(w2r.timing && typeof w2r.timing.sample === "number" && w2r.done.includes("load"), "W2: งานจริงได้ timing + stage_done จาก backend: " + JSON.stringify(w2r.timing));
     ok(/^\d+:\d\d$/.test(w2r.total) && w2r.pipe.slice(0, 3).every((s) => s === "done") && /seed \d+/.test(w2r.meta), `W2: เวลารวม ${w2r.total} · ขั้นติ๊ก ${w2r.pipe.join(",")} · ${w2r.meta} · ${w2r.dbg.join(" ")}`);
     await shot("v3w2_video_1440.png");
+    // ---- v2.32 ลบ 2 ทางเลือก + Undo 5 วิ
+    const delRel = await page.evaluate(() => [RMB.currentOutput.subfolder, RMB.currentOutput.filename].filter(Boolean).join("/"));
+    ok(await page.evaluate(() => !document.getElementById("v3DelBtn").disabled), "ปุ่ม 🗑 ลบ ในแถวปุ่มลัด (มีไฟล์บนจอ)");
+    await page.click("#v3DelBtn");
+    ok(await page.evaluate(() => !document.getElementById("v3Del").hidden && document.activeElement.id === "v3DelSoft"
+      && document.querySelector("#v3DelSoft b").textContent === "ซ่อนจากโปรแกรม (เก็บไฟล์ใน Drive)" && document.querySelector("#v3DelHard b").textContent === "ลบถาวร (ทั้งโปรแกรมและ Drive)"
+      && getComputedStyle(document.getElementById("v3DelHard")).backgroundColor === "rgb(220, 38, 38)" && document.getElementById("v3DelCancel").textContent === "ยกเลิก"),
+      "คลิก 🗑 ครั้งเดียว → กล่อง 3 ปุ่ม (ซ่อน · ลบถาวรสีแดง · ยกเลิก) โฟกัสที่ปุ่มซ่อน");
+    await page.keyboard.press("Escape");
+    ok(await page.evaluate(() => document.getElementById("v3Del").hidden && document.getElementById("delModal").hidden), "Esc = ยกเลิก (กล่องเดิมของ Classic ไม่เปิด)");
+    await page.click("#v3DelBtn");
+    await page.click("#v3DelSoft");
+    ok(await page.evaluate(() => document.getElementById("stageVideo").hidden && !document.getElementById("stageEmpty").hidden), "ซ่อน → จอพรีวิวว่างทันที (ก่อนเซิร์ฟเวอร์ตอบ)");
+    await page.waitForFunction(() => !document.getElementById("v3UndoToast").hidden, null, { timeout: 5000 });
+    ok(await page.evaluate(() => document.getElementById("v3Del").hidden && !document.getElementById("v3UndoToast").hidden
+      && !document.getElementById("v3UndoBtn").hidden && document.getElementById("v3UndoBtn").textContent.startsWith("Undo (5")
+      && document.getElementById("stageVideo").hidden && !document.getElementById("stageEmpty").hidden), "แถบแจ้ง + ปุ่ม Undo 5 วิ");
+    await page.waitForFunction(async (f) => (await (await fetch("api/history/hidden")).json()).files.includes(f), delRel, { timeout: 5000 });
+    ok(true, "ไฟล์อยู่ในรายการซ่อน (ไฟล์ใน Drive ยังอยู่)");
+    await page.click("#v3UndoBtn");
+    await page.waitForFunction(async (f) => !(await (await fetch("api/history/hidden")).json()).files.includes(f), delRel, { timeout: 5000 });
+    ok(await page.evaluate(() => document.getElementById("v3UndoTxt").textContent.includes("แสดงกลับมาแล้ว")), "Undo → แสดงกลับมา (ยกเลิกเฉพาะรายการนี้)");
+    await page.evaluate((f) => RMB.askDelete({ kind: "output", file: f, name: f }), delRel);
+    await page.click("#v3DelHard");
+    await page.waitForFunction(() => /ลบถาวรแล้ว \d+ ไฟล์/.test(document.getElementById("v3UndoTxt").textContent) && document.getElementById("v3UndoBtn").hidden, null, { timeout: 10000 });
+    ok(await page.evaluate(async (f) => (await fetch("api/outputs/" + f)).status === 404, delRel), "ลบถาวร → ไฟล์หายจาก outputs/ · ไม่มีปุ่ม Undo");
+    ok(await page.evaluate(() => document.getElementById("v3DelBtn").disabled), "จอว่าง → ปุ่ม 🗑 กดไม่ได้");
     await goto("#/create/image");
     ok(await page.evaluate(() => document.documentElement.classList.contains("v3-ws2") && getComputedStyle(document.getElementById("v3DurCell")).display === "none"
       && [...document.querySelectorAll("#inModes button")].filter((b) => getComputedStyle(b).display !== "none").length === 1), "W2: หน้า Image = 2 คอลัมน์ · ไม่มีช่องความยาว · โหมดเดียว");

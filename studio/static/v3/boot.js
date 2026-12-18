@@ -13,6 +13,7 @@ import { mountAssets } from "./pages/assets.js";
 import { mountClone } from "./pages/clone.js";
 import { mountCompare } from "./pages/compare.js";
 import { mountWs2 } from "./parts/ws2.js";
+import { mountDelete } from "./parts/delete.js";
 
 const RMB = window.RMB;
 const html = document.documentElement;
@@ -188,6 +189,12 @@ if (isV3) {
   try { ws2 = mountWs2({ store, RMB }); }
   catch (e) { console.error("[rmb v3] ws2", e); }
 }
+// ---------------- v2.32 ลบ 2 ทางเลือก + Undo 5 วิ (เฉพาะโหมด v3) ----------------
+let del = null;
+if (isV3) {
+  try { del = mountDelete({ store, RMB }); }
+  catch (e) { console.error("[rmb v3] delete", e); }
+}
 
-RMB.v3 = { store, routes: ROUTES, groups: GROUPS, parse, format, go, shell, workspace, home, drama, assets, clone, compare, ws2, active: isV3, isLeader: () => leader, ready: true };
+RMB.v3 = { store, routes: ROUTES, groups: GROUPS, parse, format, go, shell, workspace, home, drama, assets, clone, compare, ws2, del, active: isV3, isLeader: () => leader, ready: true };
 html.dataset.v3Ready = "1";
