@@ -364,6 +364,71 @@ function ok(cond, msg) {
     await shot("v3p4_drama_390.png");
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.evaluate(() => { S.shots = [{ prompt: "", seconds: 5, chain: false }]; RMB.renderShots(); RMB.save(); });
+
+    // ---------------- P5 คลัง Asset ----------------
+    await goto("#/create/assets");
+    await page.waitForSelector("#v3AsGrid .v3-as-card");
+    const as1 = await page.evaluate(() => ({
+      on: document.documentElement.classList.contains("v3-assets-on") && getComputedStyle(document.getElementById("v3Assets")).display === "grid",
+      legacy: getComputedStyle(document.getElementById("stChars")).display, side: getComputedStyle(document.getElementById("storySide")).display,
+      tabs: getComputedStyle(document.getElementById("storySeg")).display,
+      tag: document.querySelector('#v3AsGrid .v3-as-card[data-file="from_image/hero.png"] .v3-as-cb b')?.textContent,
+      mention: "@" + RMB.mention.mentionOf("from_image/hero.png") }));
+    ok(as1.on && as1.legacy === "none" && as1.side === "none" && as1.tabs === "none", "#/create/assets → คลัง Asset v3 (ซ่อนหน้าตัวละครเดิม / แท็บ Drama)");
+    ok(as1.tag === as1.mention && as1.tag === "@hero", "การ์ดแสดง @tag เดียวกับเมนู @: " + as1.tag);
+    const png = await (await page.request.get(BASE + "/api/refmods/from_image/hero.png")).body();
+    await page.setInputFiles("#v3AsFile", { name: "city night.png", mimeType: "image/png", buffer: png });
+    await page.waitForSelector('#v3AsGrid .v3-as-card[data-file="city_night.png"]', { timeout: 15000 });
+    ok(true, "⬆ อัปโหลด → การ์ดใหม่ city_night.png (ชื่อไฟล์ถูกทำความสะอาด)");
+    await page.click('#v3AsGrid .v3-as-card[data-file="from_image/hero.png"]');
+    ok(await page.evaluate(() => document.getElementById("v3AsTag").textContent === "@hero" && document.getElementById("v3AsPath").textContent === "refmods/from_image/hero.png"
+      && !document.getElementById("v3AsInsert").disabled), "เลือกการ์ด → แผงขวา: @hero + ที่อยู่ไฟล์ + ปุ่มแทรก");
+    await page.selectOption("#v3AsTarget", "shot:0");
+    await page.click("#v3AsInsert");
+    ok(await page.evaluate(() => S.shots[0].prompt === "@hero" && S.pictures.some((p) => p.file === "from_image/hero.png" && p.name === "hero")),
+      "แทรก → ช็อต 1 ได้ @hero + ภาพเข้าช่อง <Picture N> (เหมือนเมนู @)");
+    await page.click("#v3AsInsert");
+    ok(await page.evaluate(() => S.shots[0].prompt === "@hero"), "แทรกซ้ำไม่เพิ่ม @hero ซ้ำ");
+    await page.selectOption("#v3AsMKind", "character");
+    await page.fill("#v3AsMTags", "lead, #rain");
+    await page.check("#v3AsMFav");
+    await page.click("#v3AsSave");
+    await page.waitForFunction(() => !!document.querySelector('#v3AsGrid .v3-as-card[data-file="from_image/hero.png"] .v3-as-k'));
+    const meta = await page.evaluate(async () => (await (await fetch("api/assets")).json()).items.find((x) => x.file === "from_image/hero.png").meta);
+    ok(JSON.stringify(meta) === '{"kind":"character","tags":["lead","rain"],"fav":true}', "บันทึกประเภท / แท็ก / ดาว → refmods/from_image/hero.png.meta.json");
+    ok(await page.evaluate(() => document.querySelector("#v3AsGrid .v3-as-card").dataset.file === "from_image/hero.png"), "การ์ดติดดาวขึ้นก่อน");
+    await page.selectOption("#v3AsKind", "character");
+    ok(await page.evaluate(() => document.querySelectorAll("#v3AsGrid .v3-as-card").length === 1), "กรองประเภท ตัวละคร → 1 การ์ด");
+    await page.selectOption("#v3AsKind", "all");
+    await page.fill("#v3AsQ", "#rain");
+    ok(await page.evaluate(() => document.querySelectorAll("#v3AsGrid .v3-as-card").length === 1), "ค้น #rain → 1 การ์ด");
+    await page.fill("#v3AsQ", "");
+    await shot("v3p5_assets_1440.png");
+    await page.click('#v3AsGrid .v3-as-card[data-file="city_night.png"]');
+    await page.click("#v3AsDel");
+    ok(await page.evaluate(() => document.getElementById("v3AsDel").classList.contains("armed")), "ลบ: กดครั้งแรก = ยืนยันก่อน");
+    await page.click("#v3AsDel");
+    await page.waitForFunction(() => !document.querySelector('#v3AsGrid .v3-as-card[data-file="city_night.png"]') && /\(1\)/.test(document.getElementById("v3AsTrash").textContent));
+    ok(true, "ย้าย city_night.png ไปถังขยะ · ปุ่ม ถังขยะ (1)");
+    await page.click("#v3AsTrash");
+    await page.waitForSelector("#v3AsTrashList button[data-name]");
+    await page.click("#v3AsTrashList button[data-name]");
+    await page.waitForSelector('#v3AsGrid .v3-as-card[data-file="city_night.png"]');
+    ok(await page.evaluate(() => RMB.state.media.images.includes("city_night.png")), "♻ กู้คืนจากถังขยะ → กลับมาในรายการ + เมนู @");
+    await page.click("#v3AsTrashClose");
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await page.waitForTimeout(150);
+    ok(await page.evaluate(() => { const r = document.getElementById("v3Assets").getBoundingClientRect(); return r.bottom <= innerHeight && r.right <= innerWidth; }),
+      "1366×768: คลัง Asset พอดีจอ");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(200);
+    ok(await page.evaluate(() => document.documentElement.scrollWidth <= 391), "390 px: คลัง Asset ไม่ล้นจอ");
+    await shot("v3p5_assets_390.png");
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await goto("#/production/drama/chars");
+    ok(await page.evaluate(() => !document.documentElement.classList.contains("v3-assets-on") && getComputedStyle(document.getElementById("v3Assets")).display === "none"
+      && getComputedStyle(document.getElementById("stChars")).display !== "none"), "Drama → ตัวละคร ยังเป็นหน้าเดิม (คลัง Asset เฉพาะ #/create/assets)");
+    await page.evaluate(() => { S.shots = [{ prompt: "", seconds: 5, chain: false }]; RMB.renderShots(); RMB.save(); });
     await goto("#/system/telemetry");
 
     // Back ของเบราว์เซอร์ใช้ได้

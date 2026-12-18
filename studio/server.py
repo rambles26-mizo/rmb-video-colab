@@ -43,6 +43,7 @@ import music_bridge  # noqa: E402
 import studios  # noqa: E402
 import overview  # noqa: E402
 import charsheet  # noqa: E402
+import assets as assetlib  # noqa: E402
 import pipeline_manifest as pm  # noqa: E402
 import pipeline_runner  # noqa: E402
 import pipeline_webhook  # noqa: E402
@@ -52,7 +53,7 @@ STATIC = os.path.join(HERE, "static")
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".webp")
 VIDEO_EXT = (".mp4", ".mov", ".webm", ".mkv")
 AUDIO_EXT = (".wav", ".mp3", ".flac", ".m4a", ".ogg", ".aac")
-UI_VERSION = "2.22.1"
+UI_VERSION = "2.23.0"
 DEFAULT_WORK_DIR = "/content/drive/MyDrive/ComfyUI/RMB_Video_Source"
 
 
@@ -474,9 +475,16 @@ async def api_refmod_file(request):
     return web.FileResponse(p) if p else J({"error": "not found"}, 404)
 
 
+def _trash_dir(ctx) -> str:
+    """ถังขยะของ refmods/: <RMB_AUTOFLOW_ROOT>/_System/trash/refmods (ถ้ามีโฟลเดอร์ AutoFlow บน Drive) ไม่งั้น WORK_DIR/_System/trash/refmods"""
+    af = os.environ.get("RMB_AUTOFLOW_ROOT") or pm.DEFAULT_AUTOFLOW_ROOT
+    base = af if os.path.isdir(af) else ctx.work_dir
+    return os.path.join(base, "_System", "trash", "refmods")
+
+
 @routes.post("/api/delete_refmod")
 async def api_delete_refmod(request):
-    """🗑 ลบไฟล์ใน WORK_DIR/refmods/ บน Drive (ถาวร) {"file": "char/alice.png"}
+    """🗑 ลบไฟล์ใน WORK_DIR/refmods/ {"file": "char/alice.png"} · v2.23: ย้ายไปถังขยะ _System/trash/refmods/ (กู้คืนได้)
     จำกัดให้อยู่ใต้ refmods/ เท่านั้น และเป็นไฟล์สื่อ (ภาพ/วิดีโอ/เสียง) ไม่ลบโฟลเดอร์"""
     ctx = request.app["ctx"]
     try:
@@ -493,14 +501,72 @@ async def api_delete_refmod(request):
         return J({"error": "ไม่พบไฟล์"}, 404)
     if not p.lower().endswith(IMAGE_EXT + VIDEO_EXT + AUDIO_EXT):
         return J({"error": "ลบได้เฉพาะไฟล์ภาพ/วิดีโอ/เสียง"}, 400)
+    rel = os.path.relpath(p, root).replace("\\", "/")
     try:
-        await asyncio.to_thread(os.remove, p)
+        name = await asyncio.to_thread(assetlib.trash_file, root, rel, _trash_dir(ctx))
     except FileNotFoundError:
         return J({"error": "ไม่พบไฟล์"}, 404)
     except OSError as e:
         return J({"error": f"ลบไม่สำเร็จ: {e.strerror}"}, 500)
-    ctx.slog.add(f"🗑 ลบ refmods/{rel} ออกจาก Drive แล้ว")
-    return J({"ok": True, "deleted": rel, "media": ctx.ref_media()})
+    ctx.slog.add(f"🗑 ย้าย refmods/{rel} ไปถังขยะ _System/trash/refmods/{name}")
+    return J({"ok": True, "deleted": rel, "trashed": name, "media": ctx.ref_media()})
+
+
+# ------------------------------------------------------------ v3 P5 คลัง Asset
+@routes.get("/api/assets")
+async def api_assets(request):
+    """ไฟล์ใน refmods/ พร้อมข้อมูลเสริม (.meta.json) + ตัวละครที่ใช้ไฟล์ + จำนวนไฟล์ในถังขยะ"""
+    ctx = request.app["ctx"]
+
+    def build():
+        media = ctx.ref_media()
+        return {"items": assetlib.list_assets(ctx.input_dir, media, _load_chars(ctx)), "kinds": list(assetlib.KINDS),
+                "trash": len(assetlib.list_trash(_trash_dir(ctx))), "media": media}
+    return J(await asyncio.to_thread(build))
+
+
+@routes.post("/api/assets/meta")
+async def api_assets_meta(request):
+    """บันทึกข้อมูลเสริม {"file", "kind"?, "scope"?, "tags"?, "note"?, "fav"?} → refmods/<file>.meta.json"""
+    ctx = request.app["ctx"]
+    try:
+        b = await request.json()
+    except ValueError:
+        return J({"error": "ข้อมูลไม่ถูกต้อง"}, 400)
+    rel = str(b.get("file") or "").strip()
+    p = _safe(ctx.input_dir, rel)
+    if not p or not os.path.isfile(p) or not p.lower().endswith(IMAGE_EXT + VIDEO_EXT + AUDIO_EXT):
+        return J({"error": "ไม่พบไฟล์ใน refmods/"}, 404)
+    try:
+        meta = await asyncio.to_thread(assetlib.write_meta, ctx.input_dir, rel, b)
+    except ValueError as e:
+        return J({"error": str(e)}, 400)
+    return J({"ok": True, "file": rel, "meta": meta})
+
+
+@routes.get("/api/assets/trash")
+async def api_assets_trash(request):
+    return J({"items": await asyncio.to_thread(assetlib.list_trash, _trash_dir(request.app["ctx"]))})
+
+
+@routes.post("/api/assets/restore")
+async def api_assets_restore(request):
+    """กู้คืนจากถังขยะ {"name": "<ชื่อในถัง>"} → กลับที่เดิมใน refmods/"""
+    ctx = request.app["ctx"]
+    try:
+        b = await request.json()
+    except ValueError:
+        return J({"error": "ข้อมูลไม่ถูกต้อง"}, 400)
+    try:
+        rel = await asyncio.to_thread(assetlib.restore, ctx.input_dir, _trash_dir(ctx), str(b.get("name") or ""))
+    except ValueError as e:
+        return J({"error": str(e)}, 400)
+    except (FileNotFoundError, KeyError):
+        return J({"error": "ไม่พบไฟล์ในถังขยะ"}, 404)
+    except OSError as e:
+        return J({"error": f"กู้คืนไม่สำเร็จ: {e.strerror}"}, 500)
+    ctx.slog.add(f"♻ กู้คืน refmods/{rel} จากถังขยะ")
+    return J({"ok": True, "file": rel, "media": ctx.ref_media()})
 
 
 @routes.post("/api/refmods/upload")

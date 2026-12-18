@@ -15,12 +15,14 @@
     $("#delNote").textContent = "";
     $("#delUi").hidden = file;
     $("#delWarn").hidden = !file;
-    $("#delWarn").textContent = file ? `⚠️ ไฟล์นี้จะถูกลบออกจาก WORK_DIR/${base}/ บน Google Drive ถาวร กู้คืนจาก Studio ไม่ได้` +
-      (t.kind === "output" ? " (ภาพปกและไฟล์ .json ที่ชื่อเดียวกันจะถูกลบด้วย)" : "") : "";
+    $("#delWarn").textContent = !file ? "" : t.kind === "refmod"
+      ? "♻ ไฟล์นี้จะถูกย้ายไปถังขยะ _System/trash/refmods/ บน Google Drive (กู้คืนได้ที่ Clone & Assets โหมด v3)"
+      : `⚠️ ไฟล์นี้จะถูกลบออกจาก WORK_DIR/${base}/ บน Google Drive ถาวร กู้คืนจาก Studio ไม่ได้` +
+      (t.kind === "output" ? " (ภาพปกและไฟล์ .json ที่ชื่อเดียวกันจะถูกลบด้วย)" : "");
     $("#delUi").disabled = $("#delBoth").disabled = false;
     $("#delBoth").classList.remove("armed");
-    $("#delBoth b").textContent = file ? "🔥 ยืนยันลบถาวร" : "🔥 ลบออกทั้งสองที่ (ลบถาวรจาก Drive)";
-    $("#delBothS").textContent = file ? `ลบ ${base}/${t.file} ทันที` : "ลบไฟล์วิดีโอ .mp4, ภาพปก .png/.jpg และไฟล์เมตา .json ของงานนี้ออกจาก outputs/ ทันที กู้คืนจาก Studio ไม่ได้";
+    $("#delBoth b").textContent = t.kind === "refmod" ? "🗑 ย้ายไปถังขยะ" : file ? "🔥 ยืนยันลบถาวร" : "🔥 ลบออกทั้งสองที่ (ลบถาวรจาก Drive)";
+    $("#delBothS").textContent = t.kind === "refmod" ? `ย้าย ${base}/${t.file} ไป _System/trash/` : file ? `ลบ ${base}/${t.file} ทันที` : "ลบไฟล์วิดีโอ .mp4, ภาพปก .png/.jpg และไฟล์เมตา .json ของงานนี้ออกจาก outputs/ ทันที กู้คืนจาก Studio ไม่ได้";
     openModal("#delModal");
   };
 
@@ -33,7 +35,7 @@
       if (target.kind === "refmod") {
         const r = await api("api/delete_refmod", { file: target.file });
         $("#delModal").hidden = true;
-        toast(`🔥 ลบ refmods/${target.file} แล้ว`, 4500);
+        toast(`🗑 ย้าย refmods/${target.file} ไปถังขยะแล้ว (กู้คืนได้)`, 4500);
         if (RMB.state) RMB.state.media = r.media;
         RMB.renderRefmods?.(); RMB.renderSlots?.();
         return;

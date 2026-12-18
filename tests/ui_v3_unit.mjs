@@ -4,6 +4,7 @@ import { createStore, systemFromStatus, jobsFromList, levelOf, stepOfPipeline, s
 import { DICT, KEYWORDS } from "../studio/static/v3/i18n.js";
 import { ROUTES, GROUPS, parse, format, toLegacy, fromLegacy, sameLegacy } from "../studio/static/v3/router.js";
 import { inboxFrom, stepClass } from "../studio/static/v3/pages/home.js";
+import { tagOf, filterAssets, countTypes, appendToken, sizeLabel } from "../studio/static/v3/pages/assets.js";
 import { shotState, groupScenes, matchShot, summary, refTags, takeLetter } from "../studio/static/v3/pages/drama.js";
 import { WORKSPACES, IN_MODES, outputsFor, countsFor, sourceOf, resOf } from "../studio/static/v3/parts/outputs.js";
 
@@ -213,6 +214,31 @@ function ok(cond, msg) {
   ok(sm.seconds === 20 && sm.clips === 4 && sm.approved === 1 && sm.missing === 0 && summary([{ prompt: "x" }, { prompt: " " }]).missing === 1, "สรุป: ไม่นับช็อตนอกตอน · Render missing นับเฉพาะช็อตที่มี Prompt");
   ok(refTags("@hero meets @city and @hero again").join() === "@hero,@city" && refTags("").length === 0, "ดึง @tag จาก Prompt (ไม่ซ้ำ)");
   ok(takeLetter(0) === "A" && takeLetter(1) === "B" && takeLetter(26) === "27" && takeLetter(-1) === "" && takeLetter("x") === "", "ตัวอักษร Take: 0 → A, 1 → B");
+}
+
+
+// ---------------- P5 คลัง Asset ----------------
+{
+  const mo = (f) => (f === "from_image/hero.png" ? "from_image_hero" : f.split("/").pop().replace(/\.[^.]+$/, ""));
+  const it = [
+    { file: "from_image/hero.png", type: "image", mtime: 5, meta: { kind: "character", tags: ["hero", "rain"], scope: "mv01" }, chars: ["Tine"] },
+    { file: "city.png", type: "image", mtime: 9, meta: {} },
+    { file: "from_music/song.mp3", type: "audio", mtime: 7, title: "Rain Song", meta: { fav: true } },
+    { file: "clip.mp4", type: "video", mtime: 8, meta: { kind: "location" } },
+  ];
+  ok(tagOf(it[0], mo) === "@from_image_hero" && tagOf(it[1]) === "@city" && tagOf(it[2]) === "Rain Song" && tagOf(it[3]) === "clip",
+    "@tag ของการ์ด = ชื่อเดียวกับเมนู @ (mentionOf) · เสียงใช้ชื่อเพลง");
+  ok(filterAssets(it, {}).map((x) => x.file).join() === "from_music/song.mp3,city.png,clip.mp4,from_image/hero.png", "เรียง: ติดดาวก่อน แล้วใหม่สุด");
+  ok(filterAssets(it, { type: "image" }).length === 2 && filterAssets(it, { kind: "character" }).length === 1, "กรองชนิดไฟล์ / ประเภท");
+  ok(filterAssets(it, { scope: "global" }).length === 3 && filterAssets(it, { scope: "project", project: "mv01" }).length === 1
+    && filterAssets(it, { scope: "project", project: null }).length === 0, "ขอบเขต: ทุกโปรเจกต์ / เฉพาะโปรเจกต์นี้");
+  ok(filterAssets(it, { q: "#rain" }).length === 2 && filterAssets(it, { q: "tine" }).length === 1 && filterAssets(it, { q: "@from_image_hero" }, mo).length === 1
+    && filterAssets(it, { fav: true }).length === 1, "ค้นหา: แท็ก / ชื่อเพลง / ตัวละคร / @tag · เฉพาะติดดาว");
+  ok(JSON.stringify(countTypes(it)) === '{"all":4,"image":2,"video":1,"audio":1}', "นับตามชนิดไฟล์");
+  ok(appendToken("hero walks", "@hero") === "hero walks @hero" && appendToken("@hero walks", "@hero") === "@hero walks"
+    && appendToken("", "<Audio 1>") === "<Audio 1>" && appendToken("x <Audio 1>.", "<Audio 1>") === "x <Audio 1>." && appendToken("a @hero2", "@hero") === "a @hero2 @hero",
+    "แทรกท้าย Prompt ไม่ซ้ำ (@hero ≠ @hero2)");
+  ok(sizeLabel(512) === "512 B" && sizeLabel(2048) === "2 KB" && sizeLabel(3 << 20) === "3.0 MB", "ขนาดไฟล์");
 }
 
 console.log(`ALL OK (${checks} checks)`);

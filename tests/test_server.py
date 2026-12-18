@@ -945,6 +945,35 @@ async def main():
                "delete_refmod ลบไฟล์ใน refmods/ แล้วคืนรายการใหม่")
             async with s.post(f"{base}/api/delete_refmod", json={"file": "to_delete.png"}) as r:
                 ok(r.status == 404, "delete_refmod ไฟล์ที่ไม่มี → 404")
+            # v2.23 คลัง Asset: ลบ = ถังขยะ (กู้คืนได้) + .meta.json
+            ok(dj.get("trashed", "").endswith("__to_delete.png"), "delete_refmod ย้ายไปถังขยะ (_System/trash/refmods/)")
+            async with s.get(f"{base}/api/assets/trash") as r:
+                tj = await r.json()
+            ok(r.status == 200 and [x["file"] for x in tj["items"]] == ["to_delete.png"], "GET /api/assets/trash")
+            async with s.post(f"{base}/api/assets/restore", json={"name": dj["trashed"]}) as r:
+                rj = await r.json()
+            ok(r.status == 200 and rj["file"] == "to_delete.png" and os.path.isfile(os.path.join(refd, "to_delete.png"))
+               and "to_delete.png" in rj["media"]["images"], "POST /api/assets/restore กลับที่เดิม")
+            async with s.post(f"{base}/api/assets/restore", json={"name": dj["trashed"]}) as r:
+                ok(r.status == 404, "restore ซ้ำ → 404")
+            async with s.post(f"{base}/api/assets/restore", json={"name": "../x"}) as r:
+                ok(r.status == 400, "restore ชื่อไม่ถูกต้อง → 400")
+            async with s.post(f"{base}/api/assets/meta", json={"file": "to_delete.png", "kind": "prop", "tags": "#umbrella, red", "scope": "mv01"}) as r:
+                mj = await r.json()
+            ok(r.status == 200 and mj["meta"] == {"kind": "prop", "scope": "mv01", "tags": ["umbrella", "red"]}
+               and os.path.isfile(os.path.join(refd, "to_delete.png.meta.json")), "POST /api/assets/meta เขียน .meta.json")
+            async with s.post(f"{base}/api/assets/meta", json={"file": "to_delete.png", "kind": "monster"}) as r:
+                ok(r.status == 400, "meta kind ไม่รู้จัก → 400")
+            async with s.post(f"{base}/api/assets/meta", json={"file": "../outputs/" + img_rel, "tags": "x"}) as r:
+                ok(r.status == 404, "meta นอก refmods/ → 404")
+            async with s.get(f"{base}/api/assets") as r:
+                aj = await r.json()
+            it = next((x for x in aj["items"] if x["file"] == "to_delete.png"), {})
+            ok(r.status == 200 and it.get("type") == "image" and it.get("meta", {}).get("kind") == "prop" and aj["trash"] == 0
+               and "character" in aj["kinds"] and not any(x["file"].endswith(".json") for x in aj["items"]),
+               "GET /api/assets: ไฟล์ + meta + จำนวนในถังขยะ (ไม่มี .meta.json ในรายการ)")
+            async with s.get(f"{base}/api/refs") as r:
+                ok(not any(f.endswith(".json") for f in (await r.json())["images"]), "/api/refs เดิมไม่เห็น .meta.json")
             # 🗑 ลบไฟล์ใน outputs/ (จากหน้าต่างโฟลเดอร์ → ลบถาวร)
             async with s.post(f"{base}/api/history/delete", json={"file": upn, "mode": "both"}) as r:
                 ok(r.status == 200 and not os.path.exists(os.path.join(out, upn)), "ลบไฟล์ใน outputs/ ถาวร")
