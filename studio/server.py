@@ -57,7 +57,7 @@ STATIC = os.path.join(HERE, "static")
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".webp")
 VIDEO_EXT = (".mp4", ".mov", ".webm", ".mkv")
 AUDIO_EXT = (".wav", ".mp3", ".flac", ".m4a", ".ogg", ".aac")
-UI_VERSION = "2.31.0"
+UI_VERSION = "2.32.0"
 DEFAULT_WORK_DIR = "/content/drive/MyDrive/ComfyUI/RMB_Video_Source"
 
 
@@ -1270,7 +1270,21 @@ async def api_history_hidden(request):
 
 @routes.post("/api/history/unhide")
 async def api_history_unhide(request):
+    """ไม่ส่งอะไร = แสดงการ์ดที่ซ่อนทั้งหมดกลับมา · v2.32 {"job_id"} / {"file"} = Undo เฉพาะรายการนั้น (ปุ่ม Undo 5 วิ)"""
     ctx = request.app["ctx"]
+    try:
+        b = await request.json() if request.can_read_body else {}
+    except ValueError:
+        b = {}
+    jid, file = (b or {}).get("job_id") or "", (b or {}).get("file") or ""
+    if jid or file:
+        job = ctx.jobs.jobs.get(jid) if jid else None
+        files = (userdata.job_files(job) if job else []) + ([file] if file else [])
+        before = ctx.hidden.count()
+        ctx.hidden.forget(jobs=[jid] if jid else [], files=files)
+        n = before - ctx.hidden.count()
+        ctx.slog.add(f"↶ Undo ซ่อน {job['name'] if job else file} ({n} รายการ)")
+        return J({"ok": True, "restored": n})
     n = ctx.hidden.clear()
     ctx.slog.add(f"👁 แสดงการ์ดที่ซ่อนไว้กลับมา {n} รายการ")
     return J({"ok": True, "restored": n})

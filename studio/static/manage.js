@@ -72,6 +72,8 @@
     RMB.refreshHiddenCount();
   }
 
+  RMB.afterDelete = afterChange;   // v3 v2.32: กล่องลบใหม่ใช้ตัวเอาการ์ดออก / โหลดรายการใหม่ชุดเดียวกัน
+
   RMB.refreshHiddenCount = () => api("api/history/hidden").then((r) => {
     $("#hiddenCount").textContent = r.count; $("#unhideBtn").disabled = !r.count;
   }).catch(() => {});

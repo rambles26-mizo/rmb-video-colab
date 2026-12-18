@@ -9,6 +9,7 @@ import { shotState, groupScenes, matchShot, summary, refTags, takeLetter, finali
 import { clock, spanLabel, letter, chunkState, planCounts, refChoice, refOverride, kindOf } from "../studio/static/v3/pages/clone.js";
 import { frameStep, tc, badgeParts, diffHtml, SPEEDS, ZOOMS } from "../studio/static/v3/pages/compare.js";
 import { STAGES, stageStates, timingOf, fmtDur, metaLine, MODE_SHORT, W2_PATHS } from "../studio/static/v3/parts/ws2.js";
+import { deleteBody, UNDO_MS } from "../studio/static/v3/parts/delete.js";
 import { WORKSPACES, IN_MODES, outputsFor, countsFor, sourceOf, resOf, structOf } from "../studio/static/v3/parts/outputs.js";
 
 let checks = 0;
@@ -312,6 +313,11 @@ function ok(cond, msg) {
   ok(fmtDur(3725) === "1:02:05" && fmtDur(null) === "–" && fmtDur(9.6) === "0:10", "W2: รูปแบบเวลา h:mm:ss / m:ss");
   ok(metaLine({ steps: 4, seed: 1901492399 }, { vramUsed: 18.43, vramTotal: 23.9 }) === "VRAM 18.4 / 24 GB · steps 4 · seed 1901492399", "W2: แถวข้อมูล VRAM · steps · seed");
   ok(metaLine(null, {}, { steps: "8", seed: "-1" }) === "steps 8" && metaLine({ request: { seed: 7 } }, null) === "seed 7", "W2: ไม่มีงาน = ใช้ค่าจากฟอร์ม (seed -1 ไม่แสดง)");
+}
+
+{
+  ok(JSON.stringify(deleteBody({ job_id: "j1", file: "x.mp4" }, "ui_only")) === '{"mode":"ui_only","job_id":"j1"}'
+    && JSON.stringify(deleteBody({ file: "a/b.mp4" })) === '{"file":"a/b.mp4"}' && UNDO_MS === 5000, "Delete: body ของงาน / ไฟล์ · Undo 5 วิ");
 }
 
 console.log(`ALL OK (${checks} checks)`);
