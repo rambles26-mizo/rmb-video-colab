@@ -34,6 +34,7 @@ import time
 import uuid
 
 import autoflow_prompt as ap
+import drive_paths
 import naming
 import workflow_builder as wb
 from autoflow_broker import BrokerClient, BrokerError, copy_atomic, ikey, now_iso, sha256_file, write_atomic
@@ -107,7 +108,7 @@ class AutoflowWorker:
                  unassign=None, sleep=asyncio.sleep):
         e = dict(os.environ) if env is None else env
         self.ctx = ctx
-        self.root = root or e.get("RMB_AUTOFLOW_ROOT") or "/content/drive/MyDrive/RMB_AutoFlow"
+        self.root = drive_paths.autoflow_root(root, e)   # P7: RMB_STUDIO_ROOT / RMB_AUTOFLOW_ROOT / RMB_Studio ที่เปลี่ยนชื่อแล้ว
         self.broker = broker or BrokerClient(e.get("RMB_BROKER_URL", ""), e.get("RMB_BROKER_TOKEN", ""),
                                              secret=e.get("RMB_BROKER_SECRET", ""), actor="colab_video",
                                              events_dir=os.path.join(self.root, "_System", "events"))

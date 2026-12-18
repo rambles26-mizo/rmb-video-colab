@@ -575,7 +575,13 @@ class ManifestStore:
 
     def __init__(self, root: str | None = None, presets=None, upscalers=None,
                  lock_timeout: float = 15.0, stale_s: float = 30.0):
-        self.root = root or os.environ.get("RMB_AUTOFLOW_ROOT") or DEFAULT_AUTOFLOW_ROOT
+        if not root:   # P7: env RMB_STUDIO_ROOT / RMB_AUTOFLOW_ROOT → โฟลเดอร์ที่ถูกเปลี่ยนชื่อ RMB_Studio ก็หาเจอ
+            try:
+                import drive_paths
+                root = drive_paths.autoflow_root()
+            except ImportError:
+                root = os.environ.get("RMB_AUTOFLOW_ROOT") or DEFAULT_AUTOFLOW_ROOT
+        self.root = root
         self.presets, self.upscalers = presets, upscalers
         self.lock_timeout, self.stale_s = lock_timeout, stale_s
         self._tlock = threading.Lock()

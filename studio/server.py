@@ -57,7 +57,7 @@ STATIC = os.path.join(HERE, "static")
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".webp")
 VIDEO_EXT = (".mp4", ".mov", ".webm", ".mkv")
 AUDIO_EXT = (".wav", ".mp3", ".flac", ".m4a", ".ogg", ".aac")
-UI_VERSION = "2.27.0"
+UI_VERSION = "2.28.0"
 DEFAULT_WORK_DIR = "/content/drive/MyDrive/ComfyUI/RMB_Video_Source"
 
 
@@ -2439,7 +2439,7 @@ def _pipelines(app) -> pipeline_runner.PipelineManager:
     mgr = getattr(ctx, "pipelines", None)
     if mgr is None:
         presets, ups = pm.registry_keys(ctx.registry() or {})
-        store = pm.ManifestStore(os.environ.get("RMB_AUTOFLOW_ROOT") or pm.DEFAULT_AUTOFLOW_ROOT,
+        store = pm.ManifestStore(drive_paths.autoflow_root(),   # P7: RMB_Studio / RMB_AutoFlow
                                  presets=presets or None, upscalers=ups or None)
         base = os.environ.get("RMB_PIPELINE_API") or f"http://127.0.0.1:{getattr(ctx.args, 'port', 7860)}"
         hook = getattr(ctx, "pipeline_on_event", None)

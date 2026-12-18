@@ -7,7 +7,7 @@ root (โฟลเดอร์ศูนย์กลาง) เลือกตา
     4. ไม่มีเลย = ค่าจาก env หรือ /content/drive/MyDrive/RMB_AutoFlow (ยังไม่สร้างโฟลเดอร์ให้)
 → เปลี่ยนชื่อโฟลเดอร์ใน P7 แล้ว Studio หาเจอเองโดยไม่ต้องแก้ notebook ทันที
 
-บทบาทระดับ root   : root, system, pipelines, studios, events, trash, inbox, gallery, projects
+บทบาทระดับ root   : root, system, pipelines, studios, events, trash, inbox, assets, gallery, projects
 บทบาทในโปรเจกต์   : project, manifest, input, storyboard, references, chunks, previews, final (01_Input … 06_Final ชื่อเดิม)
 บทบาทของโหมด Manual: work (WORK_DIR), refmods, outputs (ไม่ย้าย ไม่เปลี่ยน)
 """
@@ -27,6 +27,7 @@ ROOT_ROLES = {
     "events": "_System/events",
     "trash": "_System/trash",
     "inbox": "00_Inbox",
+    "assets": "00_Assets_Clone",
     "gallery": "02_Gallery_Global",
     "projects": "Projects",
 }
@@ -60,6 +61,33 @@ def resolve_root(env: dict | None = None, parent: str = DEFAULT_PARENT) -> tuple
         if os.path.isdir(os.path.join(parent, n)):
             return os.path.join(parent, n), "found"
     return os.path.normpath(given[0][1]) if given else os.path.join(parent, NAMES[1]), "default"
+
+
+def autoflow_root(explicit: str | None = None, env: dict | None = None, parent: str = DEFAULT_PARENT) -> str:
+    """P7: root ของ AutoFlow / Studio สำหรับโมดูลที่เคยอ่าน env RMB_AUTOFLOW_ROOT ตรง ๆ
+    ส่ง explicit = ใช้ค่านั้นเลย · ไม่ส่ง = resolve_root() (เปลี่ยนชื่อ RMB_AutoFlow → RMB_Studio แล้วยังหาเจอ)"""
+    return explicit or resolve_root(env, parent)[0]
+
+
+def manual_dirs(work_dir: str, root: str | None = None, env: dict | None = None) -> dict:
+    """P7: โฟลเดอร์ input / output ของโหมด Manual (ComfyUI --input-directory / --output-directory)
+
+    ของเดิมก่อนเสมอ: WORK_DIR/refmods และ WORK_DIR/outputs ที่ยังมีอยู่ = ใช้ต่อ (ไม่ย้ายอะไรเอง)
+    ถูกย้ายไป <RMB_Studio>/00_Assets_Clone และ 02_Gallery_Global แล้ว (ของเดิมหายไป) = ใช้ที่ใหม่
+    ไม่มีทั้งคู่ = ที่ใหม่ถ้า root ชื่อ RMB_Studio แล้ว ไม่งั้นของเดิม"""
+    root = root or resolve_root(env)[0]
+    renamed = os.path.basename(os.path.normpath(root)) == NAMES[0]
+    out = {"root": root, "layout": {}}
+    for key, legacy_name, role in (("refmods", "refmods", "assets"), ("outputs", "outputs", "gallery")):
+        legacy = os.path.join(work_dir, legacy_name)
+        new = os.path.join(root, ROOT_ROLES[role])
+        if os.path.isdir(legacy):
+            out[key], out["layout"][key] = legacy, "legacy"
+        elif os.path.isdir(new) or renamed:
+            out[key], out["layout"][key] = new, "studio"
+        else:
+            out[key], out["layout"][key] = legacy, "legacy"
+    return out
 
 
 def check_project(pid: str) -> str:

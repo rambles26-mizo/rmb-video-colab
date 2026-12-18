@@ -39,6 +39,12 @@
 | 6 | คู่มือหน้าเว็บ |
 | 7 | ปิดทุกอย่างและซิงก์ Drive |
 
+## v2.28: ย้าย Drive เป็น RMB_Studio (P7)
+- โฟลเดอร์ศูนย์กลางเปลี่ยนชื่อจาก `MyDrive/RMB_AutoFlow` เป็น `MyDrive/RMB_Studio` ในที่ (folder ID เดิม Broker / LINE / n8n ใช้ต่อได้) · Studio, AutoFlow worker, Automate Flow และ NUC หาชื่อใหม่เอง ชื่อเดิมก็ยังใช้ได้
+- เปิด notebook แล้วรันในเซลล์โค้ด: `!python /content/rmb-video-colab/tools/migrate_layout.py` (ดูแผน) → ใส่ `--apply` เพื่อทำจริง → `--verify` ตรวจ (ต้องขึ้น ✅ ผ่าน)
+- ทางเลือก: `--apply --move-manual` ย้าย `RMB_Video_Source/refmods` → `RMB_Studio/00_Assets_Clone` และ `outputs` → `RMB_Studio/02_Gallery_Global` (ไม่ย้าย = โหมด Manual ใช้ที่เดิมต่อ)
+- NUC: แก้ `RMB_ROOT` ใน `.env` เป็น `G:\My Drive\RMB_Studio` · Colab: ใส่ Secret `RMB_STUDIO_ROOT` ได้ถ้าโฟลเดอร์ไม่ได้อยู่ใน MyDrive
+
 ## v2.27: MV / Concert Mode ตัดเพลงเป็นช็อต 6 วิ (โหมด v3)
 - เมนู Production → 🎤 MV / Concert: เลือกเพลงใน refmods/ (.mp3 / .wav ยาวสุด 5 นาที) + ตัวละคร @tag 1–3 ภาพ + ธีมรวม แล้วกด ✂️ ตัดเพลง 6 วิ
 - ระบบตัดเสียงเป็น `audio_6s/chunk_NN.wav` และเดาชนิดช็อตจากความดังช่วงเสียงร้อง: 🎤 vocal (ลิปซิงก์กับเสียงชิ้นนั้น `<Audio 1>` + ตัวละคร `<Picture 1>`) หรือ 🎬 broll (เวที เต้น คนดู) · คลิกป้ายเพื่อสลับได้
