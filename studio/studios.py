@@ -222,7 +222,11 @@ def load(repo_dir: str, work_dir: str | None = None, env=None, autoflow_root: st
             raw = merge(raw, _read(local))
         except (OSError, ValueError, yaml.YAMLError) as e:
             errors.append(f"ข้าม studios.local.yaml: {e}")
-    root = autoflow_root or env.get("RMB_AUTOFLOW_ROOT") or DEFAULT_AUTOFLOW_ROOT
+    try:   # P7: หา RMB_Studio ที่เปลี่ยนชื่อแล้วด้วย
+        import drive_paths
+        root = drive_paths.autoflow_root(autoflow_root, env)
+    except ImportError:
+        root = autoflow_root or env.get("RMB_AUTOFLOW_ROOT") or DEFAULT_AUTOFLOW_ROOT
     out = validate(raw, env, read_beacons(root))
     out["errors"] = errors + out["errors"]
     return out

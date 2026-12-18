@@ -85,6 +85,21 @@ VOCAL_RATIO_FOR_LABEL = 0.35
 
 log = logging.getLogger("nuc_worker")
 
+ROOT_NAMES = ("RMB_Studio", "RMB_AutoFlow")   # P7: เปลี่ยนชื่อ RMB_AutoFlow → RMB_Studio ในที่ (folder ID เดิม)
+
+
+def renamed_root(p: Path) -> Path:
+    """RMB_ROOT ที่ชี้ชื่อเดิมซึ่งถูกเปลี่ยนชื่อไปแล้ว → ใช้โฟลเดอร์ข้างกัน (RMB_Studio / RMB_AutoFlow) ที่มีอยู่จริง"""
+    p = Path(p)
+    if p.is_dir() or p.name not in ROOT_NAMES:
+        return p
+    for n in ROOT_NAMES:
+        alt = p.with_name(n)
+        if alt.is_dir():
+            log.warning("RMB_ROOT %s ไม่มีแล้ว ใช้ %s แทน (ให้แก้ RMB_ROOT ใน .env)", p, alt)
+            return alt
+    return p
+
 
 # ============================================================================= config
 def _env(name: str, default: str | None = None) -> str | None:
@@ -254,7 +269,8 @@ class Config:
             if v is not None:
                 kw[fld] = cast(v)
         if "rmb_root" not in kw:
-            raise SystemExit("ต้องตั้ง RMB_ROOT ใน .env หรือ paths.rmb_root ใน config.yaml (เช่น G:\\My Drive\\RMB_AutoFlow)")
+            raise SystemExit("ต้องตั้ง RMB_ROOT ใน .env หรือ paths.rmb_root ใน config.yaml (เช่น G:\\My Drive\\RMB_Studio)")
+        kw["rmb_root"] = renamed_root(kw["rmb_root"])
         kw.setdefault("work_dir", Path(tempfile.gettempdir()) / "rmb_nuc")
         for secret_field, envname in SECRET_ENV.items():
             kw[secret_field] = _env(envname, "") or ""

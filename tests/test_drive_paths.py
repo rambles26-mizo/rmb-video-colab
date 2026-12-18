@@ -73,4 +73,74 @@ ok(naming.structured_name("20261218", "20261215_RainyBangkok", "i2v", "480p", "A
    "รหัสโปรเจกต์ YYYYMMDD_Name → ไม่ใส่วันที่ซ้ำ")
 ok(naming.short_id("a", 1) == naming.short_id("a", 1) != naming.short_id("a", 2), "short id คงที่ต่อไฟล์")
 
+
+# ---------------------------------------------------------------- P7: autoflow_root / manual_dirs / NUC / migrate_layout
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
+import migrate_layout as ml  # noqa: E402
+
+with tempfile.TemporaryDirectory() as tmp:
+    old, new = os.path.join(tmp, "RMB_AutoFlow"), os.path.join(tmp, "RMB_Studio")
+    work = os.path.join(tmp, "ComfyUI", "RMB_Video_Source")
+    os.makedirs(os.path.join(old, "_System", "pipelines"))
+    os.makedirs(os.path.join(old, "Projects", "20261218_Rain", "01_Input"))
+    open(os.path.join(old, "Projects", "20261218_Rain", "manifest.json"), "w").write("{}")
+    for d in ("refmods/from_image", "outputs"):
+        os.makedirs(os.path.join(work, d))
+    open(os.path.join(work, "refmods", "from_image", "alice.png"), "wb").write(b"x")
+    open(os.path.join(work, "outputs", "a.mp4"), "wb").write(b"x")
+
+    ok(dp.autoflow_root("/x/given", {}) == "/x/given", "autoflow_root: ส่งค่าตรง = ใช้ค่านั้น")
+    ok(dp.autoflow_root(None, {"RMB_AUTOFLOW_ROOT": old}) == old, "autoflow_root: env ที่มีอยู่จริง")
+    m = dp.manual_dirs(work, old)
+    ok(m["refmods"] == os.path.join(work, "refmods") and m["layout"] == {"refmods": "legacy", "outputs": "legacy"},
+       "manual_dirs: ของเดิมยังอยู่ = ใช้ของเดิม")
+    ok(ml.verify(tmp, work)["ok"] is False, "verify ก่อนย้าย = ยังไม่ผ่าน (root ยังชื่อเดิม)")
+
+    p = ml.plan(tmp, work)
+    ops = [s["op"] for s in p["steps"]]
+    ok(ops[0] == "rename" and p["steps"][0]["dst"] == new and "gallery" in [s.get("role") for s in p["steps"]]
+       and "pipelines" not in [s.get("role") for s in p["steps"]] and not p["problems"],
+       "plan: เปลี่ยนชื่อ + สร้างเฉพาะบทบาทที่ยังไม่มี (02_Gallery_Global ใช่ _System/pipelines ไม่)")
+    ok(os.path.isdir(old) and not os.path.isdir(new), "plan = dry run ไม่แตะอะไร")
+    ok(ml.main(["--parent", tmp, "--work-dir", work]) == 0 and os.path.isdir(old), "CLI ไม่มี --apply = ดูแผนอย่างเดียว")
+
+    ok(ml.main(["--parent", tmp, "--work-dir", work, "--apply"]) == 0, "--apply ผ่าน + verify ในตัว")
+    ok(not os.path.exists(old) and os.path.isfile(os.path.join(new, "Projects", "20261218_Rain", "manifest.json"))
+       and os.path.isdir(os.path.join(new, "02_Gallery_Global")) and os.path.isdir(os.path.join(new, "00_Assets_Clone"))
+       and os.path.isfile(os.path.join(new, "_System", "layout.json")), "เปลี่ยนชื่อในที่ ไฟล์เดิมอยู่ครบ + 02_Gallery_Global + layout.json")
+    ok(dp.resolve_root({"RMB_AUTOFLOW_ROOT": old}, tmp) == (new, "renamed"), "env เดิมชี้ RMB_AutoFlow → หา RMB_Studio เจอ")
+    v = ml.verify(tmp, work, {"RMB_AUTOFLOW_ROOT": old})
+    ok(v["ok"] and v["missing"] == [] and any("ชื่อเดิม" in w for w in v["warnings"])
+       and any("20261218_Rain" in w for w in v["warnings"]) and v["projects"][0]["id"] == "20261218_Rain",
+       "verify: บทบาทที่หายไป 0 · เตือน env ชื่อเดิม + โฟลเดอร์ย่อยโปรเจกต์ที่ยังไม่มี")
+    m = dp.manual_dirs(work, new)
+    ok(m["refmods"] == os.path.join(work, "refmods") and m["outputs"] == os.path.join(work, "outputs"),
+       "หลังเปลี่ยนชื่อ Manual ยังใช้ refmods/ outputs/ เดิม (ไม่ย้ายเอง)")
+    ok(ml.main(["--parent", tmp, "--work-dir", work, "--apply"]) == 0, "--apply ซ้ำ = ไม่มีอะไรต้องทำ")
+
+    open(os.path.join(new, "02_Gallery_Global", "keep.mp4"), "wb").write(b"x")
+    p = ml.plan(tmp, work, move_manual=True)
+    ok(any("02_Gallery_Global" in pr for pr in p["problems"]) and [s["role"] for s in p["steps"]] == ["assets"],
+       "--move-manual: ปลายทางมีไฟล์แล้ว = ไม่ย้ายทับ แจ้งเป็นปัญหา")
+    ok(ml.main(["--parent", tmp, "--work-dir", work, "--apply", "--move-manual"]) == 2, "มีปัญหา = ไม่ทำ (exit 2)")
+    ok(os.path.isfile(os.path.join(work, "refmods", "from_image", "alice.png")), "มีปัญหา = ไม่ย้ายอะไรเลย")
+    os.remove(os.path.join(new, "02_Gallery_Global", "keep.mp4"))
+    ok(ml.main(["--parent", tmp, "--work-dir", work, "--apply", "--move-manual"]) == 0, "--move-manual ทำจริง")
+    m = dp.manual_dirs(work, new)
+    ok(os.path.isfile(os.path.join(new, "00_Assets_Clone", "from_image", "alice.png")) and os.path.isfile(os.path.join(new, "02_Gallery_Global", "a.mp4"))
+       and m["refmods"] == os.path.join(new, "00_Assets_Clone") and m["layout"] == {"refmods": "studio", "outputs": "studio"},
+       "ย้าย refmods → 00_Assets_Clone, outputs → 02_Gallery_Global · ชื่อไฟล์ข้างในเหมือนเดิม (@tag ไม่เปลี่ยน)")
+    ok(not [w for w in ml.verify(tmp, work)["warnings"] if "Manual" in w], "verify หลังย้ายครบ: ไม่มีคำเตือนเรื่อง Manual")
+    ok(len(__import__("json").load(open(os.path.join(new, "_System", "layout.json")))["history"]) == 3, "layout.json เก็บประวัติทุกครั้งที่ --apply")
+
+with tempfile.TemporaryDirectory() as tmp:
+    for n in ("RMB_AutoFlow", "RMB_Studio"):
+        os.makedirs(os.path.join(tmp, n))
+    ok(ml.plan(tmp, os.path.join(tmp, "w"))["problems"] and ml.main(["--parent", tmp, "--work-dir", os.path.join(tmp, "w"), "--apply"]) == 2
+       and os.path.isdir(os.path.join(tmp, "RMB_AutoFlow")), "มีทั้งสองชื่อ = ไม่ทำ ให้รวมเองก่อน")
+    ok(dp.manual_dirs(os.path.join(tmp, "w"), os.path.join(tmp, "RMB_Studio"))["layout"]["outputs"] == "studio",
+       "ติดตั้งใหม่หลัง P7 (ไม่มีของเดิม) = ใช้ 02_Gallery_Global")
+    ok(dp.manual_dirs(os.path.join(tmp, "w"), os.path.join(tmp, "RMB_AutoFlow"))["layout"]["outputs"] == "legacy",
+       "ยังไม่ย้าย + ไม่มีของเดิม = ของเดิม (outputs/)")
+
 print(f"ALL OK ({N} checks)")

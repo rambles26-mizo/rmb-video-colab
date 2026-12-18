@@ -162,9 +162,19 @@ def main():
     tmp = tempfile.mkdtemp(prefix="nuc_test_")
     try:
         run(tmp)
+        run_p7(tmp)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     print(f"ALL OK ({N})")
+
+
+def run_p7(tmp):
+    """v3 P7: RMB_ROOT ที่ชี้ RMB_AutoFlow ซึ่งถูกเปลี่ยนชื่อเป็น RMB_Studio แล้ว → ใช้โฟลเดอร์ใหม่"""
+    base = Path(tmp) / "p7"
+    old, new = base / "RMB_AutoFlow", base / "RMB_Studio"
+    new.mkdir(parents=True)
+    ok(nw.renamed_root(old) == new, "P7: RMB_ROOT ชื่อเดิม (ถูกเปลี่ยนชื่อแล้ว) → RMB_Studio")
+    ok(nw.renamed_root(new) == new and nw.renamed_root(base / "Other") == base / "Other", "P7: ชี้ที่มีอยู่ / ชื่ออื่น = ไม่เปลี่ยน")
 
 
 def run(tmp):
