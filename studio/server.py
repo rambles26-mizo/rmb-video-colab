@@ -52,7 +52,7 @@ STATIC = os.path.join(HERE, "static")
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".webp")
 VIDEO_EXT = (".mp4", ".mov", ".webm", ".mkv")
 AUDIO_EXT = (".wav", ".mp3", ".flac", ".m4a", ".ogg", ".aac")
-UI_VERSION = "2.21.0"
+UI_VERSION = "2.22.0"
 DEFAULT_WORK_DIR = "/content/drive/MyDrive/ComfyUI/RMB_Video_Source"
 
 
@@ -1310,7 +1310,7 @@ async def api_story_concat(request):
     if not size:
         return J({"error": "อ่านขนาดวิดีโอช็อตแรกไม่ได้"}, 400)
     w, h = size
-    fps = 24
+    fps = b.get("fps") if b.get("fps") in (24, 25, 30) else 24      # v3 P4: Frame rate ตอน Export (ไม่ส่ง = 24 เหมือนเดิม)
 
     def has_audio(p):
         r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "stream=index",

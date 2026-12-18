@@ -3,7 +3,9 @@
    - ⚡ Render Missing (เฉพาะช็อตที่ยังไม่มีวิดีโอ) · ✨ Upscale Approved (เฉพาะช็อตที่ Approve แล้ว) → ประหยัด CU
    - แถบ Timeline แบ่งฉาก S01, S02 … สลับ 🔗 ต่อเฟรม / ✂ ตัดคัตใหม่ ระหว่างช็อต · ▶ Play All · 🎬 รวมเป็น 1 MP4
    ข้อมูล Take เก็บในช็อตเอง (S.shots[i].takes) ไปกับค่าที่บันทึกในเบราว์เซอร์และ Preset ค่าที่ชอบ
-   v2.9: สำเนาบน Drive ที่ WORK_DIR/story_takes/{ชื่องาน}.json ในรูปแบบ takes[] ของ AutoFlow (ย้ายเครื่องแล้ว Take ไม่หาย) */
+   v2.9: สำเนาบน Drive ที่ WORK_DIR/story_takes/{ชื่องาน}.json ในรูปแบบ takes[] ของ AutoFlow (ย้ายเครื่องแล้ว Take ไม่หาย)
+   v2.22 (v3 P4 Drama Timeline Editor): ปุ่มทุกตัวเรียกผ่าน RMB.storyPro.* (reroll / fix / renderMissing / upscale / merge / playAll)
+   + In episode (s.off = ไม่รวมใน Export / Play all / Render missing แต่ไม่ลบช็อต) + 1 Take | 2 Takes (A/B) ต่อช็อต (s.ab) หรือทั้งโปรเจกต์ (S.abDefault) */
 "use strict";
 (() => {
   const LS = "rmbStoryTrack";
@@ -17,6 +19,8 @@
   const cur = (s) => (s.takes || [])[s.take ?? (s.takes?.length || 1) - 1];
   const status = (s) => !s.takes?.length ? "empty" : s.approved ? "approved" : "draft";
   const ST = { empty: "Empty", draft: "Draft", approved: "Approved" };
+  const inEp = (s) => !s.off;                                          // v2.22 In episode
+  const takesFor = (s) => ((s.ab ?? S.abDefault) ? 2 : 1);              // v2.22 1 Take | 2 Takes (A/B) ต่อการเรนเดอร์หนึ่งครั้ง
 
   // ------------------------------------------------------------------ ฉาก (S01, S02 …): ช็อตที่ไม่ได้ "ต่อเฟรม" เริ่มฉากใหม่
   function scenes() {
@@ -30,7 +34,7 @@
     if (!t?.file) return "";
     try { const r = await api("api/last-frame", { path: t.file }); if (RMB.state) RMB.state.media = r.media; return r.name; } catch (_) { return ""; }
   }
-  async function submitShots(idx, { newSeed = true, label = "" } = {}) {
+  async function submitShots(idx, { newSeed = true, label = "", seed = null } = {}) {
     const p = RMB.curPreset();
     if (p.mode === "image") throw new Error("Preset ปัจจุบันเป็นโหมดภาพนิ่ง เลือกโมเดลวิดีโอก่อน");
     const req = RMB.buildRequestFull();
@@ -45,7 +49,7 @@
       const ff = await lastFrameOf(prev);
       if (ff) req.shots[0].first_frame = ff;
     }
-    if (newSeed) req.seed = -1;
+    if (Number.isInteger(seed) && seed >= 0) req.seed = seed; else if (newSeed) req.seed = -1;
     req.name = (S.jobName || "story") + (idx.length === 1 ? `_s${String(idx[0] + 1).padStart(2, "0")}` : "");
     const job = await api("api/jobs", req);
     T[job.id] = { kind: "shots", ids: idx.map((i) => sid(shots()[i])), prompts: idx.map((i) => shots()[i].prompt), label, at: Date.now() };
@@ -144,31 +148,94 @@
       }));
       $(".sp-ok", bar) && ($(".sp-ok", bar).onclick = go(() => { s.approved = !s.approved; RMB.save(); render(); }));
       $(".sp-new", bar).onclick = go(async (e) => {
-        if (!s.prompt.trim()) throw new Error("ช็อตนี้ยังไม่มีข้อความ");
         e.currentTarget.disabled = true;
-        await submitShots([i], { label: `ช็อต ${i + 1}` });
-        s._busy = "queued"; render();
-        toast(`🔄 ส่งช็อต ${i + 1} เป็น Take ใหม่แล้ว`);
+        await reroll(i);
       });
       $(".sp-fixb", bar).onclick = go(() => { const f = $(".sp-fix", bar); f.hidden = !f.hidden; if (!f.hidden) $(".sp-fixin", bar).focus(); });
-      const fix = async (renderToo, btn) => {
-        const ins = $(".sp-fixin", bar).value.trim();
-        if (!ins) throw new Error("พิมพ์สิ่งที่ต้องการแก้ก่อน");
-        if (!RMB.state.ai?.enabled) throw new Error("🪄 AI Fix ต้องใช้ GEMINI_API_KEY ใน Colab Secrets");
-        if (!s.prompt.trim()) throw new Error("ช็อตนี้ยังไม่มี Prompt ให้แก้");
-        await RMB.busy(btn, async () => {
-          const r = await api("api/ai/fix-shot", { prompt: s.prompt, instruction: ins, preset: RMB.curPreset().key, seconds: s.seconds });
-          s.prompt = r.prompt; RMB.save();
-          $(".prompt", c).value = r.prompt;
-          if (renderToo) { await submitShots([i], { label: `ช็อต ${i + 1} (AI Fix)` }); s._busy = "queued"; }
-          toast(renderToo ? `🪄 แก้ Prompt ช็อต ${i + 1} แล้ว ส่งเรนเดอร์เป็น Take ใหม่` : `🪄 แก้ Prompt ช็อต ${i + 1} แล้ว`, 5000);
-          render();
-        });
-      };
+      const fix = (renderToo, btn) => RMB.busy(btn, () => fixShot(i, $(".sp-fixin", bar).value, renderToo));
       $(".sp-fixgo", bar).onclick = go((e) => fix(true, e.currentTarget));
       $(".sp-fixonly", bar).onclick = go((e) => fix(false, e.currentTarget));
       $(".sp-fixin", bar).onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); $(".sp-fixgo", bar).click(); } e.stopPropagation(); };
     });
+  }
+
+  // ------------------------------------------------------------------ v2.22 · คำสั่งที่ทั้งการ์ดเดิมและ Drama Timeline Editor (v3) ใช้ร่วมกัน
+  // ↻ New take: เรนเดอร์ช็อตนี้ใหม่ (seed ใหม่ หรือ seed ที่ระบุ) เก็บ Take เดิมไว้ทั้งหมด · โหมด A/B = ส่ง 2 งาน (2 Take)
+  async function reroll(i, { seed = null, label = "" } = {}) {
+    const s = shots()[i];
+    if (!s) throw new Error("ไม่พบช็อต");
+    if (!s.prompt.trim()) throw new Error("ช็อตนี้ยังไม่มีข้อความ");
+    const n = takesFor(s);
+    for (let k = 0; k < n; k++) {
+      await submitShots([i], { label: label || `ช็อต ${i + 1}${n > 1 ? ` (Take ${"AB"[k]})` : ""}`, seed: k === 0 ? seed : null });
+    }
+    s._busy = "queued"; render();
+    toast(`🔄 ส่งช็อต ${i + 1} เป็น Take ใหม่${n > 1 ? " 2 Take (A/B)" : ""}แล้ว`);
+  }
+  // 🪄 Ask for a fix: Gemini ปรับ Prompt ตามคำสั่ง แล้ว (ถ้า renderToo) เรนเดอร์เฉพาะช็อตนี้เป็น Take ใหม่ ไม่ลบ Take เดิม
+  async function fixShot(i, instruction, renderToo = true) {
+    const s = shots()[i];
+    const ins = String(instruction || "").trim();
+    if (!ins) throw new Error("พิมพ์สิ่งที่ต้องการแก้ก่อน");
+    if (!RMB.state.ai?.enabled) throw new Error("🪄 AI Fix ต้องใช้ GEMINI_API_KEY ใน Colab Secrets");
+    if (!s?.prompt.trim()) throw new Error("ช็อตนี้ยังไม่มี Prompt ให้แก้");
+    const r = await api("api/ai/fix-shot", { prompt: s.prompt, instruction: ins, preset: RMB.curPreset().key, seconds: s.seconds });
+    s.prompt = r.prompt; RMB.save();
+    const ta = $$("#shots .shot")[i]?.querySelector(".prompt");
+    if (ta) ta.value = r.prompt;
+    if (renderToo) await reroll(i, { label: `ช็อต ${i + 1} (AI Fix)` });
+    toast(renderToo ? `🪄 แก้ Prompt ช็อต ${i + 1} แล้ว ส่งเรนเดอร์เป็น Take ใหม่` : `🪄 แก้ Prompt ช็อต ${i + 1} แล้ว`, 5000);
+    render();
+    return r.prompt;
+  }
+  // ⬆ อัพสเกลเฉพาะ Take ที่เลือกของช็อตที่ส่งมา (ไม่มีอะไรอัพสเกลเองโดยไม่กด)
+  async function upscaleShots(idx, key) {
+    const pick = idx.map((i) => ({ s: shots()[i], t: cur(shots()[i]) })).filter(({ s, t }) => s && t && !t.up && !s._busy);
+    if (!pick.length) throw new Error("ไม่มี Take ที่ต้องอัพสเกล (อัพสเกลแล้ว หรือยังไม่มีวิดีโอ)");
+    key = key || $("#spUpKey").value;
+    const job = await api("api/upscale", { files: pick.map((x) => x.t.file), upscale: key, name: (S.jobName || "story") + "_approved" });
+    T[job.id] = { kind: "upscale", ids: pick.map((x) => sid(x.s)), files: pick.map((x) => x.t.file), at: Date.now() };
+    keep(); pick.forEach((x) => (x.s._busy = "upscale"));
+    watchJob(job.id); renderJob(job); poll(); render();
+    toast(`✨ ส่งอัพสเกล ${pick.length} ช็อต (${key})`, 4500);
+    return job;
+  }
+  // ⚡ Render Missing: เฉพาะช็อตที่อยู่ในตอน + ยังไม่มีวิดีโอ (ตัวร่างเท่านั้น ไม่อัพสเกล) · ช็อตที่ "ต่อเฟรม" กันรวมเป็นงานเดียว
+  async function renderMissing({ confirmThai = true } = {}) {
+    const list = shots(), groups = [];
+    list.forEach((s, i) => {
+      if (status(s) !== "empty" || !s.prompt.trim() || s._busy || !inEp(s)) return;
+      const g = groups[groups.length - 1];
+      if (g && g[g.length - 1] === i - 1 && s.chain) g.push(i); else groups.push([i]);
+    });
+    if (!groups.length) { toast("ทุกช็อตมีวิดีโอแล้ว"); return 0; }
+    if (confirmThai && /[ก-๙]/.test(groups.flat().map((i) => list[i].prompt).join(""))
+      && !confirm("บางช็อตยังเป็นภาษาไทย โมเดลเข้าใจภาษาอังกฤษดีกว่า ส่งเรนเดอร์ต่อเลยไหม?")) return 0;
+    for (const g of groups) {
+      await submitShots(g, { label: `ช็อต ${g.map((i) => i + 1).join(", ")}` });
+      for (const i of g) if (takesFor(list[i]) > 1) await submitShots([i], { label: `ช็อต ${i + 1} (Take B)` });
+      g.forEach((i) => (list[i]._busy = "queued"));
+    }
+    toast(`⚡ ส่งเรนเดอร์เฉพาะช็อตที่ยังไม่มีวิดีโอ ${groups.flat().length} ช็อต (${groups.length} งาน)`, 5000);
+    render();
+    return groups.flat().length;
+  }
+  // 🎬 Export MP4: Take ที่เลือกของทุกช็อตที่อยู่ในตอน (fps ไม่บังคับ: 24 / 25 / 30)
+  async function merge({ fps = null } = {}) {
+    const inShots = shots().filter((s) => cur(s) && inEp(s));
+    const files = inShots.map((s) => cur(s).up || cur(s).file);
+    const skipped = shots().filter((s) => !cur(s) && s.prompt.trim() && inEp(s)).length;
+    if (files.length < 2) throw new Error("ต้องมีอย่างน้อย 2 ช็อตที่มีวิดีโอแล้ว");
+    const trims = RMB.storyTrims?.();   // v2.15 Mini-Timeline: ส่งเฉพาะเมื่อมี Trim (ไม่มี = คำขอเหมือนเดิม)
+    const body = { files, name: S.jobName || "story" };
+    if (trims) body.trims = trims;
+    if (fps) body.fps = fps;
+    const r = await api("api/story/concat", body);
+    const parts = r.file.split("/"), filename = parts.pop();
+    RMB.showResult({ filename, subfolder: parts.join("/") });
+    RMB.galleryDirty?.();
+    toast(`🎬 รวม ${r.shots} ช็อตเป็น outputs/${r.file} (${r.size[0]}×${r.size[1]}${r.seconds ? `, ${r.seconds.toFixed(1)} วิ` : ""})${skipped ? ` · ข้าม ${skipped} ช็อตที่ยังไม่มีวิดีโอ` : ""}`, 8000);
+    return r;
   }
 
   // ------------------------------------------------------------------ Timeline + เครื่องมือรวม
@@ -178,11 +245,11 @@
     const cnt = { empty: 0, draft: 0, approved: 0 };
     list.forEach((s) => cnt[status(s)]++);
     setText("#spCounts", `Approved ${cnt.approved} · Draft ${cnt.draft} · Empty ${cnt.empty}`);
-    const missing = list.filter((s) => status(s) === "empty" && s.prompt.trim() && !s._busy).length;
+    const missing = list.filter((s) => status(s) === "empty" && s.prompt.trim() && !s._busy && inEp(s)).length;
     $("#spMissing").disabled = !missing; setText("#spMissing", `⚡ Render Missing${missing ? ` (${missing})` : ""}`);
     const appr = list.filter((s) => s.approved && cur(s) && !cur(s).up && !s._busy).length;
     $("#spUpAppr").disabled = !appr; setText("#spUpAppr", `✨ Upscale Approved${appr ? ` (${appr})` : ""}`);
-    const playable = list.filter((s) => cur(s)).length;
+    const playable = list.filter((s) => cur(s) && inEp(s)).length;
     $("#spPlay").disabled = !playable; $("#spMerge").disabled = playable < 2;
     let html = "", lastScene = 0;
     list.forEach((s, i) => {
@@ -213,7 +280,7 @@
 
   function render() { if (!$("#shots")) return; decorate(); timeline(); syncTakes(); RMB.storyTabsPaint?.(); RMB.shotEditorPaint?.(); RMB.miniTimelinePaint?.(); }
   // v2.12: ให้แท็บย่อย (storytabs.js) อ่านฉาก / สถานะ / Take ปัจจุบันได้โดยไม่ต้องคำนวณซ้ำ
-  RMB.storyInfo = { scenes, status, cur, url: ourl };
+  RMB.storyInfo = { scenes, status, cur, url: ourl, inEp };
 
   // ------------------------------------------------------------------ v2.9 · บันทึก Take ลง Drive (WORK_DIR/story_takes/{project}.json)
   // ใช้ชื่อฟิลด์เดียวกับ takes[] ของ AutoFlow manifest: take_id = {shot}_a{attempt}, file_path, qc_status (pass = Approved), selected_take_id
@@ -221,7 +288,7 @@
   function toDoc(s) {
     const id = sid(s), sel = s.take ?? (s.takes?.length || 1) - 1;
     return {
-      sid: id, prompt: s.prompt, approved: !!s.approved,
+      sid: id, prompt: s.prompt, approved: !!s.approved, in_episode: inEp(s), ab: s.ab ?? null,
       selected_take_id: s.takes?.length ? `${id}_a${sel + 1}` : null,
       takes: (s.takes || []).map((t, k) => ({
         take_id: `${id}_a${k + 1}`, attempt: k + 1, file_path: t.file, upscaled_path: t.up || null,
@@ -256,6 +323,8 @@
         at: Date.parse(t.created_at) || Date.now(), prompt: t.prompt }));
       const k = d.takes.findIndex((t) => t.take_id === d.selected_take_id);
       s.take = k >= 0 ? k : s.takes.length - 1; s.approved = !!d.approved; n++;
+      if (d.in_episode === false) s.off = true;
+      if (typeof d.ab === "boolean") s.ab = d.ab;
     });
     restored = name;
     if (n) { RMB.save(); toast(`☁ ดึง Take ของ ${n} ช็อตจาก Drive (story_takes/${doc.project}.json)`, 4500); render(); } else syncTakes();
@@ -263,19 +332,7 @@
 
   // ⚡ Render Missing: รวมช็อตว่างที่ "ต่อเฟรม" กันเป็นงานเดียว (เชื่อมกันได้จริง) ช็อตอื่นแยกงาน
   $("#spMissing").onclick = async () => {
-    const list = shots(), groups = [];
-    list.forEach((s, i) => {
-      if (status(s) !== "empty" || !s.prompt.trim() || s._busy) return;
-      const g = groups[groups.length - 1];
-      if (g && g[g.length - 1] === i - 1 && s.chain) g.push(i); else groups.push([i]);
-    });
-    if (!groups.length) return toast("ทุกช็อตมีวิดีโอแล้ว");
-    if (/[ก-๙]/.test(groups.flat().map((i) => list[i].prompt).join("")) && !confirm("บางช็อตยังเป็นภาษาไทย โมเดลเข้าใจภาษาอังกฤษดีกว่า ส่งเรนเดอร์ต่อเลยไหม?")) return;
-    try {
-      for (const g of groups) { await submitShots(g, { label: `ช็อต ${g.map((i) => i + 1).join(", ")}` }); g.forEach((i) => (list[i]._busy = "queued")); }
-      toast(`⚡ ส่งเรนเดอร์เฉพาะช็อตที่ยังไม่มีวิดีโอ ${groups.flat().length} ช็อต (${groups.length} งาน)`, 5000);
-      render();
-    } catch (e) { toast("ส่งงานไม่สำเร็จ: " + e.message, 6000); }
+    try { await renderMissing(); } catch (e) { toast("ส่งงานไม่สำเร็จ: " + e.message, 6000); }
   };
 
   // ✨ Upscale Approved: ส่งเฉพาะ Take ที่ Approve แล้วเข้า FlashVSR / SeedVR2
@@ -286,16 +343,10 @@
     sel.value = ups.some((u) => u.key === old) ? old : ups[0]?.key || "";
   }
   $("#spUpKey").onchange = (e) => { localStorage.rmbSpUp = e.target.value; };
+  const approvedIdx = () => shots().map((s, i) => (s.approved && inEp(s) && cur(s) && !cur(s).up && !s._busy ? i : -1)).filter((i) => i >= 0);
   $("#spUpAppr").onclick = async () => {
-    const pick = shots().map((s) => ({ s, t: cur(s) })).filter(({ s, t }) => s.approved && t && !t.up && !s._busy);
-    if (!pick.length) return toast("ยังไม่มีช็อตที่ Approve และยังไม่ได้อัพสเกล");
-    try {
-      const job = await api("api/upscale", { files: pick.map((x) => x.t.file), upscale: $("#spUpKey").value, name: (S.jobName || "story") + "_approved" });
-      T[job.id] = { kind: "upscale", ids: pick.map((x) => sid(x.s)), files: pick.map((x) => x.t.file), at: Date.now() };
-      keep(); pick.forEach((x) => (x.s._busy = "upscale"));
-      watchJob(job.id); renderJob(job); poll(); render();
-      toast(`✨ ส่งอัพสเกล ${pick.length} ช็อตที่ Approve แล้ว`, 4500);
-    } catch (e) { toast("ส่งงานอัพสเกลไม่สำเร็จ: " + e.message, 6000); }
+    if (!approvedIdx().length) return toast("ยังไม่มีช็อตที่ Approve และยังไม่ได้อัพสเกล");
+    try { await upscaleShots(approvedIdx()); } catch (e) { toast("ส่งงานอัพสเกลไม่สำเร็จ: " + e.message, 6000); }
   };
 
   // ▶ Play All: เล่น Take ปัจจุบันของทุกช็อตต่อกัน (ใช้ไฟล์อัพสเกลถ้ามี)
@@ -309,28 +360,21 @@
     setText("#spPLabel", `ช็อต ${it.n} · S${String(it.sc).padStart(2, "0")} · ${i + 1}/${pl.list.length}`);
     $$("#spPList button").forEach((b, k) => b.classList.toggle("on", k === i));
   }
-  $("#spPlay").onclick = () => {
+  function playAll() {
     const sc = scenes();
-    pl.list = shots().map((s, i) => ({ s, i })).filter(({ s }) => cur(s)).map(({ s, i }) => ({ f: cur(s).up || cur(s).file, n: i + 1, sc: sc[i] }));
+    pl.list = shots().map((s, i) => ({ s, i })).filter(({ s }) => cur(s) && inEp(s)).map(({ s, i }) => ({ f: cur(s).up || cur(s).file, n: i + 1, sc: sc[i] }));
     if (!pl.list.length) return toast("ยังไม่มีช็อตที่มีวิดีโอ");
     $("#spPList").innerHTML = pl.list.map((x, k) => `<button data-k="${k}" class="mono">${x.n}</button>`).join("");
     $$("#spPList button").forEach((b) => b.onclick = () => playAt(+b.dataset.k));
     openModal("#spPlayer"); playAt(0);
-  };
+  }
+  $("#spPlay").onclick = playAll;
   $("#spPV").onended = () => playAt(pl.i + 1);
   $("#spPlayer").addEventListener("click", (e) => { if (e.target.closest("[data-close]") || e.target.id === "spPlayer") $("#spPV").pause(); });
 
   // 🎬 รวมเป็น 1 MP4 (ffmpeg บนเซิร์ฟเวอร์ บันทึกลง outputs/story/ บน Drive)
   $("#spMerge").onclick = (e) => RMB.busy(e.currentTarget, async () => {
-    const files = shots().filter((s) => cur(s)).map((s) => cur(s).up || cur(s).file);
-    const skipped = shots().filter((s) => !cur(s) && s.prompt.trim()).length;
-    if (files.length < 2) return toast("ต้องมีอย่างน้อย 2 ช็อตที่มีวิดีโอแล้ว");
-    const trims = RMB.storyTrims?.();   // v2.15 Mini-Timeline: ส่งเฉพาะเมื่อมี Trim (ไม่มี = คำขอเหมือนเดิม)
-    const r = await api("api/story/concat", trims ? { files, name: S.jobName || "story", trims } : { files, name: S.jobName || "story" });
-    const parts = r.file.split("/"), filename = parts.pop();
-    RMB.showResult({ filename, subfolder: parts.join("/") });
-    RMB.galleryDirty?.();
-    toast(`🎬 รวม ${r.shots} ช็อตเป็น outputs/${r.file} (${r.size[0]}×${r.size[1]}${r.seconds ? `, ${r.seconds.toFixed(1)} วิ` : ""})${skipped ? ` · ข้าม ${skipped} ช็อตที่ยังไม่มีวิดีโอ` : ""}`, 8000);
+    try { await merge(); } catch (err) { toast(err.message); }
   });
 
   // ------------------------------------------------------------------ ต่อเข้ากับ renderShots / สลับแท็บ
@@ -338,6 +382,7 @@
   RMB.onShots = () => { prevShots?.(); render(); };
   const prevView = RMB.onView;
   RMB.onView = (v) => { prevView?.(v); if (v === "story") { upOpts(); render(); poll(); } };
-  RMB.storyPro = { render, scenes, status, cur, toDoc };
+  RMB.storyPro = { render, scenes, status, cur, toDoc, sid, inEp, takesFor, reroll, fixShot, upscaleShots, renderMissing, merge, playAll,
+    upKeys: () => (RMB.state?.upscalers || []).filter((u) => u.key !== "off" && u.tools?.length) };
   upOpts(); render(); poll();
 })();

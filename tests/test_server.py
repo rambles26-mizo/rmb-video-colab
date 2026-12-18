@@ -988,6 +988,17 @@ async def main():
                and server.concat_trims(None, [2.0]) == [None], "concat_trims: เต็มคลิป = None, Out เกินความยาว → ตัดที่ความยาวจริง")
             async with s.post(f"{base}/api/story/concat", json={"files": [src_rel]}) as r:
                 ok(r.status == 400, "รวม MP4 ต้องมีอย่างน้อย 2 ช็อต")
+            # v3 P4: Frame rate ตอน Export (ไม่บังคับ · ค่าอื่น = 24 เหมือนเดิม)
+            def fps_of(rel):
+                r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v", "-show_entries", "stream=r_frame_rate",
+                                    "-of", "csv=p=0", os.path.join(out, rel)], capture_output=True, text=True)
+                return r.stdout.strip()
+            async with s.post(f"{base}/api/story/concat", json={"files": ["sb_c.mp4", "sb_b.mp4"], "name": "fps30", "fps": 30}) as r:
+                c30 = await r.json()
+            async with s.post(f"{base}/api/story/concat", json={"files": ["sb_c.mp4", "sb_b.mp4"], "name": "fpsbad", "fps": 99}) as r:
+                c99 = await r.json()
+            ok(fps_of(c30["file"]) == "30/1" and fps_of(c99["file"]) == "24/1" and fps_of(c0["file"]) == "24/1",
+               "concat fps: 30 ได้ 30 · ค่าอื่น / ไม่ส่ง = 24 เหมือนเดิม")
             async with s.post(f"{base}/api/story/concat", json={"files": [src_rel, "../x.mp4"]}) as r:
                 ok(r.status == 404, "รวม MP4 กัน path traversal")
             async with s.post(f"{base}/api/ai/fix-shot", json={"prompt": "a cat", "instruction": "ให้ฝนตก"}) as r:
@@ -1048,6 +1059,13 @@ async def main():
                and [t["take_id"] for t in sh["takes"]] == ["abc123_a1", "abc123_a2"]
                and set(sh["takes"][1]) >= {"take_id", "attempt", "file_path", "seed", "qc_status", "created_at"},
                "story takes: ฟิลด์ตรง takes[] ของ AutoFlow manifest + selected_take_id")
+            ok(sh["in_episode"] is True and sh["ab"] is None, "story takes: ค่าเริ่มต้น in_episode true / ab ตามโปรเจกต์")
+            body["shots"][0].update({"in_episode": False, "ab": True})
+            async with s.post(f"{base}/api/story/takes", json=body) as r:
+                pass
+            async with s.get(f"{base}/api/story/takes?project=my story") as r:
+                sh2 = (await r.json())["shots"][0]
+            ok(sh2["in_episode"] is False and sh2["ab"] is True, "story takes: เก็บ In episode + 1/2 Takes (A/B) ของช็อต (v3 P4)")
             async with s.post(f"{base}/api/story/takes", json={"project": "x", "shots": "nope"}) as r:
                 ok(r.status == 400, "story takes: shots ผิดรูปแบบ → 400")
 

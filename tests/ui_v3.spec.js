@@ -250,6 +250,100 @@ function ok(cond, msg) {
     ok(await page.evaluate(() => location.hash.startsWith("#/automate/queue") && location.hash.includes("p=20261215_RainyBangkok")),
       "ไปต่อ → หน้าคิว AutoFlow (คงโปรเจกต์)");
 
+    // ---------------- P4 Drama Timeline Editor ----------------
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await page.evaluate(() => {
+      S.jobName = "v3drama"; S.spMode = "draft"; S.abDefault = false;
+      S.shots = [{ prompt: "@hero walks into the rain", seconds: 5, chain: false }, { prompt: "@hero looks up two", seconds: 5, chain: true },
+                 { prompt: "", seconds: 6, chain: false }];
+      RMB.renderShots(); RMB.save();
+    });
+    await goto("#/production/drama/timeline");
+    await page.waitForSelector("#v3Drama .v3-clip");
+    const dr = await page.evaluate(() => {
+      const d = document.getElementById("v3Drama").getBoundingClientRect(), m = document.getElementById("storyMain");
+      return { shown: getComputedStyle(document.getElementById("v3Drama")).display === "grid", legacy: getComputedStyle(document.getElementById("spTl")).display,
+        side: getComputedStyle(document.getElementById("storySide")).display, bottom: d.bottom, h: innerHeight, scroll: m.scrollHeight - m.clientHeight,
+        scenes: document.querySelectorAll("#v3DrStrip .v3-scene").length, clips: document.querySelectorAll("#v3DrStrip .v3-clip").length,
+        cols: [...document.querySelectorAll(".v3-dr-col")].map((c) => Math.round(c.getBoundingClientRect().width)),
+        title: document.getElementById("v3DrTitle").textContent, badge: document.getElementById("v3DrBadge").dataset.state };
+    });
+    ok(dr.shown && dr.legacy === "none" && dr.side === "none", "#/production/drama/timeline → Timeline Editor v3 (ซ่อน Timeline / แถบข้างเดิม)");
+    ok(dr.bottom <= dr.h && dr.scroll <= 1, `1366×768 พอดีจอ ไม่ต้องเลื่อนหน้า (ล่างสุด ${Math.round(dr.bottom)} / ${dr.h})`);
+    ok(dr.cols.length === 3 && dr.cols.every((w) => w > 200), "3 คอลัมน์ Shot Editor / Preview / Review: " + dr.cols.join(" / "));
+    ok(dr.scenes === 2 && dr.clips === 3, "แถบ Timeline: 2 ฉาก 3 คลิป (ช็อต 2 ต่อเฟรมจากช็อต 1)");
+    ok(dr.title.includes("1") && dr.badge === "empty", "เลือกช็อต 1 · สถานะ ว่าง");
+    await page.fill("#v3DrPrompt", "@hero walks into the neon rain");
+    await page.click("#v3DrSave");
+    ok(await page.evaluate(() => S.shots[0].prompt === "@hero walks into the neon rain" && document.querySelector("#v3DrRefs .v3-oc-chip")?.textContent === "@hero"),
+      "แก้ Prompt + บันทึก → S.shots + ชิป @tag");
+    await page.click("#v3DrReroll");
+    await page.waitForFunction(() => S.shots[0].takes?.length === 1 && !S.shots[0]._busy, null, { timeout: 60000 });
+    await page.waitForFunction(() => document.querySelectorAll("#v3DrTakes .v3-tp[data-k]").length === 1 && !document.getElementById("v3DrVid").hidden);
+    ok(await page.evaluate(() => document.getElementById("v3DrBadge").dataset.state === "review" && document.querySelector("#v3DrTakes .v3-tp.on").textContent.includes("Take 1")),
+      "↻ Re-roll → Take 1 ขึ้นพรีวิว · สถานะ รอตรวจ");
+    await page.click('#v3DrAB button[data-ab="1"]');
+    ok(await page.evaluate(() => S.shots[0].ab === true), "ช็อตนี้ 2 Takes (A/B)");
+    await page.click('#v3DrTakes button[data-a="new"]');
+    await page.waitForFunction(() => S.shots[0].takes?.length === 3 && !S.shots[0]._busy, null, { timeout: 90000 });
+    ok(true, "↻ Take ใหม่ในโหมด A/B → เพิ่ม 2 Take โดยไม่ลบ Take เดิม (รวม 3)");
+    await page.waitForFunction(() => document.querySelectorAll("#v3DrTakes .v3-tp[data-k]").length === 3);
+    await page.click('#v3DrTakes button[data-k="0"]');
+    await page.click("#v3DrApprove");
+    await page.waitForFunction(() => /✓/.test(document.querySelector("#v3DrTakes .v3-tp.on")?.innerHTML || ""), null, { timeout: 5000 }).catch(() => {});
+    ok(await page.evaluate(() => S.shots[0].take === 0 && S.shots[0].approved && document.getElementById("v3DrBadge").dataset.state === "approved"
+      && /✓/.test(document.querySelector("#v3DrTakes .v3-tp.on").innerHTML)), "Pin Take 1 + อนุมัติ → ✓ ");
+    await page.click('#v3DrTakes button[data-a="ab"]');
+    ok(await page.evaluate(() => document.getElementById("v3DrStage").classList.contains("ab") && !document.getElementById("v3DrVidB").hidden), "A/B: เทียบ 2 Take ข้างกัน");
+    await shot("v3p4_drama_1366.png");
+    // ช็อต 2: ปิด In episode → ไม่นับ · เปิดกลับ → Render missing
+    await page.click('#v3DrStrip .v3-clip[data-i="1"]');
+    await page.uncheck("#v3DrEp");
+    ok(await page.evaluate(() => S.shots[1].off === true && document.querySelector('#v3DrStrip .v3-clip[data-i="1"]').classList.contains("off")
+      && document.getElementById("v3DrSum").textContent.includes("1 ")), "ปิด In episode → คลิปจาง + ไม่นับในความยาว/จำนวนคลิป (ไม่ลบช็อต)");
+    ok(await page.isDisabled("#v3DrMissing"), "ช็อตนอกตอนไม่นับใน Render missing");
+    await page.check("#v3DrEp");
+    ok(await page.isEnabled("#v3DrMissing") && (await page.textContent("#v3DrMissing")).includes("(1)"), "เปิดกลับ → Render missing (1)");
+    await page.click("#v3DrMissing");
+    await page.waitForFunction(() => S.shots[1].takes?.length >= 1 && !S.shots[1]._busy, null, { timeout: 60000 });
+    ok(await page.evaluate(() => !S.shots[0].takes.some((t) => t.up)), "Render missing วาดเฉพาะตัวร่าง ไม่มีอะไรอัพสเกลเอง");
+    // ตัวกรอง + ค้นหา
+    await page.selectOption("#v3DrFilter", "approved");
+    ok(await page.evaluate(() => [...document.querySelectorAll("#v3DrStrip .v3-clip")].map((c) => c.dataset.i).join()) === "0", "ตัวกรอง อนุมัติแล้ว → เฉพาะช็อต 1");
+    await page.selectOption("#v3DrFilter", "all");
+    await page.fill("#v3DrQ", "two");
+    ok(await page.evaluate(() => [...document.querySelectorAll("#v3DrStrip .v3-clip")].map((c) => c.dataset.i).join()) === "1", "ค้นหา 'two' → ช็อต 2");
+    await page.fill("#v3DrQ", "");
+    // ✂ / 🔗 ระหว่างคลิป + เพิ่มช็อต
+    await page.click('#v3DrStrip .v3-tr[data-i="1"]');
+    ok(await page.evaluate(() => S.shots[1].chain === false && document.querySelectorAll("#v3DrStrip .v3-scene").length === 3), "คลิก 🔗 → ตัดเป็นฉากใหม่ (3 ฉาก)");
+    await page.click('#v3DrStrip .v3-tr[data-join="1"]');
+    ok(await page.evaluate(() => S.shots[1].chain === true && document.querySelectorAll("#v3DrStrip .v3-scene").length === 2), "คลิก ✂ → ต่อเฟรมกลับ (2 ฉาก)");
+    await page.click("#v3DrScene");
+    ok(await page.evaluate(() => S.shots.length === 4 && S.shots[3].chain === false && document.getElementById("v3DrTitle").textContent.includes("4")), "+ ฉาก → ช็อตใหม่ฉากใหม่ และเลือกให้เลย");
+    // Export MP4 (fps 30) = Take ที่เลือกของช็อตในตอน
+    await page.selectOption("#v3DrFps", "30");
+    const before = await page.evaluate(() => document.getElementById("stageVideo").dataset.src || "");
+    await page.click("#v3DrExport");
+    await page.waitForFunction((b) => (document.getElementById("stageVideo").dataset.src || "") !== b && document.getElementById("stageVideo").dataset.src.includes("story"), before, { timeout: 60000 });
+    ok(true, "🎬 Export MP4 → outputs/story/ (fps 30)");
+    // แบบเดิมยังเปิดได้
+    await page.click("#v3DrLegacy");
+    ok(await page.evaluate(() => getComputedStyle(document.getElementById("spTl")).display !== "none" && getComputedStyle(document.querySelector(".v3-dr-cols")).display === "none"),
+      "ปุ่ม แบบเดิม → Timeline / Mini-Timeline เดิม");
+    await page.click("#v3DrBack");
+    ok(await page.evaluate(() => getComputedStyle(document.getElementById("spTl")).display === "none" && getComputedStyle(document.querySelector(".v3-dr-cols")).display === "grid"),
+      "← กลับไป Timeline Editor");
+    // มือถือ
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(200);
+    ok(await page.evaluate(() => document.documentElement.scrollWidth <= 391 && document.getElementById("v3DrPrompt").getBoundingClientRect().width <= 390),
+      "390 px: Timeline Editor ไม่ล้นจอ");
+    await shot("v3p4_drama_390.png");
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.evaluate(() => { S.shots = [{ prompt: "", seconds: 5, chain: false }]; RMB.renderShots(); RMB.save(); });
+    await goto("#/system/telemetry");
+
     // Back ของเบราว์เซอร์ใช้ได้
     await goto("#/enhance/upscale");
     await page.goBack();
