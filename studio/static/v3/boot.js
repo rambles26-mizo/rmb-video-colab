@@ -7,6 +7,7 @@ import { createStore, systemFromStatus, jobsFromList } from "./store.js";
 import { ROUTES, GROUPS, parse, format, toLegacy, fromLegacy, sameLegacy } from "./router.js";
 import { mountShell } from "./shell.js";
 import { mountWorkspace } from "./workspace.js";
+import { mountHome } from "./pages/home.js";
 
 const RMB = window.RMB;
 const html = document.documentElement;
@@ -142,6 +143,12 @@ if (isV3) {
   try { workspace = mountWorkspace({ store, routes: ROUTES, go, RMB }); }
   catch (e) { console.error("[rmb v3] workspace", e); }
 }
+// ---------------- P3 Command Center: กล่องรออนุมัติ + การ์ดโปรเจกต์ + คิวงาน บนหน้า Home (เฉพาะโหมด v3) ----------------
+let home = null;
+if (isV3) {
+  try { home = mountHome({ store, go, RMB, shell }); }
+  catch (e) { console.error("[rmb v3] home", e); }
+}
 
-RMB.v3 = { store, routes: ROUTES, groups: GROUPS, parse, format, go, shell, workspace, active: isV3, isLeader: () => leader, ready: true };
+RMB.v3 = { store, routes: ROUTES, groups: GROUPS, parse, format, go, shell, workspace, home, active: isV3, isLeader: () => leader, ready: true };
 html.dataset.v3Ready = "1";

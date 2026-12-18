@@ -356,6 +356,8 @@ async def part2(tmp):
     af = os.path.join(tmp, "RMB_AutoFlow")
     os.environ["RMB_AUTOFLOW_ROOT"] = af
     os.environ["RMB_MUSIC_MIGRATE"] = "0"
+    shutil.copytree(os.path.join(ROOT, "docs", "autoflow", "examples", "Projects", "20261215_RainyBangkok"),
+                    os.path.join(af, "Projects", "20261215_RainyBangkok"))
     fake = ts.FakeComfy(out, sample)
     cport, sport = ts.free_port(), ts.free_port()
     crun = web.AppRunner(fake.app())
@@ -464,6 +466,15 @@ async def part2(tmp):
                "อัปสเกลแค่ S02 แล้วกลับมารอตรวจ ช็อตอื่นยังเป็นตัวร่าง ยังไม่รวม MP4")
             async with s.post(f"{base}/api/pipeline/e2e_gate/upscale", json={"shots": ["S02"]}) as r:
                 ok(r.status == 400, "ส่งช็อตที่อัปสเกลแล้วซ้ำ → 400")
+            async with s.get(f"{base}/api/overview") as r:
+                ov = await r.json()
+            g = {p["pipeline_id"]: p for p in ov["pipelines"]}["e2e_gate"]
+            ok(r.status == 200 and [x["shot_id"] for x in g["inbox"]] == ["S01", "S03"] and g["status"] == "awaiting_approval",
+               "GET /api/overview: กล่องรออนุมัติของ Automate Flow (S01, S03)")
+            afp = ov["autoflow"]["projects"]
+            ok(len(afp) == 1 and afp[0]["stage"] == "gate3_drafts" and afp[0]["step"] == 3 and afp[0]["state"] == "wait",
+               "GET /api/overview: โปรเจกต์ AutoFlow จาก Drive ใช้ stage จริง (Gate 3)")
+            ok(set(ov["jobs"]) >= {"running", "queued", "failed", "recent"}, "GET /api/overview: สรุปคิวงาน")
             async with s.post(f"{base}/api/pipeline/e2e_gate/upscale", json={"shots": ["S01", "S03"]}) as r:
                 ok(r.status == 202, "อัปสเกล S01 + S03 ที่เหลือ")
             d = await wait("e2e_gate", ("done", "failed"))

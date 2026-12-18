@@ -52,6 +52,8 @@ async def run_browser() -> None:
         subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=160x96:rate=24",
                         "-t", "1", "-c:v", "libx264", "-pix_fmt", "yuv420p", sample], check=True)
         os.environ["RMB_AUTOFLOW_ROOT"] = os.path.join(tmp, "RMB_AutoFlow")
+        shutil.copytree(os.path.join(ROOT, "docs", "autoflow", "examples", "Projects", "20261215_RainyBangkok"),
+                        os.path.join(tmp, "RMB_AutoFlow", "Projects", "20261215_RainyBangkok"))   # P3: โปรเจกต์ AutoFlow ใน Gate 3
         os.environ["RMB_MUSIC_MIGRATE"] = "0"
         fake = ts.FakeComfy(out, sample)
         cport, sport = ts.free_port(), ts.free_port()

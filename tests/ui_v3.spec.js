@@ -211,6 +211,45 @@ function ok(cond, msg) {
     await goto("#/system/telemetry");
     ok(await page.evaluate(() => document.getElementById("v3Ws").hidden), "หน้า System ไม่มีแถบ workspace");
 
+    // ---------------- P3 Command Center ----------------
+    const pv = await page.evaluate(async () => (await fetch("api/pipeline?run=1", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ schema_version: "1.0", pipeline_id: "v3_home", title: "V3 Home MV", mode: "local_auto",
+        options: { auto_approve: false, upscaler: "off" }, assets: { images: [{ tag: "@hero", source: "refmods/from_image/hero.png" }] },
+        shots: [{ shot_id: "S01", prompt: "@hero at the door", refs: ["@hero"] }, { shot_id: "S02", prompt: "@hero on the roof", refs: ["@hero"] }] }) })).status);
+    ok(pv === 200 || pv === 201, "สร้าง + Render Drafts pipeline v3_home");
+    await page.waitForFunction(async () => { const d = await (await fetch("api/pipeline/v3_home")).json(); return !d.running && d.manifest.status === "awaiting_approval"; },
+      null, { timeout: 60000 });
+    await goto("#/home");
+    await page.evaluate(() => RMB.v3.shell.loadProjects(true));
+    await page.waitForSelector('#v3Inbox .v3-ib-g[data-ref="v3_home"] .v3-ib-shot', { timeout: 15000 });
+    const hm = await page.evaluate(() => ({
+      shots: [...document.querySelectorAll('#v3Inbox .v3-ib-g[data-ref="v3_home"] .v3-ib-shot')].map((x) => x.dataset.shot).join(),
+      af: document.querySelector('#v3Inbox .v3-ib-g.af[data-ref="20261215_RainyBangkok"] .v3-oc-chip')?.textContent || "",
+      n: document.getElementById("v3InboxN").textContent,
+      card: document.querySelector('#v3Projs .v3-pc[data-ref="20261215_RainyBangkok"]')?.dataset.state,
+      pills: [...document.querySelectorAll('#v3Projs .v3-pc[data-ref="20261215_RainyBangkok"] .v3-pp')].map((x) => x.className.replace("v3-pp ", "")).join(),
+      tray: document.querySelectorAll("#v3Tray .v3-tj").length,
+      top: document.getElementById("v3Home").getBoundingClientRect().top < document.getElementById("homeGrid").getBoundingClientRect().top,
+    }));
+    ok(hm.shots === "S01,S02" && Number(hm.n) >= 3, `กล่องรออนุมัติ: ตัวร่าง S01, S02 ของ v3_home (นับ ${hm.n})`);
+    ok(hm.af.includes("Gate 3"), "AutoFlow ใน Gate 3 ขึ้นกล่องรออนุมัติ (stage จริงจาก Drive): " + hm.af);
+    ok(hm.card === "wait" && hm.pills === "done,done,cur-wait,todo,todo", "การ์ดโปรเจกต์ AutoFlow: ขั้น 3 รอคุณตรวจ");
+    ok(hm.tray >= 2 && hm.top, "ถาดคิวงานมีงาน · Command Center อยู่เหนือการ์ดสตูดิโอเดิม");
+    await shot("v3p3_home.png");
+    await page.click('#v3Inbox .v3-ib-shot[data-shot="S01"] button[data-a="approve"]');
+    await page.waitForFunction(() => document.querySelector('#v3Inbox .v3-ib-shot[data-shot="S01"]')?.dataset.st === "approved", null, { timeout: 15000 });
+    ok(true, "✅ อนุมัติ S01 จาก Home");
+    await page.click('#v3Inbox .v3-ib-shot[data-shot="S02"] button[data-a="upscale"]');
+    await page.waitForFunction(async () => (await (await fetch("api/pipeline/v3_home")).json()).manifest.status === "done", null, { timeout: 60000 });
+    ok(true, "⬆ อัพสเกล S02 จาก Home → อัพสเกลช็อตที่อนุมัติทั้งหมด → รวม MP4 → done");
+    await page.evaluate(() => RMB.v3.shell.loadProjects(true));
+    await page.waitForFunction(() => !document.querySelector('#v3Inbox .v3-ib-g[data-ref="v3_home"]'));
+    ok(true, "pipeline จบแล้วหายจากกล่องรออนุมัติ");
+    await page.click('#v3Projs .v3-pc[data-ref="20261215_RainyBangkok"] .v3-pc-go');
+    await page.waitForTimeout(150);
+    ok(await page.evaluate(() => location.hash.startsWith("#/automate/queue") && location.hash.includes("p=20261215_RainyBangkok")),
+      "ไปต่อ → หน้าคิว AutoFlow (คงโปรเจกต์)");
+
     // Back ของเบราว์เซอร์ใช้ได้
     await goto("#/enhance/upscale");
     await page.goBack();

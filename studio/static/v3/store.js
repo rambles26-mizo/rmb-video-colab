@@ -12,6 +12,7 @@ const SLICES = () => ({
   assets: { items: [], at: 0 },
   studios: { items: [], groups: [], at: 0 },
   logs: { lines: [], max: 500 },
+  overview: { pipelines: [], autoflow: null, jobs: null, at: 0 },   // P3 GET /api/overview
 });
 
 const split = (path) => (path ? String(path).split(".").filter(Boolean) : []);
@@ -183,7 +184,8 @@ export function stepOfManual(shots) {
 }
 
 // รวมทุกแหล่งเป็นรายการเดียว เรียงที่กำลังทำ/รอคุณก่อน แล้วตามเวลาล่าสุด
-export function projectsFrom({ pipelines = [], autoflow = null, manual = null } = {}) {
+// afProjects (P3) = โปรเจกต์ AutoFlow จาก GET /api/overview (stage จริงจาก manifest.json บน Drive → step / state จากหลังบ้าน)
+export function projectsFrom({ pipelines = [], autoflow = null, manual = null, afProjects = null } = {}) {
   const out = [];
   for (const p of pipelines) {
     if (!p?.pipeline_id) continue;
@@ -194,7 +196,16 @@ export function projectsFrom({ pipelines = [], autoflow = null, manual = null } 
       running: !!p.running, updated: Date.parse(p.updated_at || "") || 0 });
   }
   const cur = autoflow?.current?.project_id;
-  if (cur) {
+  if (Array.isArray(afProjects) && afProjects.length) {
+    for (const p of afProjects) {
+      if (!p?.project_id) continue;
+      const st = p.shots?.states || {};
+      out.push({ id: `af:${p.project_id}`, ref: p.project_id, source: "autoflow", title: p.title || p.project_id, status: p.stage,
+        step: p.step || 1, state: p.state || "idle", gate: p.gate || null,
+        shots: { total: p.shots?.total || 0, done: st.done || 0, failed: st.failed || 0, review: st.review || 0 },
+        running: p.project_id === cur, updated: Date.parse(p.updated_at || "") || 0 });
+    }
+  } else if (cur) {
     out.push({ id: `af:${cur}`, ref: cur, source: "autoflow", title: cur, status: autoflow.state, step: 3,
       state: "active", shots: null, running: true, updated: Date.now() });
   }
