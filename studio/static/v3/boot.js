@@ -12,6 +12,7 @@ import { mountDrama } from "./pages/drama.js";
 import { mountAssets } from "./pages/assets.js";
 import { mountClone } from "./pages/clone.js";
 import { mountCompare } from "./pages/compare.js";
+import { mountWs2 } from "./parts/ws2.js";
 
 const RMB = window.RMB;
 const html = document.documentElement;
@@ -181,5 +182,12 @@ if (isV3) {
   catch (e) { console.error("[rmb v3] compare", e); }
 }
 
-RMB.v3 = { store, routes: ROUTES, groups: GROUPS, parse, format, go, shell, workspace, home, drama, assets, clone, compare, active: isV3, isLeader: () => leader, ready: true };
+// ---------------- v2.30 Studio 2 คอลัมน์: หน้า Video / Image (เฉพาะโหมด v3) ----------------
+let ws2 = null;
+if (isV3) {
+  try { ws2 = mountWs2({ store, RMB }); }
+  catch (e) { console.error("[rmb v3] ws2", e); }
+}
+
+RMB.v3 = { store, routes: ROUTES, groups: GROUPS, parse, format, go, shell, workspace, home, drama, assets, clone, compare, ws2, active: isV3, isLeader: () => leader, ready: true };
 html.dataset.v3Ready = "1";
