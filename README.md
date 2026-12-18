@@ -39,6 +39,11 @@
 | 6 | คู่มือหน้าเว็บ |
 | 7 | ปิดทุกอย่างและซิงก์ Drive |
 
+## v2.31: Clone Mode เทียบ SOURCE | OUTPUT รายช็อต (โหมด v3)
+- เหนือการ์ดชิ้นมีเครื่องเล่นคู่: วิดีโอต้นแบบซ้าย ผลลัพธ์ขวา · สลับ Side-by-Side / Slider / Output Only · เล่นพร้อมกัน เสียงต้นฉบับปิดไว้ (กด 🔊 เปิดได้)
+- แถบช็อต `Shot 01 (0–6s)` … คลิกเพื่อดูคู่ของช็อตนั้น · สถานะ Pending / Rendered / Approved · ปุ่ม 🎲 Re-roll Seed · ✓ Approve · ⇧ Upscale
+- ✨ Upscale ช็อตที่ผ่าน และ ☁ บันทึกคู่ช็อตลง Drive → `RMB_Studio/Projects/<โปรเจกต์>/04_Chunks/source_shot_01.mp4` + `output_shot_01.mp4` (กด Approve ก็บันทึกคู่นั้นให้เอง)
+
 ## v2.30: Video / Image Studio แบบ 2 คอลัมน์ (โหมด v3)
 - ซ้าย = ตัวควบคุมเรียงจากบนลงล่าง: โหมด (T2V / FL2V / Ref→Video / Story / Clone) → โมเดล → ไฟล์อ้างอิง → Prompt + ✨ ไทย → Prompt → สัดส่วน / ความละเอียด / ความยาว → ▾ ตั้งค่าขั้นสูง → ปุ่มเรนเดอร์ด้านล่าง
 - ขวา = จอพรีวิวใหญ่ + สถานะ + ขั้น Load → Encode → Sample → Decode → Save + เวลาแต่ละขั้น (รวม / Encoding / Sampling / Decoding) + ปุ่มลัด ดาวน์โหลด / Drive / Before-After / ใช้เฟรมสุดท้ายต่อ / Upscale

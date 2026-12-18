@@ -187,7 +187,9 @@ export function mountWs2({ store, RMB }) {
   }
   const prevOnJob = RMB.onJob;
   // ใช้ RMB.job (งานของหน้า Studio) เสมอ: RMB.onJob ถูกเรียกกับงานอื่นด้วย (แถบ Pipeline / งานที่รันค้าง)
-  RMB.onJob = (j) => { prevOnJob?.(j); job = RMB.job || j; if (html.classList.contains("v3-ws2")) paint(); };
+  RMB.onJob = (j) => {
+    try { prevOnJob?.(j); } finally { job = RMB.job || j; if (html.classList.contains("v3-ws2")) paint(); }
+  };
   store.subscribe("system", () => { if (html.classList.contains("v3-ws2")) paint(); });
 
   // ---------------------------------------------------------------- ข้อความ TH / EN
@@ -212,6 +214,12 @@ export function mountWs2({ store, RMB }) {
   store.subscribe("session.lang", texts);
   texts();
   onRoute();
-  setInterval(() => { job = RMB.job || job; if (html.classList.contains("v3-ws2") && job && (job.status === "running" || job.status === "queued") && !document.hidden) paint(); }, 1000);
+  let lastSig = "";
+  setInterval(() => {         // กันพลาด: งานเปลี่ยนสถานะโดยไม่ผ่าน RMB.onJob · งานกำลังรัน = นับเวลาสด
+    job = RMB.job || job;
+    const sig = job ? `${job.id}|${job.status}|${job.stage}|${(job.stage_done || []).length}` : "";
+    if (!html.classList.contains("v3-ws2") || document.hidden) return;
+    if (sig !== lastSig || job?.status === "running" || job?.status === "queued") { lastSig = sig; paint(); }
+  }, 1000);
   return { left, right, paint, onRoute, get job() { return job; } };
 }

@@ -519,6 +519,44 @@ function ok(cond, msg) {
     await page.click("#v3ClZip");
     await page.waitForFunction(() => document.querySelector("#v3ClOut a")?.textContent.includes(".zip"), null, { timeout: 20000 });
     ok(true, "📦 Download Chunks → ZIP");
+    // ---- v2.31 เครื่องเล่นคู่ SOURCE | OUTPUT + แถบช็อต
+    const clpl = await page.evaluate(() => {
+      const panes = [...document.querySelectorAll("#v3ClStage .v3-cl-pane")].map((x) => x.getBoundingClientRect());
+      return { shown: !document.getElementById("v3ClPlayer").hidden, strip: [...document.querySelectorAll("#v3ClStrip .v3-cl-shot")].map((b) => b.textContent + ":" + b.dataset.ss),
+        view: document.getElementById("v3ClStage").dataset.view, side: panes.length === 2 && panes[1].left >= panes[0].right - 1 && Math.abs(panes[0].top - panes[1].top) < 2,
+        cap: [...document.querySelectorAll("#v3ClStage figcaption")].map((x) => x.textContent).join("|"), muted: document.getElementById("v3ClSrcV").muted,
+        src: document.getElementById("v3ClSrcV").getAttribute("src"), out: document.getElementById("v3ClOutV").getAttribute("src") };
+    });
+    ok(clpl.shown && clpl.strip.join(" ") === "Shot 01 (0–6s):rendered Shot 02 (6–7s):rendered", "Clone: แถบช็อต Shot 01 (0–6s) · Shot 02 (6–7s) สถานะ Rendered");
+    ok(clpl.view === "sbs" && clpl.side && clpl.cap === "SOURCE|OUTPUT", "Clone: ค่าตั้งต้น Side-by-Side (SOURCE ซ้าย | OUTPUT ขวา)");
+    ok(clpl.muted && /_clone\/.+\/chunk_01/.test(clpl.src) && clpl.out?.startsWith("api/outputs/"), "Clone: เสียงต้นฉบับปิดตั้งต้น · คู่ไฟล์ช็อต 1 " + JSON.stringify([clpl.muted, clpl.src, clpl.out]));
+    await page.click("#v3ClMute");
+    ok(await page.evaluate(() => !document.getElementById("v3ClSrcV").muted && document.getElementById("v3ClOutV").muted
+      && document.getElementById("v3ClMute").getAttribute("aria-pressed") === "true"), "🔊 เปิดเสียงต้นฉบับ (ปิดเสียง OUTPUT กันซ้อน)");
+    await page.click("#v3ClMute");
+    await page.click('#v3ClView [data-v="slider"]');
+    ok(await page.evaluate(() => { const o = document.querySelector('#v3ClStage .v3-cl-pane[data-p="out"]'), sp = document.querySelector('#v3ClStage .v3-cl-pane[data-p="src"]');
+      return document.getElementById("v3ClStage").dataset.view === "slider" && getComputedStyle(o).clipPath.startsWith("inset") && Math.abs(o.getBoundingClientRect().left - sp.getBoundingClientRect().left) < 2; }),
+      "Clone: Slider = ซ้อนภาพ + เส้นแบ่ง");
+    await page.click('#v3ClView [data-v="out"]');
+    ok(await page.evaluate(() => getComputedStyle(document.querySelector('#v3ClStage .v3-cl-pane[data-p="src"]')).display === "none" && localStorage.rmbClView === "out"),
+      "Clone: Output Only (จำค่า)");
+    await page.click('#v3ClView [data-v="sbs"]');
+    await page.click('#v3ClStrip [data-i="1"]');
+    ok(await page.evaluate(() => RMB.v3.clone.state().cur === 1 && /chunk_02/.test(document.getElementById("v3ClSrcV").getAttribute("src"))
+      && document.getElementById("v3ClCur").textContent === "Shot 02 (6–7s)"), "คลิก Shot 02 → โหลดคู่ไฟล์ของช็อตนั้น");
+    await page.click("#v3ClApprove1");
+    await page.waitForFunction(() => document.querySelector('#v3ClStrip [data-i="1"]').dataset.ss === "approved", null, { timeout: 10000 });
+    ok(await page.evaluate(() => document.getElementById("v3ClCurSt").dataset.ss === "approved" && document.getElementById("v3ClUpApproved").textContent.includes("(1)")
+      && !document.getElementById("v3ClUpApproved").disabled), "Approve ✓ → สถานะ Approved · ปุ่ม Upscale Approved Shots (1)");
+    const pairs = await page.evaluate(async () => (await fetch("api/clone/pairs", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: RMB.v3.clone.state().plan, chunks: "all" }) })).json());
+    ok(pairs.ok && pairs.files.join() === "source_shot_01.mp4,output_shot_01.mp4,source_shot_02.mp4,output_shot_02.mp4"
+      && /Projects\/clone_dance_\w+\/04_Chunks$/.test(pairs.dir) && pairs.copied === 2, "☁ บันทึกคู่ช็อต → Projects/<โปรเจกต์>/04_Chunks/source_shot_NN + output_shot_NN (คู่ที่ Approve ไปแล้วไม่คัดลอกซ้ำ): " + pairs.dir);
+    const tk0 = await page.evaluate(() => document.querySelectorAll('.v3-cl-card[data-i="1"] .v3-cl-tk').length);
+    await page.click("#v3ClReroll1");
+    await page.waitForFunction((n) => document.querySelectorAll('.v3-cl-card[data-i="1"] .v3-cl-tk').length === n + 1, tk0, { timeout: 30000 });
+    ok(true, "🎲 Re-roll Seed ของช็อตที่เปิดอยู่ → Take ใหม่");
     await shot("v3p65_clone_1440.png");
     await page.setViewportSize({ width: 390, height: 844 });
     await page.waitForTimeout(200);
@@ -684,13 +722,15 @@ function ok(cond, msg) {
     page.on("dialog", (d) => d.accept());
     await page.fill("#prompt", "w2 layout timing test, slow dolly-in");
     ok(await page.evaluate(() => document.getElementById("v3Gen").textContent.trim() === document.getElementById("renderBtn").textContent.trim()), "W2: ปุ่มเรนเดอร์ซ้ายล่างข้อความตรงกับปุ่มเดิม");
+    const prevJob = await page.evaluate(() => RMB.job?.id || null);
     await page.click("#v3Gen");
-    await page.waitForFunction(() => RMB.job && RMB.job.status === "done" && RMB.job.request?.name !== undefined, null, { timeout: 60000 });
+    await page.waitForFunction((pj) => RMB.job && RMB.job.id !== pj && RMB.job.status === "done", prevJob, { timeout: 60000 });
     await page.waitForTimeout(600);
     const w2r = await page.evaluate(() => ({ timing: RMB.job.timing, done: RMB.job.stage_done, total: document.querySelector('#v3Timing [data-k="total"] b').textContent,
-      pipe: [...document.querySelectorAll("#v3Pipe li")].map((x) => x.dataset.st), meta: document.getElementById("v3MetaTxt").textContent }));
+      pipe: [...document.querySelectorAll("#v3Pipe li")].map((x) => x.dataset.st), meta: document.getElementById("v3MetaTxt").textContent,
+      dbg: [RMB.job.id, RMB.job.status, RMB.job.stage, document.documentElement.className, RMB.v3.ws2.job?.id, RMB.v3.ws2.job?.status] }));
     ok(w2r.timing && typeof w2r.timing.sample === "number" && w2r.done.includes("load"), "W2: งานจริงได้ timing + stage_done จาก backend: " + JSON.stringify(w2r.timing));
-    ok(/^\d+:\d\d$/.test(w2r.total) && w2r.pipe.slice(0, 3).every((s) => s === "done") && /seed \d+/.test(w2r.meta), `W2: เวลารวม ${w2r.total} · ขั้นติ๊ก ${w2r.pipe.join(",")} · ${w2r.meta}`);
+    ok(/^\d+:\d\d$/.test(w2r.total) && w2r.pipe.slice(0, 3).every((s) => s === "done") && /seed \d+/.test(w2r.meta), `W2: เวลารวม ${w2r.total} · ขั้นติ๊ก ${w2r.pipe.join(",")} · ${w2r.meta} · ${w2r.dbg.join(" ")}`);
     await shot("v3w2_video_1440.png");
     await goto("#/create/image");
     ok(await page.evaluate(() => document.documentElement.classList.contains("v3-ws2") && getComputedStyle(document.getElementById("v3DurCell")).display === "none"

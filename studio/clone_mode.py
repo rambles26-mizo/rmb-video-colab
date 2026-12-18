@@ -271,6 +271,43 @@ def join_list(plan: dict, upscaled: bool = True) -> list[str]:
     return out
 
 
+def project_id(plan: dict) -> str:
+    """ชื่อโฟลเดอร์โปรเจกต์บน Drive ของแผนนี้: RMB_Studio/Projects/<ชื่อ>_<id>/ (ตามกติกา drive_paths.PROJECT_ID)"""
+    nm = re.sub(r"[^\w\-]+", "_", str(plan.get("name") or "clone")).strip("_")[:60] or "clone"
+    return f"{nm}_{ClonePlans.key(plan.get('id'))}"[:80]
+
+
+def pair_names(i: int, ext_src: str = ".mp4", ext_out: str = ".mp4") -> tuple[str, str]:
+    """ชื่อไฟล์คู่ของช็อต i (เริ่ม 0): source_shot_01.mp4 / output_shot_01.mp4"""
+    return f"source_shot_{i + 1:02d}{ext_src}", f"output_shot_{i + 1:02d}{ext_out}"
+
+
+def export_pairs(plan: dict, input_dir: str, output_dir: str, dest: str, chunks=None) -> dict:
+    """คัดลอกคู่ SOURCE / OUTPUT (Take ที่เลือก · Upscale แล้ว = ใช้ไฟล์นั้น) ของช็อตที่มีผล → dest/
+    ไฟล์ปลายทางขนาดเท่ากันอยู่แล้ว = ข้าม (กดซ้ำได้ ไม่คัดลอกซ้ำ) · คืน {"files": [...], "skipped": [เลขช็อต], "copied": n}"""
+    n = len(plan.get("chunks") or [])
+    idx = range(n) if chunks in (None, "all") else sorted({int(i) for i in chunks if 0 <= int(i) < n})
+    files, skipped, copied = [], [], 0
+    for i in idx:
+        ch = plan["chunks"][i]
+        t = selected_take(ch)
+        src = os.path.join(input_dir, ch["file"])
+        out = os.path.join(output_dir, (t.get("upscaled") or t["file"])) if t else None
+        if not t or not os.path.isfile(src) or not os.path.isfile(out):
+            skipped.append(i + 1)
+            continue
+        os.makedirs(dest, exist_ok=True)
+        for a, name in zip((src, out), pair_names(i, os.path.splitext(src)[1] or ".mp4", os.path.splitext(out)[1] or ".mp4")):
+            b = os.path.join(dest, name)
+            if not (os.path.isfile(b) and os.path.getsize(b) == os.path.getsize(a)):
+                tmp = b + ".part"
+                shutil.copyfile(a, tmp)
+                os.replace(tmp, b)
+                copied += 1
+            files.append(name)
+    return {"files": files, "skipped": skipped, "copied": copied}
+
+
 def summary(plan: dict) -> dict:
     chunks = plan.get("chunks") or []
     done = sum(1 for c in chunks if selected_take(c))
