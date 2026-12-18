@@ -1,0 +1,72 @@
+// RMB Studio v3 · ป้ายข้อความของ Shell v3 (TH / EN) · หน้าเดิมยังเป็นภาษาไทยตามเดิม
+export const DICT = {
+  th: {
+    "group.home": "หน้าหลัก", "group.create": "สร้างงาน", "group.enhance": "เพิ่มคุณภาพ", "group.production": "โปรดักชัน",
+    "group.automate": "อัตโนมัติ", "group.system": "ระบบ",
+    "route.home": "ศูนย์ควบคุม", "route.create/video": "Video Studio", "route.create/image": "Image Studio", "route.create/edit": "Image Edit",
+    "route.create/assets": "Clone & Assets", "route.enhance/upscale": "Upscale", "route.enhance/compare": "Before / After",
+    "route.production/drama": "Drama / Storyboard", "route.production/music": "Music Studio", "route.production/3d": "3D Scene",
+    "route.production/gallery": "คลังผลงาน", "route.automate/flow": "Automate Flow", "route.automate/queue": "คิว AutoFlow",
+    "route.system/telemetry": "Telemetry & CU", "route.system/models": "Models", "route.system/logs": "Live Log", "route.system/settings": "ตั้งค่า",
+    "step.1": "วางแผน", "step.2": "ภาพ/เสียงอ้างอิง", "step.3": "ตัวร่าง", "step.4": "อัพสเกล", "step.5": "ไฟล์จบ",
+    "step.wait": "รอคุณตรวจ", "step.fail": "ล้ม", "step.active": "กำลังทำ", "step.done": "เสร็จ", "step.todo": "ยังไม่ถึง",
+    "proj.none": "ยังไม่ได้เลือกโปรเจกต์", "proj.pick": "เลือกโปรเจกต์", "proj.manual": "Storyboard ในหน้านี้", "proj.pipeline": "Automate Flow",
+    "proj.autoflow": "AutoFlow (LINE)", "proj.empty": "ยังไม่มีโปรเจกต์ · เริ่มจาก Drama / Storyboard หรือ Automate Flow",
+    "dot.gpu": "GPU / ComfyUI", "dot.vram": "VRAM", "dot.ram": "RAM", "dot.disk": "Google Drive", "dot.af": "AutoFlow",
+    "s.good": "ปกติ", "s.warn": "ใกล้เต็ม", "s.crit": "มีปัญหา", "s.busy": "กำลังเรนเดอร์", "s.off": "ไม่มีข้อมูล",
+    "banner.offline": "เชื่อมต่อ Colab ไม่ได้ · กำลังลองใหม่อัตโนมัติ (งานที่ส่งไปแล้วยังรันต่อบน Colab)",
+    "banner.comfy": "ComfyUI ไม่ตอบ · รอสักครู่ หรือรีสตาร์ทจาก ⚙ ตั้งค่า",
+    "banner.back": "เชื่อมต่อ Colab ได้อีกครั้ง",
+    "pal.placeholder": "ไปที่หน้า… หรือพิมพ์คำสั่ง", "pal.go": "ไปที่", "pal.act": "คำสั่ง", "pal.none": "ไม่พบ",
+    "act.theme": "สลับธีม สว่าง / มืด", "act.log": "เปิด Live Log", "act.free": "เคลียร์ VRAM (/free)", "act.sync": "Sync โค้ดจาก GitHub",
+    "act.classic": "กลับหน้าตา Classic", "act.lang": "Switch to English", "act.side": "ย่อ / ขยายเมนูซ้าย",
+    "soon": "เร็ว ๆ นี้", "more": "เพิ่มเติม", "lang": "EN",
+  },
+  en: {
+    "group.home": "Home", "group.create": "Create", "group.enhance": "Enhance", "group.production": "Production",
+    "group.automate": "Automate", "group.system": "System",
+    "route.home": "Command Center", "route.create/video": "Video Studio", "route.create/image": "Image Studio", "route.create/edit": "Image Edit",
+    "route.create/assets": "Clone & Assets", "route.enhance/upscale": "Upscale", "route.enhance/compare": "Before / After",
+    "route.production/drama": "Drama / Storyboard", "route.production/music": "Music Studio", "route.production/3d": "3D Scene",
+    "route.production/gallery": "Gallery", "route.automate/flow": "Automate Flow", "route.automate/queue": "AutoFlow Queue",
+    "route.system/telemetry": "Telemetry & CU", "route.system/models": "Models", "route.system/logs": "Live Log", "route.system/settings": "Settings",
+    "step.1": "Plan", "step.2": "Assets", "step.3": "Draft", "step.4": "Upscale", "step.5": "Final",
+    "step.wait": "Waiting for you", "step.fail": "Failed", "step.active": "In progress", "step.done": "Done", "step.todo": "Not yet",
+    "proj.none": "No project selected", "proj.pick": "Choose project", "proj.manual": "Storyboard on this page", "proj.pipeline": "Automate Flow",
+    "proj.autoflow": "AutoFlow (LINE)", "proj.empty": "No projects yet · start from Drama / Storyboard or Automate Flow",
+    "dot.gpu": "GPU / ComfyUI", "dot.vram": "VRAM", "dot.ram": "RAM", "dot.disk": "Google Drive", "dot.af": "AutoFlow",
+    "s.good": "OK", "s.warn": "High", "s.crit": "Problem", "s.busy": "Rendering", "s.off": "No data",
+    "banner.offline": "Can't reach Colab · retrying automatically (submitted jobs keep running on Colab)",
+    "banner.comfy": "ComfyUI is not responding · wait a moment or restart from Settings",
+    "banner.back": "Connected to Colab again",
+    "pal.placeholder": "Go to a page… or type a command", "pal.go": "Go to", "pal.act": "Action", "pal.none": "No match",
+    "act.theme": "Toggle light / dark theme", "act.log": "Open Live Log", "act.free": "Free VRAM (/free)", "act.sync": "Sync code from GitHub",
+    "act.classic": "Back to Classic UI", "act.lang": "เปลี่ยนเป็นภาษาไทย", "act.side": "Collapse / expand sidebar",
+    "soon": "Soon", "more": "More", "lang": "TH",
+  },
+};
+
+// คำค้นเพิ่มเติมของ Command Palette (พิมพ์ไทยหรืออังกฤษก็เจอ)
+export const KEYWORDS = {
+  "home": "หน้าแรก โฮม home dashboard สถานะ",
+  "create/video": "วิดีโอ สร้างวิดีโอ เรนเดอร์ t2v i2v fl2v v2v render",
+  "create/image": "ภาพ สร้างภาพ รูป p2i flux image",
+  "create/edit": "แก้ภาพ รีทัช edit",
+  "create/assets": "ตัวละคร โคลน อ้างอิง refmod clone character pet voice style @tag",
+  "enhance/upscale": "อัพสเกล อัปสเกล ขยายภาพ seedvr2 flashvsr 2k 4k",
+  "enhance/compare": "เทียบ ก่อนหลัง compare before after",
+  "production/drama": "ละคร บท สตอรี่บอร์ด ช็อต ไทม์ไลน์ storyboard shots timeline script",
+  "production/music": "เพลง ดนตรี music ace",
+  "production/3d": "สามมิติ 3 มิติ c++ cpp scene",
+  "production/gallery": "คลัง ผลงาน แกลเลอรี gallery outputs",
+  "automate/flow": "อัตโนมัติ ไปป์ไลน์ pipeline manifest run",
+  "automate/queue": "คิว ออโต้โฟลว์ autoflow line broker",
+  "system/telemetry": "สถานะ เครื่อง แดชบอร์ด cu vram ram gpu dashboard",
+  "system/models": "โมเดล ไฟล์โมเดล models",
+  "system/logs": "ล็อก บันทึก log",
+  "system/settings": "ตั้งค่า settings",
+};
+
+export function t(lang, key) {
+  return DICT[lang]?.[key] ?? DICT.th[key] ?? key;
+}

@@ -22,6 +22,8 @@ VIEWS = ("home", "studio", "story", "tools", "gallery", "dashboard")
 TOOL_SUBS = ("up", "c3")
 IN_MODES = ("p2i", "t2v", "i2v", "i2s", "v2x", "fl2v")
 STATUSES = ("ready", "soon")
+CATS = ("home", "create", "enhance", "production", "automate", "system")   # v3: 6 หมวดของเมนูซ้าย (ไม่บังคับ · Classic ไม่ใช้)
+_HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
 _ID = re.compile(r"^[a-z0-9_]{1,32}$")
 _ENV = re.compile(r"^[A-Z][A-Z0-9_]{1,63}$")
 BEACON_SUB = os.path.join("_System", "studios")
@@ -41,7 +43,7 @@ def _read(path: str) -> dict:
 def merge(base: dict, local: dict) -> dict:
     """รวมไฟล์ local ทับไฟล์หลัก: groups/items ที่ id ตรงกันทับทีละฟิลด์ id ใหม่ต่อท้าย"""
     out = {"version": local.get("version", base.get("version", 1))}
-    for key in ("groups", "items"):
+    for key in ("groups", "items", "categories"):
         rows = [dict(x) for x in (base.get(key) or []) if isinstance(x, dict)]
         idx = {r.get("id"): r for r in rows}
         for x in local.get(key) or []:
@@ -114,6 +116,22 @@ def validate(raw: dict, env=None, beacons: dict | None = None) -> dict:
         gorder[gid] = len(groups)
         groups.append({"id": gid, "label": str(g.get("label") or gid)})
 
+    # v3: categories (id ใน CATS, label / label_en, color #RRGGBB) · ผิด = ข้ามพร้อม error (หน้าเว็บใช้สีจาก tokens.css)
+    categories, cseen = [], set()
+    for c in raw.get("categories") or []:
+        c = c if isinstance(c, dict) else {}
+        cid = str(c.get("id") or "")
+        if cid not in CATS or cid in cseen:
+            errors.append(f"category {cid or '?'}: id ต้องเป็นหนึ่งใน {', '.join(CATS)} และไม่ซ้ำ")
+            continue
+        color = c.get("color")
+        if color is not None and not _HEX.match(str(color)):
+            errors.append(f"category {cid}: color ต้องเป็น #RRGGBB (ใช้สีเริ่มต้นแทน)")
+            color = None
+        cseen.add(cid)
+        categories.append({"id": cid, "label": str(c.get("label") or cid), "label_en": str(c.get("label_en") or c.get("label") or cid),
+                           "color": color})
+
     items, seen = [], set()
     for n, it in enumerate(raw.get("items") or []):
         it = it if isinstance(it, dict) else {}
@@ -170,15 +188,23 @@ def validate(raw: dict, env=None, beacons: dict | None = None) -> dict:
         if kind == "external" and not url and status == "ready" and not hint:
             hint = (f"ยังไม่มีลิงก์: เปิด Colab ของสตูดิโอนี้แล้วลิงก์จะขึ้นเองภายใน 1 นาที (หรือใส่ {url_env} ใน Colab Secrets)"
                     if url_env else "ยังไม่ได้ตั้งลิงก์")
+        cat = it.get("cat")
+        if cat is not None and cat not in CATS:
+            errors.append(f"{where}: cat ต้องเป็นหนึ่งใน {', '.join(CATS)} (ไม่ใช้ค่านี้)")
+            cat = None
+        color = it.get("color")
+        if color is not None and not _HEX.match(str(color)):
+            errors.append(f"{where}: color ต้องเป็น #RRGGBB (ไม่ใช้ค่านี้)")
+            color = None
         seen.add(iid)
-        items.append({"id": iid, "label": str(it.get("label") or iid), "icon": str(it.get("icon") or "•")[:4],
+        items.append({"id": iid, "cat": cat, "color": color, "label": str(it.get("label") or iid), "icon": str(it.get("icon") or "•")[:4],
                       "group": group, "kind": kind, "view": view, "sub": sub, "in_modes": list(modes),
                       "url": url, "url_env": url_env, "status": status, "badge": str(it.get("badge") or "")[:16],
                       "desc": str(it.get("desc") or ""), "hint": hint, "source": source,
                       "live": live, "live_age_s": bc["age_s"] if bc else None,
                       "order": it.get("order") if isinstance(it.get("order"), (int, float)) else n})
     items.sort(key=lambda x: (gorder.get(x["group"], 99), x["order"]))
-    return {"version": raw.get("version", 1), "groups": groups, "items": items, "errors": errors}
+    return {"version": raw.get("version", 1), "groups": groups, "items": items, "categories": categories, "errors": errors}
 
 
 def load(repo_dir: str, work_dir: str | None = None, env=None, autoflow_root: str | None = None) -> dict:
@@ -189,7 +215,7 @@ def load(repo_dir: str, work_dir: str | None = None, env=None, autoflow_root: st
     try:
         raw = _read(os.path.join(repo_dir, "config", "studios.yaml"))
     except (OSError, ValueError, yaml.YAMLError) as e:
-        return {"version": 1, "groups": [], "items": [], "errors": [f"อ่าน config/studios.yaml ไม่ได้: {e}"]}
+        return {"version": 1, "groups": [], "items": [], "categories": [], "errors": [f"อ่าน config/studios.yaml ไม่ได้: {e}"]}
     local = os.path.join(work_dir, "studios.local.yaml") if work_dir else None
     if local and os.path.exists(local):
         try:

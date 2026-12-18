@@ -18,7 +18,19 @@
 #             ไม่มี view = สตูดิโอภายนอก เปิดแท็บใหม่ · มี view ด้วย = ปุ่มลิงก์เสริมบนการ์ด Home
 #   order     ตัวเลขเรียงในกลุ่ม (ค่าเริ่มต้น = ลำดับในไฟล์ 0, 1, 2, … · แทรกระหว่างได้ด้วยทศนิยม เช่น 6.5)
 #   status    ready (ค่าเริ่มต้น) | soon (แสดงแต่ยังกดไม่ได้) · badge ข้อความเล็กข้างชื่อ
+#   cat       (v3, ไม่บังคับ) หมวดของเมนูซ้าย v3: home | create | enhance | production | automate | system
+#   color     (v3, ไม่บังคับ) สีประจำรายการ #RRGGBB ทับสีจาก static/v3/tokens.css
+#
+# categories (v3, ไม่บังคับ): ชื่อ / ชื่ออังกฤษ / สีของ 6 หมวดในเมนูซ้าย v3 · Classic ไม่ใช้ · ไม่มี = ใช้ค่าใน tokens.css
 version: 1
+
+categories:
+  - { id: home, label: หน้าหลัก, label_en: Home, color: "#5E9BFF" }
+  - { id: create, label: สร้างงาน, label_en: Create, color: "#A47CFF" }
+  - { id: enhance, label: เพิ่มคุณภาพ, label_en: Enhance, color: "#FFB340" }
+  - { id: production, label: โปรดักชัน, label_en: Production, color: "#FF5C7A" }
+  - { id: automate, label: อัตโนมัติ, label_en: Automate, color: "#2EDBA8" }
+  - { id: system, label: ระบบ, label_en: System, color: "#8E9BB0" }
 
 groups:
   - id: main
@@ -32,6 +44,7 @@ groups:
 
 items:
   - id: home
+    cat: home
     label: Home
     icon: "🏠"
     group: main
@@ -39,6 +52,7 @@ items:
     desc: การ์ดทางลัดเลือกสตูดิโอ
 
   - id: image
+    cat: create
     label: Image Studio
     icon: "🖼"
     group: create
@@ -48,6 +62,7 @@ items:
     desc: สร้างภาพหลักจากข้อความ (Flux / H3 Image) แล้วแตกเป็น Storyboard · ภาพจาก rmb-image-colab อยู่ใน refmods/from_image/
 
   - id: image_edit
+    cat: create
     label: Image Edit
     icon: "🖌"
     group: create
@@ -55,6 +70,7 @@ items:
     desc: แก้ไขภาพ (เปลี่ยนชุด / ฉาก / รีทัช) · รอ workflow แก้ภาพใน registry
 
   - id: video
+    cat: create
     label: Video Studio
     icon: "🎬"
     group: create
@@ -63,6 +79,7 @@ items:
     desc: T2V / I2V / Ref2VA / FL2V / V2V รายช็อต พร้อม @ อ้างอิงภาพ-เสียง
 
   - id: enhance
+    cat: enhance
     label: Enhance / Upscale
     icon: "✨"
     group: create
@@ -71,6 +88,7 @@ items:
     desc: อัพสเกลไฟล์ที่มีอยู่ SeedVR2 / FlashVSR 1.1 / Smart (Batch Upscale ฝั่ง AutoFlow ใช้สูตรเดียวกัน)
 
   - id: drama
+    cat: production
     label: Drama / Storyboard
     icon: "🎞"
     group: production
@@ -78,6 +96,7 @@ items:
     desc: แตกสคริปต์เป็นช็อต · Draft → Approve → Final Upscale · Timeline รวม MP4
 
   - id: music
+    cat: production
     label: Music Studio
     icon: "🎵"
     group: production
@@ -85,6 +104,7 @@ items:
     desc: เปิดหน้า rmb-music-colab (Colab แยก กัน OOM บน L4) · เพลงที่เสร็จเข้า refmods/from_music/ และเมนู @ เอง
 
   - id: cpp3d
+    cat: production
     label: 3D Scene
     icon: "🧊"
     group: production
@@ -93,6 +113,7 @@ items:
     desc: เรนเดอร์ฉาก 3 มิติด้วยโค้ด C++ (คิว CPU ไม่แย่ง GPU)
 
   - id: gallery
+    cat: production
     label: Gallery
     icon: "📁"
     group: library
@@ -100,6 +121,7 @@ items:
     desc: คลังผลงาน + ประวัติการ์ดทั้งหมด
 
   - id: flow
+    cat: system
     label: Models / Flow Manager
     icon: "📊"
     group: library
