@@ -41,6 +41,7 @@ import workflow_builder as wb  # noqa: E402
 import userdata  # noqa: E402
 import music_bridge  # noqa: E402
 import studios  # noqa: E402
+import overview  # noqa: E402
 import charsheet  # noqa: E402
 import pipeline_manifest as pm  # noqa: E402
 import pipeline_runner  # noqa: E402
@@ -51,7 +52,7 @@ STATIC = os.path.join(HERE, "static")
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".webp")
 VIDEO_EXT = (".mp4", ".mov", ".webm", ".mkv")
 AUDIO_EXT = (".wav", ".mp3", ".flac", ".m4a", ".ogg", ".aac")
-UI_VERSION = "2.20.0"
+UI_VERSION = "2.21.0"
 DEFAULT_WORK_DIR = "/content/drive/MyDrive/ComfyUI/RMB_Video_Source"
 
 
@@ -1985,6 +1986,33 @@ async def api_pipeline_list(request):
         except (OSError, pm.ManifestError) as e:
             out.append({"pipeline_id": pid, "status": "invalid", "error": str(e)[:300], "running": False})
     return J({"root": mgr.runner.store.root, "pipelines": out})
+
+
+@routes.get("/api/overview")
+async def api_overview(request):
+    """v3 Command Center (อ่านอย่างเดียว): โปรเจกต์ AutoFlow จาก Drive (stage จริง → ขั้น 1–5) + Automate Flow
+    พร้อมกล่องรออนุมัติ + สรุปคิวงาน · ไม่เขียนไฟล์ ไม่เรียก Broker"""
+    ctx = request.app["ctx"]
+    mgr = _pipelines(request.app)
+    pipes = []
+    for pid in await asyncio.to_thread(mgr.runner.store.list):
+        try:
+            m = await asyncio.to_thread(mgr.runner.store.load, pid)
+        except (OSError, pm.ManifestError) as e:
+            pipes.append({"pipeline_id": pid, "status": "invalid", "error": str(e)[:300], "running": False, "inbox": []})
+            continue
+        running = mgr.running(pid)
+        pipes.append({**_pipe_summary(mgr, m), "inbox": [] if running else overview.pipeline_inbox(m),
+                      "final_path": (m.get("checkpoints") or {}).get("final_path")})
+    af = ctx.af_worker
+    st = af.status() if af else {"enabled": False, "state": "off", "configured": False}
+    projects = await asyncio.to_thread(overview.autoflow_projects, getattr(af, "root", None)) if af else []
+    jobs = ctx.jobs.list() if ctx.jobs else []
+    jsum = {"running": sum(j.get("status") == "running" for j in jobs), "queued": sum(j.get("status") == "queued" for j in jobs),
+            "failed": sum(j.get("status") == "error" for j in jobs), "recent": jobs[:8]}
+    return J({"at": time.time(), "pipelines": pipes, "jobs": jsum,
+              "autoflow": {"enabled": st.get("enabled"), "state": st.get("state"), "configured": st.get("configured"),
+                           "current": st.get("current"), "projects": projects}})
 
 
 @routes.post("/api/pipeline")

@@ -136,15 +136,23 @@ export function mountShell({ store, routes, groups, go, format, RMB }) {
       }),
     };
   }
-  let pipeCache = [], afCache = null;
+  let pipeCache = [], afCache = null, afProjects = null;
+  // P3: GET /api/overview ครั้งเดียว (Automate Flow + โปรเจกต์ AutoFlow จาก Drive + คิว) · Studio รุ่นเก่า = ใช้ 2 API เดิม
   async function loadProjects(force) {
     if (document.hidden && !force) return;
-    try { pipeCache = (await RMB.api("api/pipeline")).pipelines || []; } catch (_) { /* Automate Flow ยังไม่พร้อม */ }
-    try { afCache = await RMB.api("api/autoflow"); } catch (_) { afCache = null; }
+    try {
+      const ov = await RMB.api("api/overview");
+      pipeCache = ov.pipelines || []; afCache = ov.autoflow || null; afProjects = ov.autoflow?.projects || [];
+      store.set("overview", { ...ov, at: Date.now() });
+    } catch (_) {
+      afProjects = null;
+      try { pipeCache = (await RMB.api("api/pipeline")).pipelines || []; } catch (_) { /* Automate Flow ยังไม่พร้อม */ }
+      try { afCache = await RMB.api("api/autoflow"); } catch (_) { afCache = null; }
+    }
     refreshProjects();
   }
   function refreshProjects() {
-    const list = projectsFrom({ pipelines: pipeCache, autoflow: afCache, manual: manualSnapshot() });
+    const list = projectsFrom({ pipelines: pipeCache, autoflow: afCache, manual: manualSnapshot(), afProjects });
     store.set("projects", { list, at: Date.now() });
   }
   const selected = () => {
@@ -358,6 +366,7 @@ export function mountShell({ store, routes, groups, go, format, RMB }) {
   loadProjects(true);
   setInterval(loadStudios, 60000);
   setInterval(() => loadProjects(false), 30000);
+  setInterval(() => { if (store.get("session.route")?.path === "home") loadProjects(false); }, 10000);   // หน้า Home รีเฟรชถี่ขึ้น
   // Storyboard ในหน้าเปลี่ยน (เรนเดอร์/อนุมัติ) → คำนวณขั้นใหม่จากข้อมูลในเครื่อง ไม่เรียก API
   setInterval(() => { if (!document.hidden) refreshProjects(); }, 5000);
 

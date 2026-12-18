@@ -3,6 +3,7 @@
 import { createStore, systemFromStatus, jobsFromList, levelOf, stepOfPipeline, stepOfManual, projectsFrom, stepRoute } from "../studio/static/v3/store.js";
 import { DICT, KEYWORDS } from "../studio/static/v3/i18n.js";
 import { ROUTES, GROUPS, parse, format, toLegacy, fromLegacy, sameLegacy } from "../studio/static/v3/router.js";
+import { inboxFrom, stepClass } from "../studio/static/v3/pages/home.js";
 import { WORKSPACES, IN_MODES, outputsFor, countsFor, sourceOf, resOf } from "../studio/static/v3/parts/outputs.js";
 
 let checks = 0;
@@ -157,6 +158,40 @@ function ok(cond, msg) {
   const vRoute = ROUTES.find((r) => r.path === "create/video"), iRoute = ROUTES.find((r) => r.path === "create/image");
   ok(IN_MODES["create/video"].every((m) => vRoute.legacy.inModes.includes(m)) && IN_MODES["create/image"].join() === iRoute.legacy.inModes.join(),
     "โหมดอินพุตของหน้า Video / Image ตรงกับ router");
+}
+
+
+// ---------------- P3 Command Center ----------------
+{
+  const ov = {
+    pipelines: [
+      { pipeline_id: "busy", title: "Busy", running: true, inbox: [{ shot_id: "S01", state: "draft_done", draft_path: "a.mp4" }] },
+      { pipeline_id: "old", title: "Old", running: false, updated_at: "2026-12-17T10:00:00Z",
+        inbox: [{ shot_id: "S01", state: "approved", draft_path: "a.mp4" }] },
+      { pipeline_id: "rev", title: "Review", running: false, updated_at: "2026-12-18T10:00:00Z",
+        inbox: [{ shot_id: "S01", state: "draft_done", draft_path: "a.mp4" }, { shot_id: "S02", state: "approved", draft_path: "b.mp4" },
+                { shot_id: "S03", state: "draft_done", draft_path: "c.mp4" }] },
+      { pipeline_id: "none", running: false, inbox: [] },
+    ],
+    autoflow: { projects: [
+      { project_id: "af1", title: "Rainy", stage: "gate3_drafts", step: 3, state: "wait", gate: { name: "gate3_drafts", status: "waiting", round: 2 },
+        shots: { total: 20, states: { review: 12, done: 0 } }, updated_at: "2026-12-18T11:00:00Z" },
+      { project_id: "af2", stage: "gate1_storyboard", step: 1, state: "wait", gate: { name: "gate1_storyboard", status: "approved" }, shots: { total: 0, states: {} } },
+      { project_id: "af3", stage: "drafting", step: 3, state: "active", shots: { total: 5, states: { done: 2 } } },
+    ] },
+  };
+  const ib = inboxFrom(ov);
+  ok(ib.map((g) => g.ref).join() === "rev,old,af1", "กล่องรออนุมัติ: Automate Flow ใหม่สุดก่อน แล้ว AutoFlow ที่อยู่ใน Gate (ข้ามที่กำลังรัน / ว่าง / Gate ที่ตอบแล้ว)");
+  ok(ib[0].review === 2 && ib[0].approved === 1 && ib[2].review === 12 && ib[2].round === 2 && ib[2].gate === "gate3_drafts", "นับรอตรวจ / อนุมัติแล้ว / รอบของ Gate");
+  ok(inboxFrom(null).length === 0, "ยังไม่มีข้อมูล = กล่องว่าง");
+  const p = { step: 3, state: "wait" };
+  ok([1, 2, 3, 4, 5].map((n) => stepClass(p, n)).join() === "done,done,cur-wait,todo,todo", "ขั้นบนการ์ด: ผ่านแล้ว / ปัจจุบัน / ยังไม่ถึง");
+  ok(stepClass({ step: 5, state: "done" }, 5) === "done" && stepClass(null, 1) === "todo", "ขั้น 5 เสร็จ = done");
+  const list = projectsFrom({ pipelines: [], autoflow: { current: { project_id: "af3" } }, afProjects: ov.autoflow.projects });
+  ok(list.length === 3 && list[0].ref === "af1" && list[0].state === "wait" && list[0].shots.review === 12 && list[0].gate.name === "gate3_drafts",
+    "projectsFrom ใช้โปรเจกต์ AutoFlow จาก /api/overview (stage จริง)");
+  ok(list.find((x) => x.ref === "af3").running === true && list.find((x) => x.ref === "af3").shots.done === 2, "โปรเจกต์ที่ worker ถืออยู่ = running");
+  ok(projectsFrom({ autoflow: { current: { project_id: "x" } }, afProjects: null })[0].step === 3, "ไม่มี /api/overview = ใช้แบบเดิม (current)");
 }
 
 console.log(`ALL OK (${checks} checks)`);
