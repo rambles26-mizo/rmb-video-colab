@@ -1134,6 +1134,55 @@ async def main():
                "GET /api/clone/plans: สรุปแผน")
             async with s.get(f"{base}/api/clone/plan?id=nope") as r:
                 ok(r.status == 404, "Clone: ไม่พบแผน → 404")
+            # ---------------- v2.27 (v3 P6.6) 🎤 MV / Concert Mode
+            song = os.path.join(rdir, "song.wav")
+            subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=90:duration=6",
+                            "-f", "lavfi", "-i", "sine=frequency=1000:duration=8", "-filter_complex",
+                            "[0:a]volume=0.05[q];[1:a]volume=0.9[l];[q][l]concat=n=2:v=0:a=1", "-ar", "48000", song], check=True)
+            async with s.post(f"{base}/api/clone/plan", json={"kind": "mv", "song": "song.wav", "chars": []}) as r:
+                ok(r.status == 400, "MV: ไม่มีตัวละคร → 400")
+            async with s.post(f"{base}/api/clone/plan", json={"kind": "mv", "song": "dance.mp4", "chars": ["face_cl.png"]}) as r:
+                ok(r.status == 400, "MV: ต้องเป็นไฟล์เสียง → 400")
+            async with s.post(f"{base}/api/clone/plan", json={"kind": "mv", "song": "song.wav", "chars": ["face_cl.png"],
+                                                             "theme": "night concert, neon"}) as r:
+                mv = await r.json()
+            mid = mv.get("id")
+            ok(r.status == 200 and mv["kind"] == "mv" and [round(c["end"] - c["start"], 1) for c in mv["chunks"]] == [6.0, 6.0, 2.0]
+               and mv["chunks"][0]["file"].endswith("audio_6s/chunk_01.wav") and all(os.path.isfile(os.path.join(rdir, c["file"])) for c in mv["chunks"])
+               and server._media_duration(os.path.join(rdir, mv["chunks"][1]["file"])) == 6.0,
+               "MV: เพลง 14 วิ → audio_6s/chunk_01..03.wav (6+6+2)")
+            ok([c["shot"] for c in mv["chunks"]] == ["broll", "vocal", "vocal"] and mv["chunks"][0]["level"] < mv["chunks"][1]["level"],
+               f"MV: เดาชนิดช็อตจากความดังช่วงเสียงร้อง {[(c['shot'], c['level']) for c in mv['chunks']]}")
+            ok([c["chain_on"] for c in mv["chunks"]] == [False, False, False], "MV: Chain Last Frame ปิดตั้งต้น (ตัดภาพนักร้อง ↔ คนดู)")
+            v1, b0 = mv["chunks"][1]["effective_prompt"], mv["chunks"][0]["effective_prompt"]
+            ok("<Audio 1>" in v1 and "lip-sync" in v1 and v1.endswith("night concert, neon") and "<Audio 1>" not in b0 and "crowd" in b0,
+               "MV: vocal = <Picture 1> ลิปซิงก์ <Audio 1> · broll = เวที / คนดู · ธีมต่อท้ายทุกชิ้น")
+            async with s.post(f"{base}/api/clone/update", json={"id": mid, "chunks": [{"i": 2, "shot": "broll"}]}) as r:
+                mu = await r.json()
+            ok(mu["chunks"][2]["shot"] == "broll" and mu["chunks"][2]["shot_auto"] == "vocal", "MV: สลับชนิดช็อตเองได้ (จำค่าที่ระบบเดาไว้)")
+            async with s.post(f"{base}/api/clone/update", json={"id": mid, "chunks": [{"i": 0, "shot": "solo"}]}) as r:
+                ok(r.status == 400, "MV: ชนิดช็อตอื่น → 400")
+            async with s.post(f"{base}/api/clone/render", json={"id": mid, "chunks": "all"}) as r:
+                mr = await r.json()
+            ok(r.status == 200 and all(j["job"] and not j.get("waiting") for j in mr["jobs"]), "MV: เรนเดอร์ทุกชิ้นเข้าคิวทันที (ไม่ต่อเฟรม)")
+            for j in mr["jobs"]:
+                await wait_job(s, base, j["job"])
+            async with s.get(f"{base}/api/jobs/{mr['jobs'][1]['job']}") as r:
+                jv = await r.json()
+            ok(jv["status"] == "done" and any("ล้าง VRAM" in x for x in jv.get("log", [])), "MV: ชิ้น vocal เรนเดอร์ + ล้าง VRAM หลังจบ")
+            async with s.post(f"{base}/api/clone/upscale", json={"id": mid, "chunks": [0, 1], "upscale": "smart"}) as r:
+                mup = await r.json()
+            ok(r.status == 200 and [j["upscale"] for j in mup["jobs"]] == ["flashvsr", "seedvr2"],
+               "MV Smart Upscale: broll → FlashVSR · vocal → SeedVR2")
+            for j in mup["jobs"]:
+                await wait_job(s, base, j["job"])
+            async with s.post(f"{base}/api/clone/join", json={"id": mid}) as r:
+                mj = await r.json()
+            ok(r.status == 200 and mj["audio"] == "source" and not mj.get("warning") and os.path.isfile(os.path.join(out, mj["file"])),
+               f"MV Export MP4 + เสียง master ทั้งเพลง ({mj.get('file')})")
+            async with s.get(f"{base}/api/clone/plans") as r:
+                pls = {p["id"]: p for p in (await r.json())["plans"]}
+            ok(pls[mid]["kind"] == "mv" and pls[mid]["vocal"] == 1 and pls[cid]["kind"] == "clone", "plans: แยกชนิด clone / mv")
             # ---------------- v2.26 (v3 P6.7) Before / After Pro: สูตร + เทียบค่า + Export
             fa, fb = plan["chunks"][2]["takes"][0]["file"], plan["chunks"][2]["takes"][1]["file"]
             async with s.get(f"{base}/api/recipe", params={"file": fa, "b": fb}) as r:

@@ -3,6 +3,8 @@
 // Global Style & Override (พับไว้ตั้งต้น): พรอมต์รวม + Prop <Picture 2> + ฉาก <Picture 3>
 // การ์ดชิ้น: แก้พรอมต์ / ภาพเฉพาะชิ้น · ⛓ Chain Last Frame · Take A/B · Re-roll เฉพาะชิ้น · ☐ เลือกไป Upscale
 // ล่าง: เรนเดอร์ชิ้นที่ยังไม่มี → (ตรวจ) → Upscale ที่เลือก → Export Joined MP4 / Download Chunks (ZIP)
+// 🎤 v3 P6.6 MV / Concert (#/production/mv): หน้าเดียวกัน kind="mv" · เพลง + ตัวละคร @tag (≤ 3) + ธีม → ชิ้นเสียง ≤ 6 วิ
+// การ์ดมีปุ่ม 🎤 vocal / 🎬 broll · Chain ปิดตั้งต้น · Smart Upscale (vocal → SeedVR2 · broll → FlashVSR) · Export = เสียง master
 // API: GET /api/clone/plans · GET|POST /api/clone/plan · POST /api/clone/update|render|upscale|join|zip
 import { t } from "../i18n.js";
 
@@ -56,6 +58,8 @@ export function refOverride(prop, bg) {
   return Object.keys(o).length ? o : null;
 }
 
+export const kindOf = (path) => (path === "production/mv" ? "mv" : "clone");
+
 export function mountClone({ store, RMB }) {
   const L = (k) => t(store.get("session.lang") || "th", k);
   const view = $("#storyView"), main = $("#storyMain");
@@ -73,13 +77,17 @@ export function mountClone({ store, RMB }) {
       <button class="sm" id="v3ClNewBtn"></button>
     </div>
     <div class="v3-cl-new" id="v3ClNew">
-      <label><small data-l="cl.src"></small><select id="v3ClSrc"></select></label>
-      <label><small data-l="cl.face"></small><select id="v3ClFace"></select></label>
-      <label><small data-l="cl.engine"></small><select id="v3ClEngine"><option value="h3"></option><option value="vace"></option></select></label>
-      <label><small data-l="cl.audio"></small><select id="v3ClAudio"><option value="source"></option><option value="ai"></option></select></label>
-      <label class="v3-cl-sw"><input type="checkbox" id="v3ClChainDef" checked> ⛓ <span data-l="cl.chain"></span></label>
+      <label data-k="clone"><small data-l="cl.src"></small><select id="v3ClSrc"></select></label>
+      <label data-k="clone"><small data-l="cl.face"></small><select id="v3ClFace"></select></label>
+      <label data-k="mv"><small data-l="mv.song"></small><select id="v3MvSong"></select></label>
+      <label data-k="mv"><small data-l="mv.chars"></small><span class="v3-mv-chars"><select id="v3MvC1"></select><select id="v3MvC2"></select><select id="v3MvC3"></select></span></label>
+      <label data-k="mv" class="v3-cl-gp"><small data-l="mv.theme"></small><textarea id="v3MvTheme" rows="2" maxlength="1000"></textarea></label>
+      <label data-k="mv"><small data-l="mv.aspect"></small><select id="v3MvAspect"><option value="16:9">16:9 · 864×480</option><option value="9:16">9:16 · 480×864</option></select></label>
+      <label data-k="clone"><small data-l="cl.engine"></small><select id="v3ClEngine"><option value="h3"></option><option value="vace"></option></select></label>
+      <label data-k="clone"><small data-l="cl.audio"></small><select id="v3ClAudio"><option value="source"></option><option value="ai"></option></select></label>
+      <label class="v3-cl-sw" data-k="clone"><input type="checkbox" id="v3ClChainDef" checked> ⛓ <span data-l="cl.chain"></span></label>
       <button class="primary-sm" id="v3ClSlice"></button>
-      <small class="v3-cl-hint" data-l="cl.slice.hint"></small>
+      <small class="v3-cl-hint" id="v3ClHint"></small>
     </div>
     <details class="v3-cl-global" id="v3ClGlobal">
       <summary><b data-l="cl.g.h"></b> <small id="v3ClGSum"></small></summary>
@@ -105,20 +113,28 @@ export function mountClone({ store, RMB }) {
     </div>`;
   main.appendChild(root);
 
-  let plans = [], plan = null, media = { images: [], videos: [] }, timer = null, pick = new Set(), out = null;
+  let plans = [], plan = null, media = { images: [], videos: [], audios: [] }, timer = null, pick = new Set(), out = null;
+  let kind = "clone";
+  const planKey = () => (kind === "mv" ? "rmbMvPlan" : "rmbClonePlan");
   const mentionOf = (f) => (RMB.mention?.mentionOf ? RMB.mention.mentionOf(f) : String(f).split("/").pop().replace(/\.[^.]+$/, ""));
   const imgOpts = (sel, first) => first + media.images.map((f) => `<option value="${esc(f)}"${f === sel ? " selected" : ""}>@${esc(mentionOf(f))}</option>`).join("");
   const busy = async (btn, fn) => { btn.disabled = true; try { await fn(); } catch (e) { RMB.toast?.(e.message, 6000); } finally { btn.disabled = false; paintBar(); } };
 
   function labels() {
     $$("[data-l]", root).forEach((el) => { el.textContent = L(el.dataset.l); });
+    const mv = kind === "mv";
+    $(".v3-cl-title", root).textContent = L(mv ? "mv.title" : "cl.title");
+    $("#v3ClHint").textContent = L(mv ? "mv.hint" : "cl.slice.hint");
+    $(".v3-cl-gp small", $("#v3ClGlobal")).textContent = L(mv ? "mv.theme" : "cl.g.prompt");
+    $("#v3MvTheme").placeholder = L("mv.theme.ph");
+    $$(".v3-cl-new [data-k]", root).forEach((el) => { el.hidden = el.dataset.k !== kind; });
     $("#v3ClNewBtn").textContent = L("cl.new");
-    $("#v3ClSlice").textContent = L("cl.slice");
+    $("#v3ClSlice").textContent = L(kind === "mv" ? "mv.slice" : "cl.slice");
     $("#v3ClEngine option[value=h3]").textContent = L("cl.eng.h3");
     $("#v3ClEngine option[value=vace]").textContent = L("cl.eng.vace");
     $("#v3ClAudio option[value=source]").textContent = L("cl.au.source");
     $("#v3ClAudio option[value=ai]").textContent = L("cl.au.ai");
-    $("#v3ClGPrompt").placeholder = L("cl.g.ph");
+    $("#v3ClGPrompt").placeholder = L(kind === "mv" ? "mv.theme.ph" : "cl.g.ph");
     $("#v3ClGSave").textContent = L("cl.save");
     $("#v3ClRender").textContent = L("cl.render");
     $("#v3ClAll").textContent = L("cl.renderall");
@@ -133,15 +149,18 @@ export function mountClone({ store, RMB }) {
   async function loadMedia() {
     const d = await RMB.api("api/assets");
     const items = d.items || [];
-    media = { images: items.filter((x) => x.type === "image").map((x) => x.file), videos: items.filter((x) => x.type === "video").map((x) => x.file) };
+    media = { images: items.filter((x) => x.type === "image").map((x) => x.file), videos: items.filter((x) => x.type === "video").map((x) => x.file),
+      audios: items.filter((x) => x.type === "audio").map((x) => x.file) };
+    $("#v3MvSong").innerHTML = `<option value="">—</option>` + media.audios.map((f) => `<option value="${esc(f)}">${esc(f)}</option>`).join("");
+    for (const id of ["#v3MvC1", "#v3MvC2", "#v3MvC3"]) { const v = $(id).value; $(id).innerHTML = imgOpts(v, `<option value="">—</option>`); }
     $("#v3ClSrc").innerHTML = `<option value="">—</option>` + media.videos.map((f) => `<option value="${esc(f)}">${esc(f)}</option>`).join("");
     const face = $("#v3ClFace").value;
     $("#v3ClFace").innerHTML = imgOpts(face, `<option value="">—</option>`);
   }
   async function loadPlans(want) {
     const d = await RMB.api("api/clone/plans");
-    plans = d.plans || [];
-    const id = want || plan?.id || localStorage.rmbClonePlan || plans[0]?.id || "";
+    plans = (d.plans || []).filter((p) => (p.kind || "clone") === kind);
+    const id = want || (plan && (plan.kind || "clone") === kind ? plan.id : "") || localStorage[planKey()] || plans[0]?.id || "";
     $("#v3ClPlan").innerHTML = (plans.length ? "" : `<option value="">${esc(L("cl.noplan"))}</option>`)
       + plans.map((p) => `<option value="${esc(p.id)}">${esc(p.name)} · ${p.chunks} ${esc(L("cl.chunks"))} · ${p.done}/${p.chunks}</option>`).join("");
     if (id && plans.some((p) => p.id === id)) { $("#v3ClPlan").value = id; await loadPlan(id); }
@@ -150,7 +169,7 @@ export function mountClone({ store, RMB }) {
   async function loadPlan(id) {
     if (!id) { plan = null; return paint(); }
     plan = await RMB.api("api/clone/plan?id=" + encodeURIComponent(id));
-    localStorage.rmbClonePlan = id;
+    localStorage[planKey()] = id;
     paint();
   }
   function poll() {
@@ -165,19 +184,23 @@ export function mountClone({ store, RMB }) {
   function card(ch, i) {
     const st = chunkState(ch);
     const k = ch.take ?? null, tk = k !== null ? ch.takes[k] : null;
+    const mv = plan?.kind === "mv";
     const src = tk?.file ? outUrl(tk.upscaled || tk.file) : refUrl(ch.file);
+    const media_ = tk?.file || !mv ? `<video muted preload="metadata" playsinline src="${esc(src)}#t=0.3"></video>`
+      : `<div class="v3-mv-aud" data-shot="${esc(ch.shot)}"><span>${ch.shot === "vocal" ? "🎤" : "🎬"}</span><audio controls preload="none" src="${esc(src)}"></audio></div>`;
+    const shotBtn = mv ? `<button class="v3-mv-shot" data-act="shot" data-shot="${esc(ch.shot)}" title="${esc(L("mv.shot.tip"))}${ch.shot_auto ? ` · auto: ${esc(ch.shot_auto)}` : ""}">${ch.shot === "vocal" ? "🎤 vocal" : "🎬 broll"}</button>` : "";
     const ov = ch.refs_override;
     const takes = (ch.takes || []).map((x, j) => x.file
       ? `<button class="v3-cl-tk${j === k ? " on" : ""}" data-take="${j}" title="seed ${esc(x.seed ?? "")}">${letter(j)}${x.upscaled ? "↑" : ""}</button>` : "").join("");
     const chainBtn = i > 0
       ? `<button class="v3-cl-chain${ch.chain_on ? " on" : ""}" data-act="chain" title="${esc(L(ch.chain_on ? "cl.chain.on" : "cl.chain.off"))}">⛓</button>` : "";
     return `<article class="v3-cl-card" data-i="${i}" data-state="${st}">
-      <div class="v3-cl-th"><video muted preload="metadata" playsinline src="${esc(src)}#t=0.3"></video>
+      <div class="v3-cl-th">${media_}
         <i class="v3-cl-no mono">${String(i + 1).padStart(2, "0")}</i>${chainBtn}
         <i class="v3-cl-st" data-state="${st}">${esc(L("cl.st." + st))}</i>
         <label class="v3-cl-pick" title="${esc(L("cl.pick"))}"><input type="checkbox" data-act="pick"${pick.has(i) ? " checked" : ""}${tk ? "" : " disabled"}></label></div>
       <div class="v3-cl-cb">
-        <div class="v3-cl-row"><small class="mono">${esc(spanLabel(ch))}${tk ? ` · 480p · ${letter(k)}` : ""}</small><span class="sp"></span>${takes}</div>
+        <div class="v3-cl-row">${shotBtn}<small class="mono">${esc(spanLabel(ch))}${tk ? ` · 480p · ${letter(k)}` : ""}</small><span class="sp"></span>${takes}</div>
         <textarea rows="2" data-f="prompt_override" placeholder="${esc(L("cl.ov.ph"))}">${esc(ch.prompt_override || "")}</textarea>
         <details class="v3-cl-ref"${ov ? " open" : ""}><summary>${esc(L("cl.ov.refs"))}</summary>
           <select data-f="prop">${imgOpts(refChoice(ov, "prop"), `<option value="">${esc(L("cl.ov.g"))} · Prop</option><option value="-"${refChoice(ov, "prop") === "-" ? " selected" : ""}>${esc(L("cl.ov.none"))}</option>`)}</select>
@@ -220,7 +243,7 @@ export function mountClone({ store, RMB }) {
     $("#v3ClUp").value = ups.some((u) => u.key === old) ? old : ups[0]?.key || "";
     const grid = $("#v3ClGrid");
     if (document.activeElement && grid.contains(document.activeElement) && document.activeElement.tagName === "TEXTAREA") { paintBar(); return; }
-    grid.innerHTML = has ? plan.chunks.map(card).join("") : `<div class="v3-empty">${esc(L("cl.empty"))}</div>`;
+    grid.innerHTML = has ? plan.chunks.map(card).join("") : `<div class="v3-empty">${esc(L(kind === "mv" ? "mv.empty" : "cl.empty"))}</div>`;
     for (const i of [...pick]) if (!plan?.chunks?.[i] || plan.chunks[i].take === null) pick.delete(i);
     paintBar();
     poll();
@@ -251,6 +274,7 @@ export function mountClone({ store, RMB }) {
     const act = b.dataset.act;
     if (act === "pick") { b.checked ? pick.add(i) : pick.delete(i); return paintBar(); }
     if (act === "chain") return busy(b, () => update({ chunks: [{ i, chain: !ch.chain_on }] }));
+    if (act === "shot") return busy(b, () => update({ chunks: [{ i, shot: ch.shot === "vocal" ? "broll" : "vocal" }] }));
     if (act === "approve") return busy(b, () => update({ chunks: [{ i, approved: !ch.approved }] }));
     if (act === "info") return RMB.toast?.(ch.effective_prompt || "", 9000);
     if (act === "reroll") return busy(b, async () => { await saveChunk(i, cardEl); await render([i]); });
@@ -264,6 +288,20 @@ export function mountClone({ store, RMB }) {
   $("#v3ClPlan").onchange = (e) => { pick.clear(); out = null; loadPlan(e.target.value).catch((x) => RMB.toast?.(x.message, 6000)); };
   $("#v3ClNewBtn").onclick = () => { const n = $("#v3ClNew"); n.dataset.open = n.dataset.open ? "" : "1"; n.hidden = !n.dataset.open && !!plan; if (!n.hidden) loadMedia().catch(() => {}); };
   $("#v3ClSlice").onclick = (e) => busy(e.currentTarget, async () => {
+    if (kind === "mv") {
+      const mb = { kind: "mv", song: $("#v3MvSong").value, chars: ["#v3MvC1", "#v3MvC2", "#v3MvC3"].map((x) => $(x).value).filter(Boolean),
+        theme: $("#v3MvTheme").value, aspect: $("#v3MvAspect").value };
+      if (!mb.song) throw new Error(L("mv.need.song"));
+      if (!mb.chars.length) throw new Error(L("mv.need.char"));
+      RMB.toast?.(`✂️ ${L("mv.slicing")}`, 8000);
+      const p = await RMB.api("api/clone/plan", mb);
+      $("#v3ClNew").dataset.open = "";
+      pick.clear(); out = null;
+      await loadPlans(p.id);
+      const v = p.chunks.filter((c) => c.shot === "vocal").length;
+      RMB.toast?.(`✂️ ${p.chunks.length} ${L("cl.chunks")} · 🎤 ${v} vocal · 🎬 ${p.chunks.length - v} broll`, 6000);
+      return;
+    }
     const body = { source: $("#v3ClSrc").value, face: $("#v3ClFace").value, engine: $("#v3ClEngine").value,
       audio: $("#v3ClAudio").value, chain: $("#v3ClChainDef").checked };
     if (!body.source) throw new Error(L("cl.need.src"));
@@ -301,16 +339,21 @@ export function mountClone({ store, RMB }) {
     RMB.toast?.(`🎬 ${d.file}${d.warning ? " · ⚠ " + d.warning : ""}`, 6000);
   });
 
-  // เปิด / ปิดตามเส้นทาง #/create/clone
+  // เปิด / ปิดตามเส้นทาง #/create/clone (Clone) · #/production/mv (MV / Concert)
   function onRoute() {
-    const on = html.classList.contains("ui-v3") && store.get("session.route")?.path === "create/clone";
+    const path = store.get("session.route")?.path;
+    const on = html.classList.contains("ui-v3") && (path === "create/clone" || path === "production/mv");
     html.classList.toggle("v3-clone-on", on);
-    if (on) { labels(); Promise.all([loadMedia(), loadPlans()]).catch((e) => RMB.toast?.(e.message, 5000)); }
-    else clearTimeout(timer);
+    if (!on) { clearTimeout(timer); return; }
+    const k = kindOf(path);
+    if (k !== kind) { kind = k; plan = null; pick.clear(); out = null; $("#v3ClNew").dataset.open = ""; }
+    root.dataset.kind = kind;
+    labels();
+    Promise.all([loadMedia(), loadPlans()]).catch((e) => RMB.toast?.(e.message, 5000));
   }
   store.subscribe("session.route", onRoute);
   store.subscribe("session.lang", () => { labels(); paint(); });
   labels();
   onRoute();
-  return { el: root, loadPlans, loadPlan, render, state: () => ({ plan: plan?.id || null, chunks: plan?.chunks?.length || 0, pick: [...pick], out }) };
+  return { el: root, loadPlans, loadPlan, render, state: () => ({ kind, plan: plan?.id || null, chunks: plan?.chunks?.length || 0, pick: [...pick], out }) };
 }

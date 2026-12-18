@@ -14,6 +14,10 @@ Global Style & Override (ไม่บังคับ, ซ่อนไว้ต�
 Per-chunk override: chunks[i].prompt_override แทนพรอมต์ของชิ้น · chunks[i].refs_override ทับภาพ global เฉพาะชิ้น
 ("" = ไม่ใช้ภาพนั้นในชิ้นนี้ · ไม่ส่ง/None = ใช้ของ global) · Re-roll ชิ้นเดียวไม่แตะ global
 
+🎤 MV / Concert Mode (v3 P6.6) ใช้แผนชนิด kind="mv" ในที่เก็บเดียวกัน: ตัดเพลง (.mp3 / .wav) เป็นชิ้น ≤ 6 วิ
+→ refmods/_mv/<id>/audio_6s/chunk_NN.wav · ชิ้น vocal = เสียงชิ้นนั้นเป็น <Audio 1> + ตัวละคร <Picture 1> (ลิปซิงก์)
+· ชิ้น broll = เวที / เต้น / คนดู (ไม่แนบเสียง) · Chain Last Frame ปิดตั้งต้น · Export = เสียง master ทั้งเพลง
+
 ฟังก์ชันด้านบนเป็นฟังก์ชันล้วน (ทดสอบได้โดยไม่ต้องมี ffmpeg / ComfyUI)
 """
 from __future__ import annotations
@@ -39,6 +43,11 @@ REF_ROLES = ("prop", "background")
 MAX_TAKES = 12
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".webp")
 VIDEO_EXT = (".mp4", ".mov", ".webm", ".mkv")
+AUDIO_EXT = (".mp3", ".wav", ".m4a", ".flac", ".ogg", ".aac")
+MV_MAX_SECONDS = 300.0       # เพลงยาวสุด 5 นาที (50 ชิ้น)
+MV_MAX_CHARS = 3             # ตัวละคร @tag สูงสุด 3 + Prop / ฉาก ≤ 2 (รวมไม่เกิน 5 ภาพ คุม VRAM L4)
+SHOTS = ("vocal", "broll")
+SMART_LABEL = {"vocal": "VOCAL", "broll": "B-ROLL"}     # ชื่อชนิดช็อตใน smart.by_label ของ models_registry.yaml
 ENGINES = {
     # h3 = MiniMax H3 Ref2VA: ชิ้นวิดีโอเป็น <Video 1> + ภาพ <Picture 1..3> (รองรับ Global Asset ครบ)
     "h3": {"preset": "h3_ref2va_singularity_turbo", "refs": True},
@@ -50,14 +59,14 @@ PENDING = ("waiting", "queued", "running")   # waiting = รอชิ้นก�
 
 
 # ---------------------------------------------------------------- ฟังก์ชันล้วน
-def plan_chunks(duration: float, chunk: float = CHUNK_SECONDS) -> list[list[float]]:
+def plan_chunks(duration: float, chunk: float = CHUNK_SECONDS, max_seconds: float = MAX_SECONDS) -> list[list[float]]:
     """ตัดทีละ chunk วิ (≤ 6) เก็บเศษท้ายเป็นชิ้นสั้นกว่า: 30 วิ → 5×6 · 33 วิ → 6+6+6+6+6+3
     เศษท้ายสั้นกว่า MIN_TAIL วิ (เช่น 0.1 วิจากการปัดเฟรม) ถูกตัดทิ้ง เพราะสั้นเกินกว่าโมเดลจะเรนเดอร์ได้"""
     d = float(duration or 0)
     if d < MIN_SECONDS:
         raise ValueError(f"วิดีโอต้นแบบสั้นเกินไป (ต้องยาวอย่างน้อย {MIN_SECONDS:g} วิ)")
-    if d > MAX_SECONDS + 0.05:
-        raise ValueError(f"วิดีโอต้นแบบยาวเกิน {MAX_SECONDS:g} วิ ตัดให้สั้นลงก่อน")
+    if d > max_seconds + 0.05:
+        raise ValueError(f"ไฟล์ต้นแบบยาวเกิน {max_seconds:g} วิ ตัดให้สั้นลงก่อน")
     chunk = min(max(float(chunk or CHUNK_SECONDS), 2.0), CHUNK_SECONDS)
     out, a = [], 0.0
     while d - a > 1e-6:
@@ -142,6 +151,8 @@ def compose_prompt(chunk: dict, global_prompt: str = "", refs: dict | None = Non
 
 def build_request(plan: dict, i: int, seed: int | None = None, first_frame: str | None = None) -> dict:
     """คำขอของคิวงานเดิม (jobs.submit) สำหรับชิ้นที่ i · 1 ชิ้น = 1 ช็อต ⇒ ล้าง VRAM ทุกชิ้นตามระบบเดิม"""
+    if plan.get("kind") == "mv":
+        return build_mv_request(plan, i, seed, first_frame)
     ch = plan["chunks"][i]
     eng = ENGINES.get(plan.get("engine")) or ENGINES["h3"]
     refs = chunk_refs((plan.get("global") or {}).get("refs"), ch.get("refs_override"))
@@ -163,6 +174,76 @@ def build_request(plan: dict, i: int, seed: int | None = None, first_frame: str 
     else:
         req["control"] = {"video": ch["file"], "type": "canny", "reference": face or None}
     return req
+
+
+# ---------------------------------------------------------------- 🎤 MV / Concert
+def tag_shots(levels: list, ratio: float = 0.5) -> list[str]:
+    """เดาชนิดช็อตจากความดังช่วงเสียงร้อง (dB ของ 300–3400 Hz ต่อชิ้น): ชิ้นที่ดังกว่าค่ากลาง → vocal · ที่เหลือ → broll
+    ชิ้นแรก/สุดท้าย (อินโทร/เอาท์โทร) ที่เบากว่าค่ากลาง = broll · เป็นแค่จุดเริ่มต้น ผู้ใช้สลับเองได้ทุกชิ้น"""
+    vals = [float(x) for x in levels if x is not None]
+    if not vals:
+        return ["broll"] * len(levels)
+    srt = sorted(vals)
+    cut = srt[min(len(srt) - 1, int(len(srt) * (1 - ratio)))]
+    return ["vocal" if (x is not None and float(x) >= cut and float(x) > -45) else "broll" for x in levels]
+
+
+def mv_characters(chars: list, refs: dict) -> list[dict]:
+    """ตัวละคร (ตามลำดับ = <Picture 1..n>) แล้วต่อด้วย Prop / ฉาก"""
+    out = [{"name": f"char{k + 1}", "image": c, "strength": 1.0} for k, c in enumerate((chars or [])[:MV_MAX_CHARS])]
+    for r, name in (("prop", "prop"), ("background", "scene")):
+        if refs.get(r):
+            out.append({"name": name, "image": refs[r], "strength": 1.0})
+    return out
+
+
+def compose_mv_prompt(chunk: dict, theme: str = "", n_chars: int = 1, refs: dict | None = None) -> str:
+    refs = refs or {}
+    shot = chunk.get("shot") if chunk.get("shot") in SHOTS else "broll"
+    head = []
+    if shot == "vocal":
+        head.append("Close-up music video performance: <Picture 1> sings the vocals of <Audio 1> with accurate lip-sync,"
+                    " expressive face, stage lighting." if n_chars else "Close-up singer performing the vocals of <Audio 1> with accurate lip-sync.")
+    else:
+        head.append("Wide concert b-roll: stage lights, dancers and crowd moving to the beat, dynamic camera."
+                    + (" <Picture 1> appears on stage." if n_chars else ""))
+    n = n_chars + 1
+    if refs.get("prop"):
+        head.append(f"<Picture {n}> is the key prop.")
+        n += 1
+    if refs.get("background"):
+        head.append(f"The venue and background match <Picture {n}>.")
+    body = clean_text(chunk.get("prompt_override")) or clean_text(chunk.get("prompt"))
+    return " ".join(x for x in (" ".join(head), body, clean_text(theme)) if x).strip()
+
+
+def build_mv_request(plan: dict, i: int, seed: int | None = None, first_frame: str | None = None) -> dict:
+    ch = plan["chunks"][i]
+    refs = chunk_refs((plan.get("global") or {}).get("refs"), ch.get("refs_override"))
+    chars = (plan.get("chars") or [])[:MV_MAX_CHARS]
+    w, h = plan.get("size") or DRAFT
+    seconds = round(float(ch["end"]) - float(ch["start"]), 3)
+    vocal = ch.get("shot") == "vocal"
+    req = {"preset": plan.get("preset") or ENGINES["h3"]["preset"], "name": f"{plan['name']}_c{i + 1:02d}_{'voc' if vocal else 'broll'}",
+           "width": w, "height": h, "upscale": "off", "concat": False, "free_vram_each_shot": True,
+           "shots": [{"prompt": compose_mv_prompt(ch, (plan.get("global") or {}).get("prompt", ""), len(chars), refs),
+                      "seconds": seconds, "chain": False, **({"first_frame": first_frame} if first_frame else {})}],
+           "characters": mv_characters(chars, refs), "ref_videos": [],
+           "ref_audios": [ch["file"]] if vocal else [],
+           "render": {"audio_mode": "ref" if vocal else "generate"},
+           "clone": {"plan": plan["id"], "chunk": i, "kind": "mv", "shot": ch.get("shot")}}
+    if seed:
+        req["seed"] = int(seed)
+    return req
+
+
+def smart_upscaler(reg: dict, key: str, shot: str | None) -> str:
+    """สูตร Smart → สูตรจริงตามชนิดช็อต (vocal → SeedVR2 · broll → FlashVSR ตาม models_registry.yaml)"""
+    up = (reg.get("upscalers") or {}).get(key) or {}
+    sm = up.get("smart")
+    if not sm:
+        return key
+    return (sm.get("by_label") or {}).get(SMART_LABEL.get(shot or ""), sm.get("default") or key)
 
 
 def selected_take(ch: dict) -> dict | None:
@@ -196,7 +277,8 @@ def summary(plan: dict) -> dict:
     running = sum(1 for c in chunks for t in c.get("takes") or [] if t.get("status") in PENDING)
     return {"id": plan["id"], "name": plan["name"], "source": plan["source"], "duration": plan["duration"],
             "chunks": len(chunks), "done": done, "running": running, "joined": (plan.get("joined") or {}).get("file"),
-            "updated_at": plan.get("updated_at"), "engine": plan.get("engine")}
+            "updated_at": plan.get("updated_at"), "engine": plan.get("engine"), "kind": plan.get("kind", "clone"),
+            "vocal": sum(1 for c in chunks if c.get("shot") == "vocal")}
 
 
 # ---------------------------------------------------------------- ffmpeg
@@ -231,6 +313,28 @@ def slice_chunk(src: str, dst: str, start: float, end: float, size: tuple[int, i
         raise RuntimeError("ตัดวิดีโอไม่สำเร็จ: " + (r.stderr or "")[-300:])
     os.makedirs(os.path.dirname(dst), exist_ok=True)
     shutil.move(tmp, dst)
+
+
+def slice_audio(src: str, dst: str, start: float, end: float) -> None:
+    """ตัดเสียง 1 ชิ้น → WAV 48 kHz สเตอริโอ (ตัดตรงตัวอย่างเสียง ไม่มีช่องว่างระหว่างชิ้น)"""
+    tmp = os.path.join(tempfile.gettempdir(), f"rmb_mv_{uuid.uuid4().hex[:6]}.wav")
+    r = subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-ss", f"{start:.3f}", "-i", src, "-t", f"{end - start:.3f}",
+                        "-vn", "-ac", "2", "-ar", "48000", "-c:a", "pcm_s16le", tmp], capture_output=True, text=True, timeout=300)
+    if r.returncode != 0 or not os.path.exists(tmp):
+        raise RuntimeError("ตัดเสียงไม่สำเร็จ: " + (r.stderr or "")[-300:])
+    os.makedirs(os.path.dirname(dst), exist_ok=True)
+    shutil.move(tmp, dst)
+
+
+def vocal_level(path: str) -> float | None:
+    """ความดังเฉลี่ย (dB) ช่วงความถี่เสียงร้อง 300–3400 Hz (ffmpeg volumedetect บน CPU)"""
+    try:
+        r = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", path, "-af", "highpass=f=300,lowpass=f=3400,volumedetect",
+                            "-f", "null", "-"], capture_output=True, text=True, timeout=120)
+        m = re.search(r"mean_volume:\s*(-?[\d.]+|-inf) dB", r.stderr)
+        return None if not m or m.group(1) == "-inf" else float(m.group(1))
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
 
 
 def last_frame(video: str, dst: str) -> None:
@@ -344,12 +448,49 @@ class ClonePlans:
         with self.lock:
             return self.save(plan)
 
+    def create_mv(self, song: str, chars: list | None = None, theme: str = "", name: str = "", aspect: str = "16:9",
+                  chunk: float = CHUNK_SECONDS) -> dict:
+        """🎤 แผน MV / Concert: ตัดเพลงเป็นชิ้น ≤ 6 วิ + เดาชนิดช็อต vocal / broll จากความดังช่วงเสียงร้อง"""
+        src_rel = self.ref(song, AUDIO_EXT)
+        if not src_rel:
+            raise ValueError("เลือกไฟล์เพลง (.mp3 / .wav) ก่อน")
+        refs = [self.ref(c, IMAGE_EXT) for c in (chars or []) if c][:MV_MAX_CHARS]
+        if not refs:
+            raise ValueError("เลือกตัวละคร @tag อย่างน้อย 1 ภาพ (Picture 1)")
+        src = os.path.join(self.input_dir, src_rel)
+        dur = media_duration(src)
+        ranges = plan_chunks(dur, chunk, MV_MAX_SECONDS)
+        pid = time.strftime("%y%m%d") + "_" + uuid.uuid4().hex[:6]
+        nm = re.sub(r"[^\w\-]+", "_", name or os.path.splitext(os.path.basename(src_rel))[0]).strip("_")[:40] or "mv"
+        chunks, levels = [], []
+        for i, (a, b) in enumerate(ranges):
+            rel = f"_mv/{pid}/audio_6s/{chunk_name(i).replace('.mp4', '.wav')}"
+            dst = os.path.join(self.input_dir, rel)
+            slice_audio(src, dst, a, b)
+            levels.append(vocal_level(dst))
+            chunks.append({"i": i, "start": a, "end": b, "file": rel, "prompt": "", "prompt_override": "",
+                           "refs_override": None, "chain": None, "takes": [], "selected": None, "approved": False})
+        for ch, shot, lv in zip(chunks, tag_shots(levels), levels):
+            ch.update({"shot": shot, "shot_auto": shot, "level": lv})
+        size = DRAFT if aspect != "9:16" else (DRAFT[1], DRAFT[0])
+        plan = {"id": pid, "kind": "mv", "name": f"mv_{nm}", "source": src_rel, "duration": round(dur, 3), "size": list(size),
+                "engine": "h3", "preset": ENGINES["h3"]["preset"], "face": refs[0], "chars": refs, "audio": "source",
+                "chunk_seconds": float(chunk or CHUNK_SECONDS), "chain_default": False,
+                "global": {"prompt": clean_text(theme, 1000), "refs": {}}, "chunks": chunks, "joined": None, "created_at": time.time()}
+        with self.lock:
+            return self.save(plan)
+
     def update(self, pid: str, body: dict) -> dict:
         """แก้ Global / ใบหน้า / เสียง / Chain / ชิ้น · ภาพทุกภาพต้องอยู่ใน refmods/ · ส่งเฉพาะช่องที่แก้"""
         with self.lock:
             plan = self.get(pid)
             if not plan:
                 raise KeyError("ไม่พบแผน Clone นี้")
+            if isinstance(body.get("chars"), list) and plan.get("kind") == "mv":
+                refs = [self.ref(c, IMAGE_EXT) for c in body["chars"] if c][:MV_MAX_CHARS]
+                if not refs:
+                    raise ValueError("ต้องมีตัวละครอย่างน้อย 1 ภาพ")
+                plan["chars"], plan["face"] = refs, refs[0]
             if "face" in body:
                 f = self.ref(body.get("face"), IMAGE_EXT)
                 if plan.get("engine") == "h3" and not f:
@@ -395,6 +536,10 @@ class ClonePlans:
                         ch["refs_override"] = {r: self.ref(o[r], IMAGE_EXT) for r in REF_ROLES if r in o and o[r] is not None} or None
                 if "chain" in c:
                     ch["chain"] = None if c.get("chain") is None else bool(c.get("chain"))
+                if "shot" in c and plan.get("kind") == "mv":
+                    if c.get("shot") not in SHOTS:
+                        raise ValueError("ชนิดช็อตต้องเป็น vocal หรือ broll")
+                    ch["shot"] = c["shot"]
                 if "selected" in c:
                     k = c.get("selected")
                     ch["selected"] = k if isinstance(k, int) and 0 <= k < len(ch["takes"]) else None

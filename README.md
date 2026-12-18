@@ -39,6 +39,13 @@
 | 6 | คู่มือหน้าเว็บ |
 | 7 | ปิดทุกอย่างและซิงก์ Drive |
 
+## v2.27: MV / Concert Mode ตัดเพลงเป็นช็อต 6 วิ (โหมด v3)
+- เมนู Production → 🎤 MV / Concert: เลือกเพลงใน refmods/ (.mp3 / .wav ยาวสุด 5 นาที) + ตัวละคร @tag 1–3 ภาพ + ธีมรวม แล้วกด ✂️ ตัดเพลง 6 วิ
+- ระบบตัดเสียงเป็น `audio_6s/chunk_NN.wav` และเดาชนิดช็อตจากความดังช่วงเสียงร้อง: 🎤 vocal (ลิปซิงก์กับเสียงชิ้นนั้น `<Audio 1>` + ตัวละคร `<Picture 1>`) หรือ 🎬 broll (เวที เต้น คนดู) · คลิกป้ายเพื่อสลับได้
+- การ์ด / Take A/B / Re-roll / Upscale ที่เลือก / Download Chunks เหมือน Clone Mode · ⛓ Chain Last Frame ปิดตั้งต้น
+- Upscale สูตร Smart: vocal → SeedVR2 · broll → FlashVSR 1.1
+- 🎬 Export Joined MP4 ใช้เสียง master ทั้งเพลงแทนเสียงของแต่ละชิ้น (ไม่มีรอยต่อเสียง) · คลิปที่ยาวเกินชิ้นถูกตัดให้ตรงจังหวะเพลง
+
 ## v2.26: Before / After Pro เทียบสูตร A/B (โหมด v3)
 - เมนู Enhance → ⇆ Before / After: เลือก Clip A / Clip B จาก outputs/ (หรือกด ⇆ Before/After จากคลังผลงาน / Upscale)
 - ซ้าย-ขวา หรือ รูดเทียบ · ป้ายสูตร `steps | sampler | model | resolution | seed` บนทั้ง 2 คลิป · ⇵ ตารางเทียบค่า (ค่าที่ต่างมีไฮไลต์)

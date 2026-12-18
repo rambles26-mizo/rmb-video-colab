@@ -63,3 +63,15 @@ html.v3-clone-on #storyView .v3-clone { display: flex; }
 }
 .v3-cl-row:first-child { flex-wrap: nowrap; }
 .v3-cl-row:first-child small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+
+/* 🎤 v3 P6.6 MV / Concert (หน้าเดียวกัน data-kind="mv") */
+.v3-mv-chars { display: inline-flex; gap: 4px; }
+#v3Clone .v3-mv-chars select { max-width: 130px; }
+.v3-mv-aud { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+  background: radial-gradient(circle at 50% 35%, color-mix(in oklab, var(--c-production) 35%, #000), #07080b 70%); }
+.v3-mv-aud[data-shot=broll] { background: radial-gradient(circle at 50% 35%, color-mix(in oklab, var(--c-create) 30%, #000), #07080b 70%); }
+.v3-mv-aud span { font-size: 30px; }
+.v3-mv-aud audio { width: 88%; height: 28px; }
+.v3-mv-shot { padding: 1px 8px; min-height: 0; font-size: 11px; border-radius: var(--r-pill); flex: none; white-space: nowrap; }
+.v3-mv-shot[data-shot=vocal] { background: color-mix(in oklab, var(--c-production) 28%, transparent); border-color: var(--c-production); color: var(--text); }
+.v3-mv-shot[data-shot=broll] { background: color-mix(in oklab, var(--c-create) 22%, transparent); border-color: var(--c-create); color: var(--text); }

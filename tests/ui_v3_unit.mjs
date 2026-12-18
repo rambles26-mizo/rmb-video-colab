@@ -6,7 +6,7 @@ import { ROUTES, GROUPS, parse, format, toLegacy, fromLegacy, sameLegacy } from 
 import { inboxFrom, stepClass } from "../studio/static/v3/pages/home.js";
 import { tagOf, filterAssets, countTypes, appendToken, sizeLabel } from "../studio/static/v3/pages/assets.js";
 import { shotState, groupScenes, matchShot, summary, refTags, takeLetter, finalizeFiles, manualProjectId } from "../studio/static/v3/pages/drama.js";
-import { clock, spanLabel, letter, chunkState, planCounts, refChoice, refOverride } from "../studio/static/v3/pages/clone.js";
+import { clock, spanLabel, letter, chunkState, planCounts, refChoice, refOverride, kindOf } from "../studio/static/v3/pages/clone.js";
 import { frameStep, tc, badgeParts, diffHtml, SPEEDS, ZOOMS } from "../studio/static/v3/pages/compare.js";
 import { WORKSPACES, IN_MODES, outputsFor, countsFor, sourceOf, resOf, structOf } from "../studio/static/v3/parts/outputs.js";
 
@@ -66,7 +66,7 @@ function ok(cond, msg) {
 // ---------------- router ----------------
 {
   ok(GROUPS.length === 6 && ROUTES.every((r) => GROUPS.includes(r.group)), "ทุก route อยู่ใน 6 หมวด");
-  ok(new Set(ROUTES.map((r) => r.path)).size === ROUTES.length && ROUTES.length === 18, "18 route ไม่ซ้ำ ตามแผน (+ Clone Mode P6.5)");
+  ok(new Set(ROUTES.map((r) => r.path)).size === ROUTES.length && ROUTES.length === 19, "19 route ไม่ซ้ำ ตามแผน (+ Clone Mode P6.5 + MV / Concert P6.6)");
   const p = parse("#/production/drama/shots?p=20261218_mv01&x=a%20b");
   ok(p.path === "production/drama" && p.tab === "shots" && p.query.p === "20261218_mv01" && p.query.x === "a b", "parse: path + tab + query");
   ok(toLegacy(p).view === "story" && toLegacy(p).storyTab === "shots", "drama/shots → setView(story) + storySub(shots)");
@@ -276,6 +276,7 @@ function ok(cond, msg) {
   ok(c.total === 4 && c.done === 2 && c.waiting === 1 && c.busy === 1 && c.up === 1 && c.approved === 1, "Clone: นับชิ้น เสร็จ / รอ / Upscale");
   ok(refChoice(null, "prop") === "" && refChoice({ prop: "" }, "prop") === "-" && refChoice({ prop: "s.png" }, "prop") === "s.png"
     && refChoice({ background: "" }, "prop") === "", "Clone: ค่า select ภาพเฉพาะชิ้น (ตาม Global / ไม่ใช้ / ภาพ)");
+  ok(kindOf("production/mv") === "mv" && kindOf("create/clone") === "clone", "MV / Concert ใช้หน้าเดียวกับ Clone (kind = mv)");
   ok(refOverride("", "") === null && JSON.stringify(refOverride("-", "f.png")) === '{"prop":"","background":"f.png"}',
     "Clone: select → refs_override ของ API");
 }
