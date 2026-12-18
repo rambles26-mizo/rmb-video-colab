@@ -59,7 +59,7 @@ function ok(cond, msg) {
       const on = document.querySelector("#v3Nav .v3-ni.on"), mode = document.querySelector(".inmodes button.on");
       return { theme: document.documentElement.dataset.theme, text: cs.getPropertyValue("--text").trim(), body: getComputedStyle(document.body).backgroundImage,
         side: side.backgroundImage, on: on && getComputedStyle(on).backgroundImage, onColor: on && getComputedStyle(on).color,
-        mode: mode && getComputedStyle(mode).backgroundImage, radius: getComputedStyle(document.querySelector(".card")).borderTopLeftRadius,
+        mode: mode && getComputedStyle(mode).backgroundImage, radius: getComputedStyle([...document.querySelectorAll(".card")].find((c) => !c.closest("#workstation"))).borderTopLeftRadius,
         classic: localStorage.rmbTheme };
     });
     ok(neo.theme === "light" && neo.text === "#0f172a" && neo.body.includes("linear-gradient") && neo.side.includes("linear-gradient")
@@ -67,7 +67,7 @@ function ok(cond, msg) {
       "v3 เริ่มที่ธีม Neo สว่าง: พื้น / เมนูซ้าย neo-gradient · เมนูที่เลือก = แคปซูลไล่สีตัวขาว · การ์ดโหมดที่เลือกไล่สีเข้ม · ตัวหนังสือ #0f172a");
     await page.click("#themeBtn");
     ok(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--bg").trim().toUpperCase() === "#0B0C10"
-      && getComputedStyle(document.querySelector(".card")).borderTopLeftRadius === "22px" && localStorage.rmbV3Theme === "dark"),
+      && getComputedStyle([...document.querySelectorAll(".card")].find((c) => !c.closest("#workstation"))).borderTopLeftRadius === "22px" && localStorage.rmbV3Theme === "dark"),
       "ปุ่ม 🌙 → v3 มืด: --bg #0B0C10 + การ์ดมุม 22px (จำใน rmbV3Theme)");
     ok(await page.evaluate((c) => localStorage.rmbTheme === c, neo.classic), "ธีมของ Classic (rmbTheme) ไม่ถูกเปลี่ยน");
     await page.click("#themeBtn");
@@ -196,11 +196,11 @@ function ok(cond, msg) {
     const ws = await page.evaluate(() => {
       const bar = document.getElementById("v3Ws").getBoundingClientRect(), wsEl = document.getElementById("workstation").getBoundingClientRect();
       const c = document.querySelector("#v3Ws .v3-oc[data-url]");
-      return { path: document.getElementById("v3Ws").dataset.path, below: wsEl.top >= bar.bottom - 1, h: bar.height,
+      return { path: document.getElementById("v3Ws").dataset.path, below: !!document.getElementById("v3Ws").closest("#v3W2Stage #v3Outs") && wsEl.top <= bar.top, h: bar.height,
         chips: [...c.querySelectorAll(".v3-oc-chip")].map((x) => x.textContent), p2i: getComputedStyle(document.querySelector('#inModes button[data-in="p2i"]')).display,
         t2v: getComputedStyle(document.querySelector('#inModes button[data-in="t2v"]')).display };
     });
-    ok(ws.path === "create/video" && ws.below && ws.h >= 60, `หน้า Video: แถบ workspace สูง ${ws.h}px หน้าเดิมเลื่อนลงใต้แถบ`);
+    ok(ws.path === "create/video" && ws.below && ws.h >= 60, `หน้า Video (2 คอลัมน์): แถบผลงานของหมวดย้ายเข้าคอลัมน์ขวา สูง ${ws.h}px`);
     ok(ws.chips[0] === "i2v" && ws.chips[1] === "480p", "การ์ดผลงานมีชิป source / res: " + ws.chips.join(" "));
     ok(ws.p2i === "none" && ws.t2v !== "none", "หน้า Video ซ่อนโหมด Prompt → Image (อยู่หน้า Image)");
     await page.click("#v3Ws .v3-oc[data-url]");
@@ -637,6 +637,73 @@ function ok(cond, msg) {
     await p2.waitForFunction(() => RMB.v3.store.get("jobs.at") > 0, null, { timeout: 15000 });
     ok(true, "แท็บที่ไม่ใช่ผู้นำได้ jobs ผ่าน BroadcastChannel หรือดึงเอง");
     await p2.close();
+
+    // ---------------- v2.30 Studio 2 คอลัมน์ + แถบบนแถวเดียว ----------------
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(BASE + "/?ui=v3#/create/video", { waitUntil: "domcontentloaded" });
+    await ready();
+    const w2 = await page.evaluate(() => {
+      const L = document.getElementById("v3W2Left"), R = document.getElementById("v3W2Stage");
+      const lr = L.getBoundingClientRect(), rr = R.getBoundingClientRect();
+      return { w2: document.getElementById("workstation").classList.contains("w2") && document.documentElement.classList.contains("v3-ws2"),
+        lw: Math.round(lr.width), side: rr.left >= lr.right - 1 && Math.round(rr.width) > Math.round(lr.width),
+        pipe: getComputedStyle(document.getElementById("pipe")).display, old: [...document.querySelectorAll("#workstation > .col")].every((c) => getComputedStyle(c).display === "none"),
+        left: ["#inModes", "#preset", "#refCard", "#prompt", "#translateBtn", "#v3Fmt", "#v3Adv", "#v3Gen"].every((s) => L.querySelector(s)),
+        right: ["#stage", "#rStatus", "#v3Pipe", "#v3MetaTxt", "#v3Timing", "#v3Qa #downloadBtn", "#v3Qa #cmpStageBtn", "#v3Qa #lastFrameBtn", "#v3Qa #upOnlyBtn", "#v3Outs #v3Ws"].every((s) => R.querySelector(s)),
+        adv: ["#steps", "#seed", "#addLora", "#favName", "#upscale"].every((s) => document.querySelector("#v3Adv " + s)),
+        renderHidden: getComputedStyle(document.getElementById("renderBtn")).display === "none",
+        steps: [...document.querySelectorAll("#v3Pipe li span")].map((x) => x.textContent).join(" → "),
+        timing: document.querySelectorAll("#v3Timing > div").length,
+        modes: [...document.querySelectorAll("#inModes button")].filter((b) => getComputedStyle(b).display !== "none").map((b) => b.dataset.short).join("/") };
+    });
+    ok(w2.w2 && w2.lw >= 340 && w2.lw <= 370 && w2.side && w2.old, `W2: 2 คอลัมน์ · แผงซ้ายกว้าง ${w2.lw}px · เวทีขวากว้างกว่า · คอลัมน์เดิมว่างและซ่อน`);
+    ok(w2.pipe === "none", "W2: แถบบนแถวเดียว (แถวโปรเจกต์ / ขั้น 1–5 ซ่อนบนหน้า Video)");
+    ok(w2.left && w2.adv, "W2: ซ้าย = โหมด · โมเดล · ไฟล์อ้างอิง · Prompt + ✨ ไทย → Prompt · แถวสัดส่วน/ความละเอียด/ความยาว · ขั้นสูง (Steps/Seed/LoRA/Preset/Upscale) · ปุ่มเรนเดอร์");
+    ok(w2.right && w2.renderHidden, "W2: ขวา = พรีวิว · สถานะ · ขั้น · เวลา · ปุ่มลัด · ผลงานล่าสุด (ปุ่ม 🚀 เดิมย้ายไปแผงซ้าย)");
+    ok(w2.steps === "Load → Encode → Sample → Decode → Save" && w2.timing === 4, "W2: แถบขั้น Load → Save + เวลา 4 ช่อง");
+    ok(w2.modes === "T2V/Ref→Video/Story/Clone/FL2V", "W2: โหมดแบบ segmented (" + w2.modes + ")");
+    // สัดส่วน / ความยาว: select ตัวแทนปุ่มเดิม
+    await page.selectOption("#v3Ar", "9:16");
+    ok(await page.evaluate(() => document.querySelector('#aspect button[data-ar="9:16"]').classList.contains("on") && RMB.state && document.getElementById("v3Ar").value === "9:16"),
+      "W2: เลือกสัดส่วน 9:16 → ปุ่มเดิมเปลี่ยนตาม");
+    await page.selectOption("#v3Ar", "16:9");
+    await page.selectOption("#v3Dur", "6");
+    ok(await page.evaluate(() => document.querySelector('#durStd button[data-s="6"]').classList.contains("on") && /6 s/.test(document.getElementById("v3DurInfo").textContent)),
+      "W2: เลือกความยาว 6 วิ → ชิปเดิม + ข้อความเฟรม");
+    await page.click('#durStd button[data-s="5"]', { force: true }).catch(() => page.evaluate(() => document.querySelector('#durStd button[data-s="5"]').click()));
+    ok(await page.evaluate(() => document.getElementById("v3Dur").value === "5"), "W2: เปลี่ยนจากที่อื่น → select ตามทัน");
+    // แถบบน: VRAM + จุด Live → ไฟสถานะ 5 ดวง
+    ok(await page.evaluate(() => /^VRAM /.test(document.getElementById("v3Vram").textContent) && ["good", "busy", "warn", "crit", "off"].includes(document.getElementById("v3Live").dataset.s)
+      && document.getElementById("v3Dots").hidden), "แถบบน: VRAM + จุด Live (ไฟ 5 ดวงพับเก็บ)");
+    await page.click("#v3Live");
+    ok(await page.evaluate(() => !document.getElementById("v3Dots").hidden && document.getElementById("v3Live").getAttribute("aria-expanded") === "true"
+      && document.querySelectorAll("#v3Dots .v3-tdot").length === 5), "คลิก Live → popover ไฟสถานะ 5 ดวง");
+    await page.keyboard.press("Escape");
+    ok(await page.evaluate(() => document.getElementById("v3Dots").hidden), "Esc ปิด popover");
+    // ปุ่มเรนเดอร์ซ้ายล่าง = #renderBtn เดิม → เวลาแยกขั้นจาก backend
+    page.on("dialog", (d) => d.accept());
+    await page.fill("#prompt", "w2 layout timing test, slow dolly-in");
+    ok(await page.evaluate(() => document.getElementById("v3Gen").textContent.trim() === document.getElementById("renderBtn").textContent.trim()), "W2: ปุ่มเรนเดอร์ซ้ายล่างข้อความตรงกับปุ่มเดิม");
+    await page.click("#v3Gen");
+    await page.waitForFunction(() => RMB.job && RMB.job.status === "done" && RMB.job.request?.name !== undefined, null, { timeout: 60000 });
+    await page.waitForTimeout(600);
+    const w2r = await page.evaluate(() => ({ timing: RMB.job.timing, done: RMB.job.stage_done, total: document.querySelector('#v3Timing [data-k="total"] b').textContent,
+      pipe: [...document.querySelectorAll("#v3Pipe li")].map((x) => x.dataset.st), meta: document.getElementById("v3MetaTxt").textContent }));
+    ok(w2r.timing && typeof w2r.timing.sample === "number" && w2r.done.includes("load"), "W2: งานจริงได้ timing + stage_done จาก backend: " + JSON.stringify(w2r.timing));
+    ok(/^\d+:\d\d$/.test(w2r.total) && w2r.pipe.slice(0, 3).every((s) => s === "done") && /seed \d+/.test(w2r.meta), `W2: เวลารวม ${w2r.total} · ขั้นติ๊ก ${w2r.pipe.join(",")} · ${w2r.meta}`);
+    await shot("v3w2_video_1440.png");
+    await goto("#/create/image");
+    ok(await page.evaluate(() => document.documentElement.classList.contains("v3-ws2") && getComputedStyle(document.getElementById("v3DurCell")).display === "none"
+      && [...document.querySelectorAll("#inModes button")].filter((b) => getComputedStyle(b).display !== "none").length === 1), "W2: หน้า Image = 2 คอลัมน์ · ไม่มีช่องความยาว · โหมดเดียว");
+    await goto("#/enhance/upscale");
+    ok(await page.evaluate(() => !document.documentElement.classList.contains("v3-ws2") && document.getElementById("v3Ws").parentElement === document.body
+      && getComputedStyle(document.getElementById("pipe")).display !== "none"), "W2: ออกจากหน้า Video → แถบ workspace กลับที่เดิม + แถวโปรเจกต์กลับมา");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await goto("#/create/video");
+    ok(await page.evaluate(() => document.getElementById("v3W2Stage").getBoundingClientRect().top < document.getElementById("v3W2Left").getBoundingClientRect().top
+      && document.documentElement.scrollWidth <= 391), "W2 390 px: พรีวิวอยู่บน ตัวควบคุมอยู่ล่าง ไม่มีแถบเลื่อนแนวนอน");
+    await shot("v3w2_video_390.png");
+    await page.setViewportSize({ width: 1440, height: 900 });
 
     // ---------------- จอมือถือ ----------------
     await page.setViewportSize({ width: 390, height: 844 });

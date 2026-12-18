@@ -147,3 +147,29 @@ html.ui-v3 body.side-mini .v3-ng + .v3-ng { border-top: 1px solid var(--line); p
   html.ui-v3 .v3-ver { display: block; font-size: 10.5px; color: var(--muted); padding: 2px 9px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   html.ui-v3 body.side-mini .v3-ver { display: none; }
 }
+
+/* ---------------- v2.30 แถบบนแถวเดียว: VRAM + จุด Live (ไฟสถานะ 5 ดวงย้ายเข้า popover) ---------------- */
+.v3-vram, .v3-livebox { display: none; }
+html.ui-v3 .v3-vram { display: inline-flex; align-items: center; height: 30px; padding: 0 10px; border: 0; border-radius: var(--r-pill); background: transparent;
+  font-size: 12.5px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; cursor: pointer; }
+html.ui-v3 .v3-vram:hover { color: var(--text); background: var(--v3-surface-2, var(--glass2)); }
+html.ui-v3 .v3-vram[data-s="warn"] { color: var(--s-warn); } html.ui-v3 .v3-vram[data-s="crit"] { color: var(--s-crit); }
+html.ui-v3 .v3-livebox { display: inline-flex; position: relative; }
+.v3-live { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 11px; border-radius: var(--r-pill); border: 1px solid var(--line2);
+  background: var(--v3-surface-2, var(--glass2)); font-size: 12.5px; font-weight: 600; white-space: nowrap; color: var(--s-good); }
+.v3-live-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; box-shadow: 0 0 0 3px color-mix(in oklab, currentColor 20%, transparent);
+  animation: v3-blink 1.6s ease-in-out infinite; }
+.v3-live[data-s="busy"] { color: var(--s-busy); } .v3-live[data-s="warn"] { color: var(--s-warn); }
+.v3-live[data-s="crit"], .v3-live[data-s="off"] { color: var(--s-crit); }
+.v3-live[data-s="off"] .v3-live-dot { animation: none; }
+@keyframes v3-blink { 50% { opacity: .3; } }
+@media (prefers-reduced-motion: reduce) { .v3-live-dot { animation: none; } }
+html.ui-v3 .v3-livebox .v3-dots:not([hidden]) { position: absolute; top: calc(100% + 8px); right: 0; z-index: 90; height: auto; flex-direction: column; align-items: stretch;
+  padding: 6px; border-radius: 14px; background: var(--v3-glass, var(--glass)); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+  box-shadow: 0 18px 40px rgba(15, 23, 42, .25); min-width: 150px; display: flex; }
+html.ui-v3 .v3-livebox .v3-tdot { justify-content: flex-start; padding: 7px 10px; }
+html.ui-v3 .v3-livebox .v3-tdot small { display: inline; font-size: 12px; }
+/* ปุ่มเดิมทางขวาให้กะทัดรัด (ยังกดได้ครบ) */
+html.ui-v3 #logDrawerBtn > span, html.ui-v3 #afText, html.ui-v3 .cu-rate { display: none; }
+html.ui-v3 .v3-dots[hidden] { display: none; }
+@media (max-width: 860px) { html.ui-v3 .v3-vram { display: none; } }

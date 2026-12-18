@@ -103,9 +103,13 @@ export function mountShell({ store, routes, groups, go, format, RMB }) {
   top.id = "v3Top";
   top.className = "v3-top";
   top.innerHTML = `
-    <div class="v3-dots" id="v3Dots">${["gpu", "vram", "ram", "disk", "af"].map((k) => `<button class="v3-tdot" data-k="${k}"><i class="v3-dot"></i><small></small></button>`).join("")}</div>
     <button class="v3-chip sm" id="v3Lang" title="TH / EN"></button>
-    <button class="v3-chip sm" id="v3PalBtn" title="Command Palette · Ctrl K"><kbd>${navigator.platform?.startsWith("Mac") ? "⌘" : "Ctrl"} K</kbd></button>`;
+    <button class="v3-chip sm" id="v3PalBtn" title="Command Palette · Ctrl K"><kbd>${navigator.platform?.startsWith("Mac") ? "⌘" : "Ctrl"} K</kbd></button>
+    <button class="v3-vram mono" id="v3Vram" type="button">VRAM –</button>
+    <div class="v3-livebox">
+      <button class="v3-live" id="v3Live" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="v3Dots"><i class="v3-live-dot"></i><span></span></button>
+      <div class="v3-dots" id="v3Dots" hidden>${["gpu", "vram", "ram", "disk", "af"].map((k) => `<button class="v3-tdot" data-k="${k}"><i class="v3-dot"></i><small></small></button>`).join("")}</div>
+    </div>`;
   ($(".brand", header) || header.firstChild).after(top);
   // แถวที่ 2 (แถบขั้นตอนเดิม #pipe): โปรเจกต์ + ขั้น 1–5 ของโปรเจกต์ แทนขั้นของงานเรนเดอร์เดิม (ความคืบหน้า / ETA ทางขวายังอยู่)
   const ctx = document.createElement("div");
@@ -250,6 +254,17 @@ export function mountShell({ store, routes, groups, go, format, RMB }) {
       disk: [s.disk, `${L("dot.disk")} ${s.freeGb != null ? `ว่าง ${s.freeGb} GB` : "–"} · ${L("s." + (s.disk || "off"))}`, "Drive"],
       af: [s.af, `${L("dot.af")} · ${s.afText || L("s." + (s.af || "off"))}`, "Flow"],
     };
+    // v2.30 แถบบนแถวเดียว: VRAM เป็นตัวเลข + จุด Live กะพริบ (คลิก = ดูไฟสถานะ 5 ดวงเดิม)
+    const vb = $("#v3Vram");
+    vb.textContent = `VRAM ${s.vramUsed != null ? `${(+s.vramUsed).toFixed(1)} / ${Math.round(+s.vramTotal || 0)} GB` : "–"}`;
+    vb.title = vals.vram[1];
+    vb.dataset.s = s.vram || "off";
+    const worst = ["crit", "warn"].find((x) => ["gpu", "vram", "ram", "disk"].some((k) => s[k] === x));
+    const live = s.ok === false || s.gpu === "crit" ? "off" : run ? "busy" : worst || "good";
+    const lb = $("#v3Live");
+    lb.dataset.s = live;
+    lb.querySelector("span").textContent = L(live === "off" ? "top.offline" : live === "busy" ? "top.busy" : "top.live");
+    lb.title = Object.values(vals).map((v) => v[1]).join("\n");
     top.querySelectorAll(".v3-tdot").forEach((b) => {
       const [st, tip, short] = vals[b.dataset.k];
       b.querySelector(".v3-dot").dataset.s = st || "off";
@@ -258,7 +273,14 @@ export function mountShell({ store, routes, groups, go, format, RMB }) {
       b.setAttribute("aria-label", tip);
     });
   }
+  const liveBtn = $("#v3Live"), dotsPop = $("#v3Dots");
+  const closeDots = () => { dotsPop.hidden = true; liveBtn.setAttribute("aria-expanded", "false"); };
+  liveBtn.onclick = (e) => { e.stopPropagation(); dotsPop.hidden = !dotsPop.hidden; liveBtn.setAttribute("aria-expanded", String(!dotsPop.hidden)); };
+  document.addEventListener("click", (e) => { if (!dotsPop.hidden && !e.target.closest(".v3-livebox")) closeDots(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !dotsPop.hidden) { closeDots(); liveBtn.focus(); } });
+  $("#v3Vram").onclick = () => { if (!$("#mhFree")?.disabled) $("#mhFree")?.click(); };
   top.querySelectorAll(".v3-tdot").forEach((b) => (b.onclick = () => {
+    closeDots();
     const k = b.dataset.k;
     if (k === "vram" && !$("#mhFree")?.disabled) { $("#mhFree").click(); return; }
     go(k === "af" ? "automate/queue" : "system/telemetry");

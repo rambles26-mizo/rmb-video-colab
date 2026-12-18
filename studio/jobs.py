@@ -57,6 +57,45 @@ def phase_skip(mode: str, has_upscale: bool) -> list[str]:
     return skip
 
 
+STAGES = ("load", "encode", "sample", "decode", "save")
+
+
+def node_stage(cls: str) -> str | None:
+    """จัดโหนด ComfyUI เข้าขั้น Load → Encode → Sample → Decode → Save (ไม่รู้จัก = None: นับเวลาให้ขั้นเดิมต่อ)"""
+    c = (cls or "").lower()
+    if not c:
+        return None
+    if c.startswith("save") or "createvideo" in c or "videocombine" in c or "previewimage" in c:
+        return "save"
+    if "decode" in c:
+        return "decode"
+    if "sampler" in c or "sigmas" in c or "guider" in c or "randomnoise" in c or c.startswith("ksampler"):
+        return "sample"
+    if "encode" in c or "conditioning" in c or "imagetovideo" in c or "emptylatent" in c or "latent" in c:
+        return "encode"
+    if "load" in c or "lora" in c or c.startswith("modelsampling") or "upscalemodel" in c:
+        return "load"
+    return None
+
+
+def stage_tick(job: dict, stage: str | None, now: float | None = None) -> None:
+    """ปิดเวลาของขั้นปัจจุบันแล้วเริ่มขั้นใหม่ · stage=None = ปิดอย่างเดียว (จบ prompt) · เก็บเป็นวินาทีใน job["timing"]"""
+    now = time.time() if now is None else now
+    timing = job.setdefault("timing", {k: 0.0 for k in STAGES})
+    cur, t0 = job.get("stage"), job.get("stage_at")
+    if cur in timing and t0:
+        timing[cur] = round(timing[cur] + max(0.0, now - t0), 2)
+    if stage in STAGES:
+        job["stage"] = stage
+        job["stage_at"] = now
+        done = job.setdefault("stage_done", [])
+        for k in STAGES[:STAGES.index(stage)]:
+            if k not in done:
+                done.append(k)
+    else:
+        job["stage_at"] = None
+
+
 def set_phase(job: dict, key: str) -> None:
     """ย้ายไปขั้น key (ขั้นก่อนหน้าที่ไม่ได้ข้าม = เสร็จแล้ว) ไม่ถอยหลัง"""
     if key not in PHASES:
@@ -160,6 +199,7 @@ class JobManager:
             item["aspect_wh"] = [req.get("width"), req.get("height")] if req.get("width") else None
             item["pipeline_id"] = req.get("pipeline_id")      # v3 แถบผลงาน Automate Flow
             item["upscale"] = req.get("upscale") if j.get("mode") == "upscale" else None
+            item["seed"] = req.get("seed")                     # v2.30 แถวข้อมูลใต้จอพรีวิว (VRAM · steps · seed)
             out.append(item)
         return out
 
@@ -424,21 +464,32 @@ class JobManager:
         def on_event(ev):
             if ev["type"] == "node":
                 job["detail"] = f"{label} · {ev['title']}"
+                st = node_stage(ev.get("cls") or ev.get("title"))
+                if st and st != job.get("stage"):
+                    stage_tick(job, st)
             elif ev["type"] == "progress" and ev["max"]:
+                if job.get("stage") == "sample":
+                    job["steps"] = ev["max"]
                 if job.get("phase") == "shots" and job.get("mode") not in ("image",):
                     set_phase(job, "render")
                 job["progress"] = round(100 * (idx + ev["value"] / ev["max"]) / max(total, 1), 1)
                 job["detail"] = f"{label} · สเต็ป {ev['value']}/{ev['max']}"
 
         waiter = asyncio.create_task(self.ctx.comfy.wait(pid, on_event))
-        while not waiter.done():
-            if job.get("_cancel"):
-                try:
-                    await self.ctx.comfy.interrupt()
-                except Exception:
-                    pass
-            await asyncio.sleep(0.5)
-        return waiter.result()
+        try:
+            while not waiter.done():
+                if job.get("_cancel"):
+                    try:
+                        await self.ctx.comfy.interrupt()
+                    except Exception:
+                        pass
+                await asyncio.sleep(0.5)
+            res = waiter.result()
+        finally:
+            stage_tick(job, None)      # ปิดเวลาขั้นสุดท้ายของ prompt นี้
+        if job.get("stage") == "save" and "save" not in job.get("stage_done", []):
+            job["stage_done"].append("save")
+        return res
 
     @staticmethod
     def _first(outputs: dict, node_id: str | None):

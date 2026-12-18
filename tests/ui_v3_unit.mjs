@@ -8,6 +8,7 @@ import { tagOf, filterAssets, countTypes, appendToken, sizeLabel } from "../stud
 import { shotState, groupScenes, matchShot, summary, refTags, takeLetter, finalizeFiles, manualProjectId } from "../studio/static/v3/pages/drama.js";
 import { clock, spanLabel, letter, chunkState, planCounts, refChoice, refOverride, kindOf } from "../studio/static/v3/pages/clone.js";
 import { frameStep, tc, badgeParts, diffHtml, SPEEDS, ZOOMS } from "../studio/static/v3/pages/compare.js";
+import { STAGES, stageStates, timingOf, fmtDur, metaLine, MODE_SHORT, W2_PATHS } from "../studio/static/v3/parts/ws2.js";
 import { WORKSPACES, IN_MODES, outputsFor, countsFor, sourceOf, resOf, structOf } from "../studio/static/v3/parts/outputs.js";
 
 let checks = 0;
@@ -291,6 +292,26 @@ function ok(cond, msg) {
   const dh = diffHtml([{ key: "seed", a: 1, b: 2, same: false }, { key: "steps", a: 4, b: 4, same: true }]);
   ok(dh.includes('<tr class="diff"><th>seed') && dh.includes('<tr class=""><th>steps'), "Compare: ตารางเทียบไฮไลต์ค่าที่ต่าง");
   ok(SPEEDS.join() === "0.25,0.5,1" && ZOOMS.join() === "1,2,4", "Compare: ความเร็ว 0.25/0.5/1 · ซูม 100%/2x/4x");
+}
+
+// ---------------- v2.30 Studio 2 คอลัมน์ ----------------
+{
+  ok(STAGES.join() === "load,encode,sample,decode,save" && W2_PATHS.join() === "create/video,create/image", "W2: 5 ขั้น Load → Save · ใช้กับหน้า Video / Image");
+  ok(["t2v", "fl2v", "i2v", "i2s", "v2x"].map((k) => MODE_SHORT[k]).join(" / ") === "T2V / FL2V / Ref→Video / Story / Clone", "W2: ป้ายโหมดแบบ segmented");
+  const run = { status: "running", stage: "sample", stage_at: 100, stage_done: ["load", "encode"], started_at: 90, timing: { load: 3, encode: 2, sample: 1, decode: 0, save: 0 } };
+  ok(stageStates(run).map((x) => x.st).join() === "done,done,active,idle,idle", "W2: กำลัง Sample → Load/Encode เสร็จ · Sample กำลังทำ");
+  ok(stageStates({ ...run, status: "error" }).map((x) => x.st).join() === "done,done,fail,idle,idle", "W2: ล้มที่ Sample → ขั้นนั้นเป็นสีแดง");
+  ok(stageStates({ ...run, status: "done", stage: "save", stage_done: STAGES }).every((x) => x.st === "done"), "W2: งานเสร็จ → ครบ 5 ขั้น");
+  ok(stageStates({ status: "done", started_at: 1 }).every((x) => x.st === "done"), "W2: งานเก่า (ไม่มีข้อมูลขั้น) เสร็จ = ติ๊กครบ");
+  ok(stageStates(null).every((x) => x.st === "idle"), "W2: ยังไม่มีงาน = ว่างทุกขั้น");
+  const tm = timingOf(run, 130);
+  ok(tm.total === 40 && tm.enc === 5 && tm.samp === 31 && tm.dec === 0, "W2: เวลา: รวม 40 วิ · Encoding = Load+Encode · Sampling นับสดจาก stage_at");
+  const fin = timingOf({ status: "done", started_at: 10, finished_at: 112, timing: { load: 4, encode: 5, sample: 81, decode: 10, save: 2 } }, 999);
+  ok(fin.total === 102 && fin.dec === 12 && fmtDur(fin.total) === "1:42", "W2: งานเสร็จใช้ finished_at · Decoding = Decode+Save · 1:42");
+  ok(timingOf({ status: "done", started_at: 1, finished_at: 9 }, 50).samp === null && timingOf({}, 1) === null, "W2: ไม่มีข้อมูลขั้น = – · ยังไม่เริ่ม = null");
+  ok(fmtDur(3725) === "1:02:05" && fmtDur(null) === "–" && fmtDur(9.6) === "0:10", "W2: รูปแบบเวลา h:mm:ss / m:ss");
+  ok(metaLine({ steps: 4, seed: 1901492399 }, { vramUsed: 18.43, vramTotal: 23.9 }) === "VRAM 18.4 / 24 GB · steps 4 · seed 1901492399", "W2: แถวข้อมูล VRAM · steps · seed");
+  ok(metaLine(null, {}, { steps: "8", seed: "-1" }) === "steps 8" && metaLine({ request: { seed: 7 } }, null) === "seed 7", "W2: ไม่มีงาน = ใช้ค่าจากฟอร์ม (seed -1 ไม่แสดง)");
 }
 
 console.log(`ALL OK (${checks} checks)`);
