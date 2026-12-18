@@ -859,7 +859,9 @@ function tickRender(st) {
 }
 
 // ====================================================================== header actions
-function setTheme(t) { document.documentElement.dataset.theme = t; localStorage.rmbTheme = t; setText("#themeBtn", t === "dark" ? "🌙" : "☀️"); $("meta[name=theme-color]").content = t === "dark" ? "#08080e" : "#eef1f7"; }
+function setTheme(t) { document.documentElement.dataset.theme = t;
+  if (document.documentElement.classList.contains("ui-v3")) localStorage.rmbV3Theme = t; else localStorage.rmbTheme = t;   // v3 จำธีมแยกจาก Classic (ค่าเริ่มต้น v3 = Neo สว่าง)
+  setText("#themeBtn", t === "dark" ? "🌙" : "☀️"); $("meta[name=theme-color]").content = t === "dark" ? "#08080e" : "#eef1f7"; }
 $("#themeBtn").onclick = () => setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
 setTheme(document.documentElement.dataset.theme || "dark");
 // แท็บเต็มจอ: สร้างงาน / สตอรี่บอร์ด / เครื่องมือเสริม / คลังผลงาน / Dashboard (งานที่รันอยู่ไม่สะดุดเมื่อสลับแท็บ)

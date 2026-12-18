@@ -54,8 +54,24 @@ function ok(cond, msg) {
     ok(await page.evaluate(() => document.querySelectorAll(".ico.duo .i-fill").length > 20), "v3: ไอคอน 2 โทน (.i-fill + .i-line)");
     ok(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--c-create").trim().toUpperCase() === "#A47CFF"),
       "โทเคนสีหมวด Create = #A47CFF");
+    const neo = await page.evaluate(() => {
+      const cs = getComputedStyle(document.documentElement), side = getComputedStyle(document.getElementById("sideNav") || document.querySelector(".sidenav"));
+      const on = document.querySelector("#v3Nav .v3-ni.on"), mode = document.querySelector(".inmodes button.on");
+      return { theme: document.documentElement.dataset.theme, text: cs.getPropertyValue("--text").trim(), body: getComputedStyle(document.body).backgroundImage,
+        side: side.backgroundImage, on: on && getComputedStyle(on).backgroundImage, onColor: on && getComputedStyle(on).color,
+        mode: mode && getComputedStyle(mode).backgroundImage, radius: getComputedStyle(document.querySelector(".card")).borderTopLeftRadius,
+        classic: localStorage.rmbTheme };
+    });
+    ok(neo.theme === "light" && neo.text === "#0f172a" && neo.body.includes("linear-gradient") && neo.side.includes("linear-gradient")
+      && neo.on.includes("linear-gradient") && neo.onColor === "rgb(255, 255, 255)" && (!neo.mode || neo.mode.includes("linear-gradient")) && neo.radius === "22px",
+      "v3 เริ่มที่ธีม Neo สว่าง: พื้น / เมนูซ้าย neo-gradient · เมนูที่เลือก = แคปซูลไล่สีตัวขาว · การ์ดโหมดที่เลือกไล่สีเข้ม · ตัวหนังสือ #0f172a");
+    await page.click("#themeBtn");
     ok(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--bg").trim().toUpperCase() === "#0B0C10"
-      && getComputedStyle(document.querySelector(".card")).borderTopLeftRadius === "22px"), "v3 มืด: --bg #0B0C10 + การ์ดมุม 22px");
+      && getComputedStyle(document.querySelector(".card")).borderTopLeftRadius === "22px" && localStorage.rmbV3Theme === "dark"),
+      "ปุ่ม 🌙 → v3 มืด: --bg #0B0C10 + การ์ดมุม 22px (จำใน rmbV3Theme)");
+    ok(await page.evaluate((c) => localStorage.rmbTheme === c, neo.classic), "ธีมของ Classic (rmbTheme) ไม่ถูกเปลี่ยน");
+    await page.click("#themeBtn");
+    ok(await page.evaluate(() => document.documentElement.dataset.theme === "light" && localStorage.rmbV3Theme === "light"), "กดอีกครั้ง = กลับธีม Neo สว่าง");
     ok(await page.evaluate(() => location.hash.startsWith("#/create/")), "v3: hash ตามหน้าปัจจุบัน (" + await page.evaluate(() => location.hash) + ")");
     await shot("v3p0_v3_studio.png");
 

@@ -8,7 +8,8 @@
 <script>document.documentElement.dataset.theme = localStorage.rmbTheme || "dark";
   // v3 P0: หน้าตา v3 (ทดลอง) เปิดด้วย ?ui=v3 หรือ ⚙ ตั้งค่า · ค่าเริ่มต้น = Classic (หน้าเดิม v2.17)
   (function () { try { var q = new URLSearchParams(location.search).get("ui"); if (q === "v3" || q === "classic") localStorage.rmbUi = q; } catch (e) {}
-    if (localStorage.rmbUi === "v3") document.documentElement.classList.add("ui-v3"); })();</script>
+    if (localStorage.rmbUi === "v3") { document.documentElement.classList.add("ui-v3");
+      document.documentElement.dataset.theme = localStorage.rmbV3Theme || "light"; } })();   // v3 เริ่มที่ธีม Neo สว่าง (แยกจาก Classic)</script>
 <link rel="stylesheet" href="static/style.css">
 <link rel="stylesheet" href="static/theme-neon.css">  <!-- v2.11 Design Tokens: ไอคอนเส้นบาง + Dark Neon (ลบบรรทัดนี้ = กลับเป็นธีม v2.10) -->
 <link rel="stylesheet" href="static/v3/tokens.css">  <!-- v3 P0 Design Tokens (Classic ไม่เปลี่ยนหน้าตา · ลบบรรทัดนี้ = ถอด v3) -->
@@ -19,6 +20,7 @@
 <link rel="stylesheet" href="static/v3/assets.css">  <!-- v3 P5 คลัง Asset (ผูกกับ html.ui-v3) -->
 <link rel="stylesheet" href="static/v3/clone.css">   <!-- v3 P6.5 Clone Mode (ผูกกับ html.ui-v3) -->
 <link rel="stylesheet" href="static/v3/compare.css"> <!-- v3 P6.7 Before / After Pro (ผูกกับ html.ui-v3) -->
+<link rel="stylesheet" href="static/v3/theme-neo.css"> <!-- v3 ธีม Neo-gradient สว่าง (ผูกกับ html.ui-v3[data-theme=light] · ลบบรรทัดนี้ = ธีมสว่างเดิม) -->
 </head>
 <body>
 <div class="bg-glow"></div>
