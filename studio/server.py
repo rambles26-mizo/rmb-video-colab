@@ -57,7 +57,7 @@ STATIC = os.path.join(HERE, "static")
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".webp")
 VIDEO_EXT = (".mp4", ".mov", ".webm", ".mkv")
 AUDIO_EXT = (".wav", ".mp3", ".flac", ".m4a", ".ogg", ".aac")
-UI_VERSION = "2.30.0"
+UI_VERSION = "2.31.0"
 DEFAULT_WORK_DIR = "/content/drive/MyDrive/ComfyUI/RMB_Video_Source"
 
 
@@ -1705,6 +1705,41 @@ async def api_clone_upscale(request):
     ctx.slog.add(f"🧬 Clone {plan['id']}: ส่ง Upscale {len(jobs)} ชิ้น ({b.get('upscale')})")
     return J({"ok": True, "jobs": [{"chunk": i, "job": j, "upscale": ctx.jobs.jobs[j]["request"]["upscale"]} for i, _, j in jobs],
               "plan": _clone_view(ctx, plan)})
+
+
+def _clone_project_dir(ctx, plan: dict) -> str:
+    """โฟลเดอร์ 04_Chunks ของแผนนี้: RMB_Studio/Projects/<ชื่อ>_<id>/04_Chunks (ไม่พบ root บน Drive = WORK_DIR/Projects/...)"""
+    pid = clone_mode.project_id(plan)
+    dp = _paths(ctx)
+    if dp.root and os.path.isdir(dp.root):
+        return dp.path("chunks", pid)
+    return os.path.join(ctx.work_dir, "Projects", drive_paths.check_project(pid), drive_paths.PROJECT_ROLES["chunks"])
+
+
+@routes.post("/api/clone/pairs")
+async def api_clone_pairs(request):
+    """v2.31 บันทึกคู่ช็อตลง Drive: {"id", "chunks": [i] | "all"} → Projects/<ชื่อ>_<id>/04_Chunks/source_shot_NN.mp4 + output_shot_NN.mp4"""
+    ctx = request.app["ctx"]
+    try:
+        b = await request.json()
+    except ValueError:
+        return J({"error": "ข้อมูลไม่ถูกต้อง"}, 400)
+    plan = await asyncio.to_thread(ctx.clones.sync, b.get("id", ""), ctx.jobs.jobs)
+    if not plan:
+        return J({"error": "ไม่พบแผน Clone นี้"}, 404)
+    try:
+        dest = _clone_project_dir(ctx, plan)
+        res = await asyncio.to_thread(clone_mode.export_pairs, plan, ctx.input_dir, ctx.output_dir, dest, b.get("chunks", "all"))
+    except (TypeError, ValueError) as e:
+        return J({"error": str(e)}, 400)
+    except OSError as e:
+        return J({"error": f"บันทึกลง Drive ไม่สำเร็จ: {e}"}, 500)
+    if not res["files"]:
+        return J({"error": "ยังไม่มีช็อตที่เรนเดอร์เสร็จ", **res}, 400)
+    root = _paths(ctx).root
+    shown = os.path.relpath(dest, os.path.dirname(root)) if root and dest.startswith(root) else os.path.relpath(dest, ctx.work_dir)
+    ctx.slog.add(f"🧬 Clone {plan['id']}: บันทึกคู่ช็อต {len(res['files']) // 2} คู่ → {shown}")
+    return J({"ok": True, "dir": shown.replace(os.sep, "/"), "project": clone_mode.project_id(plan), **res})
 
 
 @routes.post("/api/clone/zip")

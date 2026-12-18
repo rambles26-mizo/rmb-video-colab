@@ -131,6 +131,29 @@ def main():
         ok(st.list()[0]["chunks"] == 2, "list(): สรุปแผน")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+    # ---- v2.31 คู่ช็อต source_shot_NN / output_shot_NN → Projects/<โปรเจกต์>/04_Chunks
+    tmp = tempfile.mkdtemp()
+    try:
+        ind, outd, dest = (os.path.join(tmp, x) for x in ("refmods", "outputs", "Projects/p/04_Chunks"))
+        for rel, data in (("refmods/_clone/x/c01.mp4", b"src1"), ("refmods/_clone/x/c02.mp4", b"src2"),
+                          ("outputs/clone/a.mp4", b"out-a"), ("outputs/clone/a_up.mp4", b"out-a-up")):
+            os.makedirs(os.path.dirname(os.path.join(tmp, rel)), exist_ok=True)
+            with open(os.path.join(tmp, rel), "wb") as fh:
+                fh.write(data)
+        plan = {"id": "251218_ab12cd", "name": "clone_dance", "chunks": [
+            {"file": "_clone/x/c01.mp4", "takes": [{"file": "clone/a.mp4", "upscaled": "clone/a_up.mp4"}], "selected": 0},
+            {"file": "_clone/x/c02.mp4", "takes": []}]}
+        ok(cm.project_id(plan) == "clone_dance_251218_ab12cd", "project_id = <ชื่อ>_<id>")
+        ok(cm.pair_names(0) == ("source_shot_01.mp4", "output_shot_01.mp4"), "ชื่อคู่ source_shot_01 / output_shot_01")
+        r = cm.export_pairs(plan, ind, outd, dest)
+        ok(r["files"] == ["source_shot_01.mp4", "output_shot_01.mp4"] and r["skipped"] == [2] and r["copied"] == 2, "คัดลอกคู่ของช็อตที่มีผล · ช็อตที่ยังไม่มีผล = ข้าม")
+        with open(os.path.join(dest, "output_shot_01.mp4"), "rb") as fh:
+            ok(fh.read() == b"out-a-up", "OUTPUT ใช้ไฟล์ Upscale ถ้ามี")
+        ok(cm.export_pairs(plan, ind, outd, dest)["copied"] == 0, "กดซ้ำ = ไม่คัดลอกซ้ำ")
+        ok(cm.export_pairs(plan, ind, outd, dest, [1])["files"] == [], "เลือกเฉพาะช็อต 2 (ยังไม่มีผล) = ว่าง")
+        ok(not [f for f in os.listdir(dest) if f.endswith(".part")], "ไม่มีไฟล์ .part ค้าง")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
     print(f"ALL OK ({CHECKS} checks)")
 
 
