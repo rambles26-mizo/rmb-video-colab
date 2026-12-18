@@ -15,6 +15,7 @@ import collections
 import json
 import os
 import re
+import shutil
 import urllib.parse
 import subprocess
 import sys
@@ -44,6 +45,7 @@ import studios  # noqa: E402
 import overview  # noqa: E402
 import charsheet  # noqa: E402
 import assets as assetlib  # noqa: E402
+import drive_paths  # noqa: E402
 import pipeline_manifest as pm  # noqa: E402
 import pipeline_runner  # noqa: E402
 import pipeline_webhook  # noqa: E402
@@ -53,7 +55,7 @@ STATIC = os.path.join(HERE, "static")
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".webp")
 VIDEO_EXT = (".mp4", ".mov", ".webm", ".mkv")
 AUDIO_EXT = (".wav", ".mp3", ".flac", ".m4a", ".ogg", ".aac")
-UI_VERSION = "2.23.0"
+UI_VERSION = "2.24.0"
 DEFAULT_WORK_DIR = "/content/drive/MyDrive/ComfyUI/RMB_Video_Source"
 
 
@@ -475,11 +477,91 @@ async def api_refmod_file(request):
     return web.FileResponse(p) if p else J({"error": "not found"}, 404)
 
 
+def _paths(ctx) -> drive_paths.DrivePaths:
+    """v3 P6: path บน Drive ตามบทบาท (หา root ใหม่ทุกครั้ง เผื่อ Drive mount ทีหลัง / เปลี่ยนชื่อ RMB_AutoFlow → RMB_Studio)"""
+    return drive_paths.DrivePaths(work_dir=ctx.work_dir, input_dir=ctx.input_dir, output_dir=ctx.output_dir)
+
+
 def _trash_dir(ctx) -> str:
-    """ถังขยะของ refmods/: <RMB_AUTOFLOW_ROOT>/_System/trash/refmods (ถ้ามีโฟลเดอร์ AutoFlow บน Drive) ไม่งั้น WORK_DIR/_System/trash/refmods"""
-    af = os.environ.get("RMB_AUTOFLOW_ROOT") or pm.DEFAULT_AUTOFLOW_ROOT
-    base = af if os.path.isdir(af) else ctx.work_dir
-    return os.path.join(base, "_System", "trash", "refmods")
+    """ถังขยะของ refmods/: <root>/_System/trash/refmods (root = RMB_Studio / RMB_AutoFlow บน Drive) ไม่มี root = WORK_DIR/_System/trash/refmods"""
+    dp = _paths(ctx)
+    return dp.path("trash", None, "refmods") if os.path.isdir(dp.root) else os.path.join(ctx.work_dir, "_System", "trash", "refmods")
+
+
+@routes.get("/api/paths")
+async def api_paths(request):
+    """v3 P6 (อ่านอย่างเดียว): path ทุกบทบาท + มีอยู่จริงไหม · ?project=<id> = บทบาทในโปรเจกต์ (01_Input … 06_Final)"""
+    ctx = request.app["ctx"]
+    pid = request.query.get("project") or None
+    try:
+        if pid:
+            drive_paths.check_project(pid)
+    except ValueError as e:
+        return J({"error": str(e)}, 400)
+    return J(await asyncio.to_thread(_paths(ctx).describe, pid))
+
+
+def _copy_atomic(src: str, dst: str) -> None:
+    """คัดลอกเป็น .part แล้วเปลี่ยนชื่อ (กติกาข้อ 7: ผู้อ่านข้ามไฟล์ .part)"""
+    tmp = dst + ".part"
+    shutil.copyfile(src, tmp)
+    os.replace(tmp, dst)
+
+
+@routes.post("/api/finalize")
+async def api_finalize(request):
+    """v3 P6 Finalize: คัดลอกไฟล์จาก outputs/ ไป Projects/<project>/06_Final/ ด้วยชื่อแบบมีโครงสร้าง
+    {"project": "<id>", "files": [{"file": "<outputs rel>", "source"?: "i2v", "take"?: 0 | "full"}], "create"?: bool}
+    ไฟล์เดิมใน outputs/ ไม่ถูกย้าย/เปลี่ยนชื่อ · ชื่อปลายทางเดิมมีอยู่แล้ว = ข้าม (กดซ้ำได้) · create = สร้าง Projects/<id>/06_Final/
+    ให้โปรเจกต์ Manual (ไม่มี manifest.json จึงไม่กระทบ AutoFlow)"""
+    ctx = request.app["ctx"]
+    try:
+        b = await request.json()
+    except ValueError:
+        return J({"error": "ข้อมูลไม่ถูกต้อง"}, 400)
+    dp = _paths(ctx)
+    try:
+        pid = drive_paths.check_project(b.get("project"))
+    except ValueError as e:
+        return J({"error": str(e)}, 400)
+    files = b.get("files") if isinstance(b.get("files"), list) else []
+    if not files or len(files) > 200:
+        return J({"error": "เลือกไฟล์ 1–200 ไฟล์"}, 400)
+    pdir, final = dp.path("project", pid), dp.path("final", pid)
+    if not os.path.isdir(pdir) and b.get("create") is not True:
+        return J({"error": f"ไม่พบโปรเจกต์ Projects/{pid}/ บน Drive (ส่ง create: true เพื่อสร้างโฟลเดอร์ 06_Final ให้โปรเจกต์ Manual)",
+                  "missing": True}, 404)
+    items = []
+    for f in files:
+        f = f if isinstance(f, dict) else {"file": f}
+        rel = str(f.get("file") or "").strip()
+        p = _safe(ctx.output_dir, rel)
+        if not p or not os.path.isfile(p):
+            return J({"error": f"ไม่พบไฟล์ใน outputs/: {rel}"}, 404)
+        items.append((rel, p, f))
+    os.makedirs(final, exist_ok=True)
+    date = time.strftime("%Y%m%d")
+    out = []
+    for rel, p, f in items:
+        base = os.path.basename(rel)
+        full = rel.startswith("story/") or "_FULL_" in base
+        source = str(f.get("source") or "") or ("story" if full else "out")
+        if "_UP" in base and not f.get("source") and not full:
+            m = re.search(r"_UP-[0-9A-Za-z.]+_([0-9A-Za-z.\-]+)", base)
+            source = "up" + ("-" + m.group(1).lower().replace(".", "") if m else "")
+        take = naming.take_label("full" if full and f.get("take") is None else f.get("take"))
+        size = await asyncio.to_thread(naming.probe, p)
+        sid = naming.short_id(rel, os.path.getmtime(p), os.path.getsize(p))
+        name = naming.structured_name(date, pid, source, naming.res_label(size), take, sid, os.path.splitext(base)[1] or ".mp4")
+        existing = [x for x in os.listdir(final) if x.endswith(f"_{sid}{os.path.splitext(name)[1]}")]
+        if existing:
+            out.append({"file": rel, "name": existing[0], "skipped": True})
+            continue
+        await asyncio.to_thread(_copy_atomic, p, os.path.join(final, name))
+        out.append({"file": rel, "name": name, "skipped": False})
+    done = [x for x in out if not x["skipped"]]
+    ctx.slog.add(f"🏁 Finalize {len(done)} ไฟล์ → Projects/{pid}/06_Final/" + (f" (ข้ามที่มีอยู่แล้ว {len(out) - len(done)})" if len(done) < len(out) else ""))
+    return J({"ok": True, "project": pid, "final_dir": final, "rel_dir": f"Projects/{pid}/06_Final", "files": out})
 
 
 @routes.post("/api/delete_refmod")

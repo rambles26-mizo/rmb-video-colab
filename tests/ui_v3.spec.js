@@ -349,6 +349,29 @@ function ok(cond, msg) {
     await page.click("#v3DrExport");
     await page.waitForFunction((b) => (document.getElementById("stageVideo").dataset.src || "") !== b && document.getElementById("stageVideo").dataset.src.includes("story"), before, { timeout: 60000 });
     ok(true, "🎬 Export MP4 → outputs/story/ (fps 30)");
+    // P6 Finalize → Projects/<YYYYMMDD_v3drama>/06_Final/
+    await page.waitForFunction(() => (localStorage["rmbLastExport:v3drama"] || "").startsWith("story/"));
+    await page.click("#v3DrFinal");
+    const fo = await page.evaluate(() => ({ shown: !document.getElementById("v3DrFin").hidden, full: document.getElementById("v3DrFinFull").checked,
+      takes: document.getElementById("v3DrFinTakesL").textContent, proj: document.getElementById("v3DrFinProj").value,
+      create: document.getElementById("v3DrFinProj").selectedOptions[0].dataset.create,
+      opts: [...document.getElementById("v3DrFinProj").options].map((o) => o.value) }));
+    ok(fo.shown && fo.full && /\(1\)/.test(fo.takes) && /^\d{8}_v3drama$/.test(fo.proj) && fo.create === "1" && fo.opts.includes("20261215_RainyBangkok"),
+      `Finalize: ไฟล์รวมล่าสุด + Take ที่อนุมัติ (1) · โปรเจกต์ ${fo.proj} (Manual) หรือ AutoFlow`);
+    await page.click("#v3DrFinGo");
+    await page.waitForFunction(() => /06_Final/.test(document.getElementById("v3DrFinOut").textContent), null, { timeout: 15000 });
+    const fr = await page.evaluate(async (pid) => {
+      const d = await (await fetch("api/paths?project=" + pid)).json();
+      return { out: document.getElementById("v3DrFinOut").textContent, final: d.project.roles.final.exists };
+    }, fo.proj);
+    const fnames = fr.out.split("\n").slice(1);
+    ok(fr.final && fnames.length === 2 && fnames.some((n) => /_story_480p_full_[0-9a-f]{6}\.mp4$/.test(n)) && fnames.some((n) => /_480p_A_[0-9a-f]{6}\.mp4$/.test(n)),
+      "🏁 คัดลอกไป 06_Final/ ชื่อแบบมีโครงสร้าง: " + fnames.join(", "));
+    await page.click("#v3DrFinGo");
+    await page.waitForFunction(() => /ข้าม|skipped/.test(document.getElementById("v3DrFinOut").textContent), null, { timeout: 15000 });
+    ok(true, "Finalize ซ้ำ → ข้ามไฟล์ที่คัดลอกแล้ว");
+    await shot("v3p6_finalize_1366.png");
+    await page.click("#v3DrFinX");
     // แบบเดิมยังเปิดได้
     await page.click("#v3DrLegacy");
     ok(await page.evaluate(() => getComputedStyle(document.getElementById("spTl")).display !== "none" && getComputedStyle(document.querySelector(".v3-dr-cols")).display === "none"),

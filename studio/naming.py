@@ -102,3 +102,64 @@ def rename_output(output_dir: str, item: dict, new_name: str) -> dict:
     except OSError:
         return item
     return {**item, "filename": os.path.basename(dst)}
+
+
+# ------------------------------------------------------------------ v3 P6 ชื่อไฟล์แบบมีโครงสร้าง (ใช้ตอน Finalize)
+#   {YYYYMMDD}_{project_or_cat}_{source}_{res}_{take}_{shortid}.{ext}
+#   เช่น 20261218_RainyBangkok_i2v_1080p_A_3f9c2a.mp4 · 20261218_drama_story_480p_full_8b1d0e.mp4
+# ไฟล์ใน outputs/ ของโหมด Manual ยังตั้งชื่อแบบเดิม (render_name / upscaled_name) เพื่อไม่ให้ของเดิมพัง
+SOURCE_SHORT = {"ref2va": "i2v", "ref2v": "i2v", "i2v": "i2v", "i2va": "i2v", "t2v": "t2v", "t2va": "t2v", "fl2v": "fl2v",
+                "fl2va": "fl2v", "v2v": "v2v", "v2x": "v2v", "image": "img", "p2i": "img", "cpp3d": "3d", "story": "story"}
+UP_SHORT = {"seedvr2": "sv2", "flashvsr": "fvsr", "seedvr2_flashvsr": "sv2-fvsr", "ultrasharp": "usharp", "relayvsr": "rvsr",
+            "smart": "smart"}
+STRUCT_RE = re.compile(r"^(?P<date>\d{8})_(?P<project>.+)_(?P<source>[a-z0-9][a-z0-9\-]*)_(?P<res>\d{3,4}p|\d[Kk]|na)_"
+                       r"(?P<take>[A-Z]{1,2}|full|\d{1,3})_(?P<id>[0-9a-f]{6})(?P<ext>\.[A-Za-z0-9]+)$")
+
+
+def short_source(mode: str | None, upscale: str | None = None) -> str:
+    """โหมดงาน → ชื่อสั้น {source} (ตรงกับชิปในหน้าเว็บ v3) · อัพสเกล = up-<สูตร>"""
+    m = str(mode or "").lower()
+    if m == "upscale" or upscale:
+        u = str(upscale or "").lower()
+        return "up" + (f"-{UP_SHORT.get(u, re.sub(r'[^a-z0-9]+', '-', u).strip('-'))}" if u else "")
+    return SOURCE_SHORT.get(m, re.sub(r"[^a-z0-9]+", "-", m).strip("-") or "out")
+
+
+def slug(text: str, limit: int = 40) -> str:
+    """ชื่อโปรเจกต์ / หมวด ในชื่อไฟล์: ตัวอักษร ตัวเลข ไทย _ - (รหัสโปรเจกต์เดิมเช่น 20261215_RainyBangkok คงไว้) · อื่น ๆ → -
+    อ่านกลับได้เพราะส่วนหลังโปรเจกต์ (source / res / take / id) ไม่มี _"""
+    s = re.sub(r"[^\w\-ก-๙]+", "-", str(text or "")).strip("-_")
+    return re.sub(r"-{2,}", "-", re.sub(r"_{2,}", "_", s))[:limit].strip("-_") or "rmb"
+
+
+def res_label(size: tuple[int, int] | None) -> str:
+    return level(*size) if size else "na"
+
+
+def take_label(take) -> str:
+    """0 → A, 1 → B … · "full" = ไฟล์รวมทั้งตอน · None = A"""
+    if take in (None, ""):
+        return "A"
+    if isinstance(take, str) and not take.isdigit():
+        t = take.strip()
+        return t if t == "full" or re.fullmatch(r"[A-Z]{1,2}", t) else "A"
+    n = int(take)
+    return chr(65 + n) if 0 <= n < 26 else str(n + 1)
+
+
+def short_id(*parts) -> str:
+    import hashlib
+    return hashlib.sha1("|".join(str(p) for p in parts).encode("utf-8")).hexdigest()[:6]
+
+
+def structured_name(date: str, project: str, source: str, res: str, take: str, sid: str, ext: str) -> str:
+    ext = ext if ext.startswith(".") else "." + ext
+    src = re.sub(r"[^a-z0-9\-]+", "-", str(source).lower()).strip("-") or "out"
+    proj = re.sub(r"^\d{8}_(?=.)", "", slug(project))          # รหัสโปรเจกต์ YYYYMMDD_Name → Name (ไม่ให้วันที่ซ้ำ 2 ครั้ง)
+    return f"{date}_{proj}_{src}_{res}_{take}_{sid}{ext.lower()}"
+
+
+def parse_structured(name: str) -> dict | None:
+    """ชื่อแบบมีโครงสร้าง → {date, project, source, res, take, id, ext} · ชื่อแบบเดิม → None"""
+    m = STRUCT_RE.match(os.path.basename(str(name or "")))
+    return m.groupdict() if m else None

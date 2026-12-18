@@ -2,7 +2,7 @@
 // 3 คอลัมน์ (Shot Editor / Preview + Take / Review) เหนือแถบ Timeline แนวนอนแยกตามฉาก · ทั้งหมดพอดีจอ ไม่ต้องเลื่อนหน้า
 // ใช้ข้อมูลช็อตเดิม (S.shots + takes ของ storypro.js) และคำสั่งเดิมผ่าน RMB.storyPro.* → การ์ดเดิม / Mini-Timeline / Drive ซิงก์ตรงกัน
 // ไม่มีอะไรอัพสเกลเองโดยไม่กด: อัพสเกลได้จากคอลัมน์ขวา (ช็อตนี้) หรือปุ่ม "ส่งที่อนุมัติไปอัพสเกล" เท่านั้น
-import { resOf } from "../parts/outputs.js";
+import { resOf, sourceOf } from "../parts/outputs.js";
 import { t } from "../i18n.js";
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -55,6 +55,26 @@ export const refTags = (prompt) => [...new Set(String(prompt || "").match(/@[\p{
 export function takeLetter(k) {
   const n = Number(k);
   return Number.isInteger(n) && n >= 0 ? (n < 26 ? String.fromCharCode(65 + n) : String(n + 1)) : "";
+}
+
+// P6 Finalize: Take ที่อนุมัติของช็อตในตอน → [{file, source?, take}] (ไฟล์อัพสเกลถ้ามี · source ของไฟล์อัพสเกลให้เซิร์ฟเวอร์อ่านจากชื่อ)
+export function finalizeFiles(list, curOf, source) {
+  const out = [];
+  (list || []).forEach((s) => {
+    if (!s || s.off || !s.approved) return;
+    const c = curOf(s);
+    if (!c?.file) return;
+    const n = s.takes?.length || 0;
+    out.push({ file: c.up || c.file, take: s.take ?? n - 1, ...(c.up ? {} : source ? { source } : {}) });
+  });
+  return out;
+}
+
+// รหัสโปรเจกต์ Manual บน Drive: YYYYMMDD_<ชื่องาน> (ตามแบบ Projects/ ของ AutoFlow) · ชื่อที่ใช้ไม่ได้ → story
+export function manualProjectId(jobName, date = new Date()) {
+  const d = `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}`;
+  const n = String(jobName || "").replace(/[^\w\-ก-๙]+/g, "_").replace(/_+/g, "_").replace(/^_|_$/g, "").slice(0, 60) || "story";
+  return `${d}_${n}`;
 }
 
 export function mountDrama({ store, RMB }) {
@@ -111,7 +131,7 @@ export function mountDrama({ store, RMB }) {
     <section class="v3-dr-tl" aria-label="Timeline">
       <div class="v3-dr-tb">
         <b class="mono" id="v3DrSum"></b>
-        <button class="sm" id="v3DrPlay"></button><button class="sm" id="v3DrExport"></button>
+        <button class="sm" id="v3DrPlay"></button><button class="sm" id="v3DrExport"></button><button class="sm" id="v3DrFinal"></button>
         <span class="v3-dr-appr mono" id="v3DrAppr"></span>
         <select id="v3DrFilter"><option value="all"></option><option value="review"></option><option value="approved"></option></select>
         <input id="v3DrQ" type="search">
@@ -120,6 +140,15 @@ export function mountDrama({ store, RMB }) {
         <button class="sm" id="v3DrScene"></button><button class="sm" id="v3DrMissing"></button><button class="sm" id="v3DrUpAppr"></button>
       </div>
       <div class="v3-dr-strip" id="v3DrStrip"></div>
+      <div class="v3-dr-fin" id="v3DrFin" hidden role="dialog" aria-label="Finalize">
+        <div class="v3-dr-finh"><b data-l="dr.fin.h"></b><span class="sp"></span><button class="sm" id="v3DrFinX">✕</button></div>
+        <label><small data-l="dr.fin.proj"></small><select id="v3DrFinProj"></select></label>
+        <label class="v3-dr-chk"><input type="checkbox" id="v3DrFinFull"> <span id="v3DrFinFullL"></span></label>
+        <label class="v3-dr-chk"><input type="checkbox" id="v3DrFinTakes"> <span id="v3DrFinTakesL"></span></label>
+        <small class="v3-dr-finnote" data-l="dr.fin.note"></small>
+        <div class="v3-dr-acts"><span class="sp"></span><button class="primary-sm" id="v3DrFinGo"></button></div>
+        <div class="v3-dr-finout mono" id="v3DrFinOut"></div>
+      </div>
     </section>`;
   main.appendChild(root);
 
@@ -325,7 +354,7 @@ export function mountDrama({ store, RMB }) {
     set("#v3DrExpand", "dr.expand", "title"); set("#v3DrFull", "dr.full", "title");
     $("#v3DrExpand").textContent = "⤢"; $("#v3DrFull").textContent = "⛶";
     set("#v3DrFixGo", "dr.fixgo"); set("#v3DrFix", "dr.fix.ph", "placeholder");
-    set("#v3DrPlay", "dr.play"); set("#v3DrExport", "dr.export"); set("#v3DrScene", "dr.scene"); set("#v3DrQ", "dr.search", "placeholder");
+    set("#v3DrPlay", "dr.play"); set("#v3DrExport", "dr.export"); set("#v3DrFinal", "dr.fin"); set("#v3DrFinal", "dr.fin.tip", "title"); set("#v3DrFinGo", "dr.fin.go"); set("#v3DrScene", "dr.scene"); set("#v3DrQ", "dr.search", "placeholder");
     const fo = $$("#v3DrFilter option"); ["dr.f.all", "dr.f.review", "dr.f.approved"].forEach((k, i) => { fo[i].textContent = L(k); });
     const ab = $$("#v3DrAB button"); ["dr.ab1", "dr.ab2", "dr.abdef"].forEach((k, i) => { ab[i].textContent = L(k); });
     const df = $$("#v3DrDefault option"); ["dr.def1", "dr.def2"].forEach((k, i) => { df[i].textContent = L(k); });
@@ -370,7 +399,47 @@ export function mountDrama({ store, RMB }) {
   });
   $("#v3DrFix").addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("#v3DrFixGo").click(); } });
   $("#v3DrPlay").onclick = () => SP().playAll();
-  $("#v3DrExport").onclick = (e) => busyBtn(e.currentTarget, () => SP().merge({ fps: Number($("#v3DrFps").value) || null }));
+  const expKey = () => "rmbLastExport:" + (S.jobName || "story");
+  $("#v3DrExport").onclick = (e) => busyBtn(e.currentTarget, async () => {
+    const r = await SP().merge({ fps: Number($("#v3DrFps").value) || null });
+    if (r?.file) localStorage[expKey()] = r.file;           // ไฟล์รวมล่าสุด → ใช้ตอน Finalize
+  });
+
+  // ---------------- P6 Finalize → Projects/<id>/06_Final/ (ชื่อไฟล์แบบมีโครงสร้าง) ----------------
+  const fin = $("#v3DrFin");
+  const finTakes = () => finalizeFiles(shots(), (x) => SP()?.cur(x), sourceOf({ mode: RMB.curPreset?.()?.mode || "" }));
+  function finOpen() {
+    const af = (store.get("overview")?.autoflow?.projects || []).map((p) => ({ id: p.project_id, label: `${p.title || p.project_id} · AutoFlow`, create: false }));
+    const mk = "rmbFinalPid:" + (S.jobName || "story");
+    const manual = localStorage[mk] || manualProjectId(S.jobName);
+    const opts = [{ id: manual, label: `${manual} · ${L("dr.fin.manual")}`, create: true }, ...af.filter((p) => p.id !== manual)];
+    const want = localStorage["rmbFinalSel:" + (S.jobName || "story")];   // ค่าเริ่มต้น = โปรเจกต์ Manual ของงานนี้ (จำที่เลือกล่าสุด)
+    const sel = $("#v3DrFinProj");
+    sel.innerHTML = opts.map((o) => `<option value="${esc(o.id)}" data-create="${o.create ? 1 : 0}">${esc(o.label)}</option>`).join("");
+    sel.value = opts.some((o) => o.id === want) ? want : manual;
+    const full = localStorage[expKey()] || "";
+    $("#v3DrFinFull").checked = !!full; $("#v3DrFinFull").disabled = !full;
+    $("#v3DrFinFullL").textContent = full ? `${L("dr.fin.full")}: ${full.split("/").pop()}` : L("dr.fin.nofull");
+    const tk = finTakes();
+    $("#v3DrFinTakes").checked = tk.length > 0; $("#v3DrFinTakes").disabled = !tk.length;
+    $("#v3DrFinTakesL").textContent = `${L("dr.fin.takes")} (${tk.length})`;
+    $("#v3DrFinOut").textContent = "";
+    fin.hidden = false;
+  }
+  $("#v3DrFinal").onclick = () => (fin.hidden ? finOpen() : (fin.hidden = true));
+  $("#v3DrFinX").onclick = () => { fin.hidden = true; };
+  $("#v3DrFinGo").onclick = (e) => busyBtn(e.currentTarget, async () => {
+    const files = [...($("#v3DrFinFull").checked && localStorage[expKey()] ? [{ file: localStorage[expKey()], take: "full" }] : []),
+      ...($("#v3DrFinTakes").checked ? finTakes() : [])];
+    if (!files.length) throw new Error(L("dr.fin.none"));
+    const sel = $("#v3DrFinProj"), opt = sel.selectedOptions[0];
+    const r = await RMB.api("api/finalize", { project: sel.value, files, create: opt?.dataset.create === "1" });
+    if (opt?.dataset.create === "1") localStorage["rmbFinalPid:" + (S.jobName || "story")] = sel.value;
+    localStorage["rmbFinalSel:" + (S.jobName || "story")] = sel.value;
+    const n = r.files.filter((x) => !x.skipped).length, skip = r.files.length - n;
+    $("#v3DrFinOut").textContent = `✓ ${r.rel_dir}/ · ${n} ${L("dr.fin.copied")}${skip ? ` · ${L("dr.fin.skipped")} ${skip}` : ""}\n` + r.files.map((x) => x.name).join("\n");
+    RMB.toast?.(`🏁 Finalize ${n} → ${r.rel_dir}/`, 6000);
+  });
   $("#v3DrMissing").onclick = (e) => busyBtn(e.currentTarget, () => SP().renderMissing());
   $("#v3DrScene").onclick = () => {
     if (dirty) saveEdits(true);

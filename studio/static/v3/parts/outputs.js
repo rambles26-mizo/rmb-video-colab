@@ -44,6 +44,13 @@ export function resOf(name, wh) {
   return "4K";
 }
 
+// P6 ชื่อไฟล์แบบมีโครงสร้าง {YYYYMMDD}_{project}_{source}_{res}_{take}_{id}.ext (ตรงกับ naming.parse_structured)
+const STRUCT = /^(\d{8})_(.+)_([a-z0-9][a-z0-9-]*)_(\d{3,4}p|\d[Kk]|na)_([A-Z]{1,2}|full|\d{1,3})_([0-9a-f]{6})(\.[A-Za-z0-9]+)$/;
+export function structOf(name) {
+  const m = STRUCT.exec(String(name || "").split("/").pop());
+  return m ? { date: m[1], project: m[2], source: m[3], res: m[4], take: m[5], id: m[6], ext: m[7] } : null;
+}
+
 const relOf = (f) => (!f ? null : typeof f === "string" ? f : [f.subfolder, f.filename].filter(Boolean).join("/"));
 export const urlOf = (rel) => (rel ? "api/outputs/" + rel.split("/").map(encodeURIComponent).join("/") : "");
 export const isImage = (rel) => /\.(png|jpe?g|webp)$/i.test(rel || "");
@@ -66,10 +73,11 @@ export function outputsFor(path, jobs, limit = 18) {
       }
     } else {
       for (const r of results.slice().reverse()) {
-        const rel = relOf(r.upscaled) || relOf(r.file);
+        const rel = relOf(r.upscaled) || relOf(r.file), st = structOf(rel);
         out.push({ key: `${id}:${r.shot}:${rel}`, job: id, status: r.upscaled ? "upscaled" : "done", name: j.name,
-          src: r.upscaled && j.mode !== "upscale" ? `${src}+up` : src, res: resOf(rel, r.upscaled ? null : j.aspect_wh),
-          take: r.take || null, shot: r.shot ?? null, rel, url: urlOf(rel), img: isImage(rel), seed: r.seed ?? null });
+          src: st ? st.source : r.upscaled && j.mode !== "upscale" ? `${src}+up` : src,
+          res: st && st.res !== "na" ? st.res : resOf(rel, r.upscaled ? null : j.aspect_wh),
+          take: (st ? st.take : null) || r.take || null, shot: r.shot ?? null, rel, url: urlOf(rel), img: isImage(rel), seed: r.seed ?? null });
       }
     }
     if (out.length >= limit) break;
