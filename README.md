@@ -39,6 +39,10 @@
 | 6 | คู่มือหน้าเว็บ |
 | 7 | ปิดทุกอย่างและซิงก์ Drive |
 
+## v2.35: ตั้งหน้าตา RMB Studio v3 เป็นค่าเริ่มต้น (สลับกลับ Classic ได้ทุกเมื่อ)
+- เปิดลิงก์ RMB Studio แล้วเข้าหน้าตา **RMB Studio v3** ทันที (ธีมสว่าง Neo-gradient, เมนูซ้าย 6 หมวด, Video/Image 2 คอลัมน์, Drama Board, Clone Mode, Before/After Pro, Face Swap) โดยไม่ต้องเติม `?ui=v3`
+- สลับกลับหน้าตา **Classic (v2.17)** ได้ทุกเมื่อผ่าน **⚙ ตั้งค่า → 🎨 หน้าตา**, คีย์ลัด **`Ctrl+K` → กลับหน้าตา Classic**, หรือเปิดลิงก์ด้วย **`?ui=classic`** (พฤติกรรมโหมด Classic/Manual คงเดิม 100%)
+
 ## v2.34: 🎭 Face Swap (ComfyUI-ReActor · โหมด v3)
 - เมนู สร้างงาน → Face Swap: เลือก **ภาพหน้า 1 ภาพ** + **วิดีโอต้นแบบ 1 คลิป** (อัปโหลดเข้า refmods/ ได้ในหน้า) → ซ่อมหน้า ไม่ใช้ / CodeFormer / GFPGAN → กด 🎭 สลับหน้า
 - ใช้โหนด Gourieff/ComfyUI-ReActor + โมเดล `inswapper_128.onnx` · ผลเก็บที่ `outputs/faceswap/` พร้อม `.json` · เสียงต้นฉบับครบ (ถ้า ComfyUI ไม่ส่งเสียงมา จะ remux เสียงเดิมกลับให้) · ล้าง VRAM ทุกครั้งหลังจบงาน
