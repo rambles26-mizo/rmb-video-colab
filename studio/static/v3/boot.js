@@ -1,8 +1,8 @@
 // RMB Studio v3 · P0 Boot: สร้าง Store + Router แล้วผูกกับหน้าเดิม
 // โหลดเป็น <script type="module"> หลังสคริปต์เดิมทุกตัว (module ทำงานหลังหน้า parse เสร็จ → RMB พร้อมแล้ว)
 //
-// โหมด Classic (ค่าเริ่มต้น): Store ทำงานเงียบ ๆ (อ่านข้อมูลจาก /ws/live ที่เปิดอยู่แล้ว + /api/jobs ทุก 10 วิ) ไม่เปลี่ยนหน้า/URL
-// โหมด v3: เพิ่ม hash route (#/create/video …) ↔ หน้าเดิม + Shell v3 (P1) · สลับโหมดได้ที่ ⚙ ตั้งค่า > หน้าตา v3 หรือ ?ui=v3 / ?ui=classic
+// โหมด v3 (ค่าเริ่มต้นตั้งแต่ v2.35.0): เพิ่ม hash route (#/create/video …) ↔ หน้าเดิม + Shell v3 · สลับกลับ Classic ได้ที่ ⚙ ตั้งค่า > 🎨 หน้าตา หรือ ?ui=classic
+// โหมด Classic (?ui=classic): Store ทำงานเงียบ ๆ (อ่านข้อมูลจาก /ws/live ที่เปิดอยู่แล้ว + /api/jobs ทุก 10 วิ) ไม่เปลี่ยนหน้า/URL
 import { createStore, systemFromStatus, jobsFromList } from "./store.js";
 import { ROUTES, GROUPS, parse, format, toLegacy, fromLegacy, sameLegacy } from "./router.js";
 import { mountShell } from "./shell.js";
@@ -124,11 +124,11 @@ if (isV3) {
   else sync();
 }
 
-// ---------------- สวิตช์ Classic / v3 ใน ⚙ ตั้งค่า ----------------
+// ---------------- สวิตช์ v3 / Classic ใน ⚙ ตั้งค่า ----------------
 const uiBtn = document.querySelector("#uiToggle");
 if (uiBtn) {
   const label = document.querySelector("#uiState");
-  if (label) label.textContent = isV3 ? "v3 (ทดลอง)" : "Classic";
+  if (label) label.textContent = isV3 ? "v3" : "Classic";
   uiBtn.onclick = () => {
     localStorage.rmbUi = isV3 ? "classic" : "v3";
     const u = new URL(location.href);

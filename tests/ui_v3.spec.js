@@ -22,10 +22,17 @@ function ok(cond, msg) {
   const ready = () => page.waitForFunction(() => window.RMB?.state && window.RMB?.v3?.ready);
   const shot = async (name) => { if (SHOTS) await page.screenshot({ path: path.join(SHOTS, name) }); };
   try {
-    // ---------------- Classic (ค่าเริ่มต้น) ----------------
+    // ---------------- v3 (ค่าเริ่มต้นตั้งแต่ v2.35.0) + สลับกลับ Classic ผ่าน ⚙ ตั้งค่า ----------------
     await page.goto(BASE + "/", { waitUntil: "domcontentloaded" });
     await ready();
-    ok(await page.evaluate(() => !document.documentElement.classList.contains("ui-v3") && !RMB.v3.active), "ค่าเริ่มต้น = Classic");
+    ok(await page.evaluate(() => document.documentElement.classList.contains("ui-v3") && RMB.v3.active), "ค่าเริ่มต้น = v3");
+    ok(await page.evaluate(() => !!document.getElementById("uiToggle") && document.getElementById("uiState").textContent === "v3"),
+      "⚙ ตั้งค่า มีสวิตช์ หน้าตา: v3");
+    await page.click("#settingsBtn");
+    await Promise.all([page.waitForEvent("load"), page.click("#uiToggle")]);
+    await ready();
+    ok(await page.evaluate(() => !document.documentElement.classList.contains("ui-v3") && !RMB.v3.active && localStorage.rmbUi === "classic"),
+      "กดสวิตช์ → รีโหลดกลับ Classic");
     ok(await page.evaluate(() => document.querySelectorAll(".ico.duo").length === 0 && document.querySelectorAll(".ico").length > 20),
       "Classic: ไอคอนเส้นเดียวแบบเดิม ไม่มีชั้น 2 โทน");
     ok(await page.evaluate(() => !document.querySelector('#storySeg button[data-k="board"]') && !document.getElementById("v3Board")
@@ -47,12 +54,12 @@ function ok(cond, msg) {
     await page.evaluate(() => document.querySelector('#viewTabs button[data-view="studio"]').click());
     await shot("v3p0_classic.png");
 
-    // ---------------- เปิด v3 ผ่าน ⚙ ตั้งค่า ----------------
+    // ---------------- เปิดกลับ v3 ผ่าน ⚙ ตั้งค่า ----------------
     await page.click("#settingsBtn");
     await Promise.all([page.waitForEvent("load"), page.click("#uiToggle")]);
     await ready();
     ok(await page.evaluate(() => document.documentElement.classList.contains("ui-v3") && RMB.v3.active && localStorage.rmbUi === "v3"),
-      "กดสวิตช์ → รีโหลดเป็นโหมด v3");
+      "กดสวิตช์ → รีโหลดกลับเป็นโหมด v3");
     ok(await page.evaluate(() => document.querySelectorAll(".ico.duo .i-fill").length > 20), "v3: ไอคอน 2 โทน (.i-fill + .i-line)");
     ok(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--c-create").trim().toUpperCase() === "#A47CFF"),
       "โทเคนสีหมวด Create = #A47CFF");

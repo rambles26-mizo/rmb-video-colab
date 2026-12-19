@@ -5,7 +5,7 @@
 
 ส่วนที่ 1: node tests/ui_v3_unit.mjs (Store + Router ไม่ต้องมีเบราว์เซอร์)
 ส่วนที่ 2: เปิด server.make_app จริง + ComfyUI จำลอง (เหมือน test_pipeline_ui) แล้วให้ tests/ui_v3.spec.js ตรวจ:
-Classic ไม่เปลี่ยน · สวิตช์ ⚙ → v3 · hash route ↔ หน้าเดิม · ?ui=classic · 2 แท็บผู้นำเดียว · จอ 390 px
+ค่าเริ่มต้น = v3 · สลับกลับ Classic ผ่าน ⚙ / ?ui=classic (Classic ไม่เปลี่ยน) · hash route ↔ หน้าเดิม · 2 แท็บผู้นำเดียว · จอ 390 px
 """
 from __future__ import annotations
 

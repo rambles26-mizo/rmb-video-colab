@@ -6,9 +6,9 @@
 <meta name="theme-color" content="#08080e">
 <title>RMB Video Studio</title>
 <script>document.documentElement.dataset.theme = localStorage.rmbTheme || "dark";
-  // v3 P0: หน้าตา v3 (ทดลอง) เปิดด้วย ?ui=v3 หรือ ⚙ ตั้งค่า · ค่าเริ่มต้น = Classic (หน้าเดิม v2.17)
+  // v3 (ค่าเริ่มต้นตั้งแต่ v2.35.0): สลับกลับ Classic ได้ทุกเมื่อด้วย ?ui=classic หรือ ⚙ ตั้งค่า > 🎨 หน้าตา
   (function () { try { var q = new URLSearchParams(location.search).get("ui"); if (q === "v3" || q === "classic") localStorage.rmbUi = q; } catch (e) {}
-    if (localStorage.rmbUi === "v3") { document.documentElement.classList.add("ui-v3");
+    if (localStorage.rmbUi !== "classic") { document.documentElement.classList.add("ui-v3");
       document.documentElement.dataset.theme = localStorage.rmbV3Theme || "light"; } })();   // v3 เริ่มที่ธีม Neo สว่าง (แยกจาก Classic)</script>
 <link rel="stylesheet" href="static/style.css">
 <link rel="stylesheet" href="static/theme-neon.css">  <!-- v2.11 Design Tokens: ไอคอนเส้นบาง + Dark Neon (ลบบรรทัดนี้ = กลับเป็นธีม v2.10) -->
@@ -857,7 +857,7 @@
       <button id="unhideBtn" title="การ์ดประวัติที่เลือก “ลบเฉพาะจากหน้าเว็บ” ไว้ (ไฟล์ใน Drive ยังอยู่)">👁 แสดงการ์ดที่ซ่อนไว้ <b id="hiddenCount">0</b></button>
       <button id="restartBtn2">↻ รีสตาร์ท Studio</button>
       <button id="shellToggle" title="สลับระหว่างแถบเมนูซ้าย (Unified Shell) กับแท็บด้านบนแบบเดิม">🧭 เมนูซ้าย: <b id="shellState">เปิด</b></button>
-      <button id="uiToggle" title="สลับหน้าตา Classic (v2.17) กับ v3 (ทดลอง: โทเคนสีใหม่ ไอคอน 2 โทน ลิงก์ #/route) · รีโหลดหน้าเว็บ">🎨 หน้าตา: <b id="uiState">Classic</b></button>
+      <button id="uiToggle" title="สลับหน้าตา v3 (ค่าเริ่มต้น) กับ Classic (หน้าเดิม v2.17) · รีโหลดหน้าเว็บ">🎨 หน้าตา: <b id="uiState">v3</b></button>
     </div>
     <h4>คีย์ลัด</h4>
     <ul class="small muted keys">

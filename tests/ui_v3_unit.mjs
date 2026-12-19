@@ -359,4 +359,36 @@ function ok(cond, msg) {
   ok(rs.length === 1 && rs[0].file === "faceswap/x.mp4", "Face Swap: ผลงานล่าสุด = งาน faceswap ที่เสร็จ");
 }
 
+// ---------------- v2.35 Default v3 UI + Classic fallback ----------------
+{
+  const fs = await import("node:fs");
+  const vm = await import("node:vm");
+  const html = fs.readFileSync(new URL("../studio/static/index.html", import.meta.url), "utf8");
+  const m = html.match(/<script>([\s\S]*?)<\/script>/);
+  ok(!!m && /localStorage\.rmbUi !== "classic"/.test(m[1]), "index.html: สคริปต์เริ่มหน้าเปิด v3 เป็นค่าเริ่มต้น");
+  const runBoot = (search = "", storage = {}) => {
+    const classes = new Set();
+    const dataset = {};
+    const ls = { ...storage };
+    const ctx = vm.createContext({
+      localStorage: ls,
+      location: { search },
+      URLSearchParams,
+      document: { documentElement: { dataset, classList: { add: (c) => classes.add(c), contains: (c) => classes.has(c) } } },
+    });
+    vm.runInContext(m[1], ctx);
+    return { v3: classes.has("ui-v3"), theme: dataset.theme, ls };
+  };
+  const d0 = runBoot("", {});
+  ok(d0.v3 && d0.theme === "light" && d0.ls.rmbUi === undefined, "เปิดครั้งแรก (localStorage ว่าง) = v3 + ธีม Neo สว่าง");
+  const d1 = runBoot("?ui=classic", { rmbTheme: "dark" });
+  ok(!d1.v3 && d1.theme === "dark" && d1.ls.rmbUi === "classic", "?ui=classic = กลับหน้า Classic + คงธีม rmbTheme");
+  const d2 = runBoot("", { rmbUi: "classic", rmbTheme: "light" });
+  ok(!d2.v3 && d2.theme === "light", "จำค่า localStorage.rmbUi='classic' ไว้เมื่อรีโหลด");
+  const d3 = runBoot("?ui=v3", { rmbUi: "classic", rmbV3Theme: "dark", rmbTheme: "light" });
+  ok(d3.v3 && d3.theme === "dark" && d3.ls.rmbUi === "v3" && d3.ls.rmbTheme === "light", "?ui=v3 = กลับ v3 + ใช้ rmbV3Theme โดยไม่แตะ rmbTheme");
+  ok(/id="uiState">v3<\/b>/.test(html), "ปุ่ม ⚙ ตั้งค่า แสดงค่าเริ่มต้น หน้าตา: v3");
+}
+
 console.log(`ALL OK (${checks} checks)`);
+
