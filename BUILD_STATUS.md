@@ -533,3 +533,5 @@ One-Click Pipeline แบ่ง 4 PR: **A** ไฟล์กลาง + Checkpoin
 - `tests/test_nuc_worker.py` ALL OK (71): เพลงสังเคราะห์ 121.625 วินาที หั่นได้ 2919 เฟรมต่อกลับตรงทุกตัวอย่าง, ตาราง 3x3 ทุกหน้า < 500KB, Image Proxy (ลายเซ็นผิด/หมดอายุ/path นอกขอบเขต), HMAC + idempotency, ต่อคลิป 1920x1080 ทุกช็อตตรงเฟรมรวมจุด dissolve, เสียงมาสเตอร์แทนเสียง H3, ละครวางเสียงพากย์ตามช่อง, outbox เมื่อ Broker ล่ม (ffmpeg 6.1.1, Python 3.13 บน Linux)
 - ยังไม่ได้ทดสอบบน Windows NUC, Drive for desktop, Apps Script และ Cloudflare Tunnel จริง
 - ไม่ได้รัน test ของ Studio ซ้ำ เพราะไม่มีไฟล์โค้ด Studio เปลี่ยน
+
+- **2026-12-19 (Hub HW Telemetry):** Added lightweight 18-second live CPU/GPU/VRAM/RAM/Disk telemetry reporting (`event=telemetry` in `rmb_video_studio.ipynb`) for RMB Studio Control Hub active hardware monitors (zero extra threads, no change to Classic/Manual behavior).
